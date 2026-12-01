@@ -206,7 +206,12 @@ internal class QuickScheduleClient(
         require(identity in choice.identities)
         val form = FormBody.Builder().add("accountId", identity.id).add("cid", choice.cid).build()
         val data = authData(call(authUrl("login/accountChoose"), form).obj(), "选择学校门户身份失败，请重新登录")
-        return PortalSession(identity.id, data.requiredField("idToken"))
+        val token = data.requiredField("idToken")
+        val confirmed = confirmedPortalIdentity(data, token)
+        if (confirmed != null && confirmed != identity.id) {
+            throw PortalRequestException("学校确认的身份与选择不一致，请重新登录")
+        }
+        return PortalSession(confirmed ?: identity.id, token)
     }
 
     private suspend fun loginConfigs() = authData(call(authUrl("login/configs")).obj())
@@ -219,7 +224,8 @@ internal class QuickScheduleClient(
         return when (result?.text("code")) {
             "0" -> {
                 val token = data?.requiredField("idToken") ?: throw PortalRequestException(failure)
-                PortalLoginResult.Authenticated(PortalSession(portalIdentity(data, token), token))
+                val identity = confirmedPortalIdentity(data, token) ?: "local:${UUID.randomUUID()}"
+                PortalLoginResult.Authenticated(PortalSession(identity, token))
             }
             "100000" -> parseIdentityChoices(data)
             else -> throw PortalRequestException(failure)
@@ -341,13 +347,17 @@ private fun parseIdentityChoices(data: JsonObject?): PortalLoginResult.ChooseIde
     val identities = accounts.mapNotNull { entry ->
         val identity = entry.obj() ?: return@mapNotNull null
         val id = identity.text("id", "accountId").ifBlank { return@mapNotNull null }
-        val name = identity.text("name", "userName", "identityName")
+        val name = identity.text("name", "userName")
+        val description = identity.text("identityName", "roleName", "accountTypeName")
         val accountName = identity.text("accountName", "username", "code")
-        val label = listOf(name, accountName).filter(String::isNotBlank).distinct().joinToString(" · ")
+        val label = listOf(name, description, accountName).filter(String::isNotBlank).distinct().joinToString(" · ")
         PortalIdentity(id, label.ifBlank { id })
     }.distinctBy(PortalIdentity::id)
     if (identities.isEmpty()) throw PortalRequestException(failure)
-    return PortalLoginResult.ChooseIdentity(cid, identities)
+    val labels = identities.groupingBy(PortalIdentity::label).eachCount()
+    return PortalLoginResult.ChooseIdentity(cid, identities.map { option ->
+        if (labels.getValue(option.label) == 1) option else option.copy(label = "${option.label} · ${option.id}")
+    })
 }
 
 private fun decodePublicKey(value: String) = runCatching {
@@ -362,15 +372,18 @@ private fun encrypt(key: java.security.PublicKey, value: String): String {
     return "__RSA__" + Base64.getEncoder().encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)))
 }
 
-private fun portalIdentity(data: JsonObject?, token: String): String {
-    data?.text("accountId")?.takeIf(String::isNotBlank)?.let { return it }
+private fun confirmedPortalIdentity(data: JsonObject, token: String): String? {
+    val accountId = data.text("accountId").takeIf(String::isNotBlank)
     // Token claims come only from the successful TLS-authenticated CAS response.
     val claims = runCatching {
         val encoded = token.split('.').takeIf { it.size == 3 }?.get(1) ?: return@runCatching null
         Base64.getUrlDecoder().decode(encoded).toString(Charsets.UTF_8).obj()
     }.getOrNull()
-    claims?.text("accountId")?.takeIf(String::isNotBlank)?.let { return it }
-    return "local:${UUID.randomUUID()}"
+    val claimId = claims?.text("accountId")?.takeIf(String::isNotBlank)
+    if (accountId != null && claimId != null && accountId != claimId) {
+        throw PortalRequestException("学校返回的身份信息不一致，请重新登录")
+    }
+    return accountId ?: claimId
 }
 
 private fun remarkField(remark: String, label: String): String =

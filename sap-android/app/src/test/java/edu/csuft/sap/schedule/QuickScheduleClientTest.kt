@@ -222,7 +222,8 @@ class QuickScheduleClientTest {
         val requests = mutableListOf<Request>()
         val client = client(requests, SMS_CONFIG, SMS_INIT, SMS_SENT,
             """{"code":100000,"data":{"cid":"fixture-cid","accounts":[{"id":"a","name":"本科生"},{"id":"b","name":"研究生"}]}}""",
-            """{"code":0,"data":{"idToken":"selected-identity-token"}}""", EMPTY_WEEK)
+            """{"code":0,"data":{"accountId":"b","idToken":"selected-identity-token"}}""",
+            """{"code":0,"data":{"schedule":{"2026-12-01":{"calendarList":[{"title":"研究生课程"}]}}}}""")
 
         val challenge = client.sendSms("13800000000")
         val choices = client.loginWithSms(challenge, "123456") as PortalLoginResult.ChooseIdentity
@@ -231,11 +232,29 @@ class QuickScheduleClientTest {
         assertEquals(4, requests.size)
 
         val selected = client.chooseIdentity(choices, choices.identities.last())
-        client.fetchWeek(selected, PortalWeek(LocalDate.of(2026, 11, 30)))
+        val week = PortalWeek.containing(Instant.parse("2026-12-01T11:00:00Z"))
+        val courses = client.fetchWeek(selected, week)
         assertEquals("b", requests[4].field("accountId"))
         assertEquals("fixture-cid", requests[4].field("cid"))
         assertEquals("b", selected.identity)
         assertEquals("selected-identity-token", requests.last().header("X-Id-Token"))
+        assertEquals("研究生课程", courses.single().name)
+        assertEquals("2026-12-01", courses.single().date)
+    }
+
+    @Test fun sameNameIdentitiesAreDistinguishableAndMismatchedCasIdentityIsRejected() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client(requests, SMS_CONFIG, SMS_INIT, SMS_SENT,
+            """{"code":100000,"data":{"cid":"fixture-cid","accounts":[{"id":"a","name":"同一姓名"},{"id":"b","name":"同一姓名"}]}}""",
+            """{"code":0,"data":{"accountId":"a","idToken":"other-identity-token"}}""")
+        val challenge = client.sendSms("13800000000")
+        val choices = client.loginWithSms(challenge, "123456") as PortalLoginResult.ChooseIdentity
+
+        assertEquals(listOf("同一姓名 · a", "同一姓名 · b"), choices.identities.map { it.label })
+        val failure = runCatching { client.chooseIdentity(choices, choices.identities.last()) }.exceptionOrNull()
+
+        assertTrue(failure is PortalRequestException)
+        assertEquals("/token/login/accountChoose", requests.last().url.encodedPath)
     }
 
     @Test fun cancellingDuringConfigurationDoesNotSendAnSms() = runBlocking {

@@ -210,9 +210,10 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                             enabled = mobile.length == 11 && !busy,
                             onClick = {
                                 val number = mobile
-                                challenge = null
-                                code = ""
-                                runRequest { challenge = withContext(Dispatchers.IO) { client.sendSms(number) } }
+                                runRequest {
+                                    challenge = withContext(Dispatchers.IO) { client.sendSms(number) }
+                                    code = ""
+                                }
                             },
                         ) { Text(if (challenge == null) "获取验证码" else "重新获取验证码") }
                         if (challenge != null) {

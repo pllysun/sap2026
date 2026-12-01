@@ -12,6 +12,8 @@ internal data class PortalWeekSnapshot(val courses: List<PortalCourse>, val upda
 internal class QuickScheduleStore(
     private val read: (String) -> String?,
     private val write: (String, String) -> Unit,
+    private val isRevoked: (String) -> Boolean,
+    private val setRevoked: (String, Boolean) -> Unit,
 ) {
     private val gson = Gson()
 
@@ -20,6 +22,7 @@ internal class QuickScheduleStore(
 
     @Synchronized
     fun session(owner: String): PortalSession? {
+        if (isRevoked(owner)) return null
         val account = account(owner)
         val identity = account.selectedIdentity ?: return null
         val token = account.identities[identity]?.token ?: return null
@@ -34,12 +37,15 @@ internal class QuickScheduleStore(
 
     @Synchronized
     fun saveSession(owner: String, session: PortalSession) {
-        val account = account(owner)
-        val identity = account.identities[session.identity] ?: SavedIdentity()
-        save(owner, account.copy(
+        val stored = account(owner)
+        val wasRevoked = isRevoked(owner)
+        val identities = if (wasRevoked) stored.identities.withoutTokens() else stored.identities
+        val identity = identities[session.identity] ?: SavedIdentity()
+        save(owner, stored.copy(
             selectedIdentity = session.identity,
-            identities = account.identities + (session.identity to identity.copy(token = session.token)),
+            identities = identities + (session.identity to identity.copy(token = session.token)),
         ))
+        if (wasRevoked) setRevoked(owner, false)
     }
 
     @Synchronized
@@ -50,6 +56,7 @@ internal class QuickScheduleStore(
         courses: List<PortalCourse>,
         updatedAt: Instant,
     ): PortalWeekSnapshot? {
+        if (isRevoked(owner)) return null
         val account = account(owner)
         val identity = account.identities[session.identity] ?: return null
         if (identity.token != session.token) return null
@@ -70,15 +77,19 @@ internal class QuickScheduleStore(
 
     @Synchronized
     fun clearTokens(owner: String) {
+        // Mark first so a temporary failure opening the encrypted store cannot restore an old session.
+        setRevoked(owner, true)
         val account = account(owner)
         if (account.identities.values.none { it.token != null }) return
-        save(owner, account.copy(identities = account.identities.mapValues { (_, identity) -> identity.copy(token = null) }))
+        save(owner, account.copy(identities = account.identities.withoutTokens()))
     }
 
     private fun account(owner: String): SavedAccount =
         read(owner)?.let { runCatching { gson.fromJson(it, SavedAccount::class.java) }.getOrNull() } ?: SavedAccount()
 
     private fun save(owner: String, account: SavedAccount) = write(owner, gson.toJson(account))
+
+    private fun Map<String, SavedIdentity>.withoutTokens() = mapValues { (_, identity) -> identity.copy(token = null) }
 
     private data class SavedAccount(
         val selectedIdentity: String? = null,
@@ -92,6 +103,7 @@ internal class QuickScheduleStore(
 
     companion object {
         fun encrypted(context: Context): QuickScheduleStore {
+            val revocations = context.getSharedPreferences("sap_quick_schedule_revocations", Context.MODE_PRIVATE)
             val prefs by lazy {
                 val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
                 EncryptedSharedPreferences.create(
@@ -104,7 +116,15 @@ internal class QuickScheduleStore(
             }
             return QuickScheduleStore(
                 read = { owner -> prefs.getString(owner, null) },
-                write = { owner, data -> prefs.edit().putString(owner, data).apply() },
+                write = { owner, data ->
+                    check(prefs.edit().putString(owner, data).commit()) { "无法保存快速课表" }
+                },
+                isRevoked = { owner -> revocations.getBoolean(owner, false) },
+                setRevoked = { owner, revoked ->
+                    check(revocations.edit().apply {
+                        if (revoked) putBoolean(owner, true) else remove(owner)
+                    }.commit()) { "无法更新学校门户登录状态" }
+                },
             )
         }
     }
