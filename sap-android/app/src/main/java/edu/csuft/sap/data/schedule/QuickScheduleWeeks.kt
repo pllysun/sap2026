@@ -56,7 +56,11 @@ internal class QuickScheduleWeeks(
 
     fun show(owner: String, week: PortalWeek) = display(owner, week)
 
-    fun retry(owner: String) = display(owner, displayedWeek(owner))
+    fun refreshDisplayedWeek(owner: String) {
+        val current = _state.value
+        if (current.owner != owner) return
+        display(owner, current.week)
+    }
 
     /** 门户登录成功后接入该账号，并重新请求当前正在显示的周。 */
     fun authenticated(owner: String, session: PortalSession) {

@@ -82,8 +82,8 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (state.needsLogin) {
                 OutlinedButton(onClick = { showLogin = true }) { Text("登录学校门户") }
-            } else if (state.error != null) {
-                OutlinedButton(onClick = { vm.retry(owner) }) { Text("重试") }
+            } else if (state.owner == owner) {
+                OutlinedButton(onClick = { vm.refreshDisplayedWeek(owner) }) { Text("刷新当前周") }
             }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
