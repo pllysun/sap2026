@@ -2,6 +2,7 @@ package edu.csuft.sap.ui.schedule
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,23 +21,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
+import edu.csuft.sap.data.schedule.PortalWeek
+import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 @Composable
 internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modifier: Modifier = Modifier) {
     val current by vm.state.collectAsState()
-    val state = current.takeIf { it.owner == owner } ?: QuickScheduleViewModel.UiState()
+    val currentWeek = PortalWeek.containing(Instant.now())
+    val state = current.takeIf { it.owner == owner } ?: QuickScheduleWeeks.State(week = currentWeek)
     var showLogin by remember(owner) { mutableStateOf(false) }
     var detail by remember(owner) { mutableStateOf<List<PortalCourse>>(emptyList()) }
     LaunchedEffect(owner) { vm.open(owner) }
@@ -57,10 +63,20 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("快速课表", style = MaterialTheme.typography.headlineSmall)
-            Text("本周 · ${week.monday} 至 ${week.sunday}（北京时间）", style = MaterialTheme.typography.bodyMedium)
-            Text("来源：学校校园门户", style = MaterialTheme.typography.bodySmall)
+            WeekNavigation(
+                title = weekPositionLabel(week, currentWeek),
+                dateRange = "${week.monday} 至 ${week.sunday}",
+                showCurrent = week != currentWeek,
+                onPrevious = { vm.show(owner, week.previous()) },
+                onNext = { vm.show(owner, week.next()) },
+                onCurrent = { vm.show(owner, currentWeek) },
+            )
+            Text("来源：学校校园门户，周次按北京时间", style = MaterialTheme.typography.bodySmall)
             val updated = snapshot?.let { successfulTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
-            Text("本周最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
+            Text("最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
+            if (state.offline) {
+                Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
+            }
             Text("如有出入，请到学校教务系统核实课程安排。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -75,9 +91,10 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (snapshot == null || courses.isEmpty()) {
                 val message = when {
-                    state.loading || state.owner == null -> "正在获取本周课表…"
-                    snapshot == null -> "本周课表尚未同步"
-                    else -> "本周没有课程"
+                    state.loading || state.owner == null -> "正在获取该周课表…"
+                    snapshot == null && state.offline -> "该周课表尚未同步（当前离线）"
+                    snapshot == null -> "该周课表尚未同步"
+                    else -> "该周没有课程"
                 }
                 Text(message, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             } else {
@@ -122,6 +139,42 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             detail = emptyList()
             showLogin = false
         }
+    }
+}
+
+@Composable
+private fun WeekNavigation(
+    title: String,
+    dateRange: String,
+    showCurrent: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onCurrent: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onPrevious) { Text("上一周") }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(dateRange, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onNext) { Text("下一周") }
+        }
+        if (showCurrent) {
+            TextButton(onClick = onCurrent, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("回到本周")
+            }
+        }
+    }
+}
+
+private fun weekPositionLabel(week: PortalWeek, current: PortalWeek): String {
+    val offset = ChronoUnit.WEEKS.between(current.monday, week.monday).toInt()
+    return when (offset) {
+        0 -> "本周"
+        -1 -> "上一周"
+        1 -> "下一周"
+        else -> if (offset < 0) "${-offset} 周前" else "$offset 周后"
     }
 }
 
