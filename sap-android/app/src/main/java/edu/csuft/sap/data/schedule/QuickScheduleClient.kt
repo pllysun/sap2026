@@ -49,6 +49,8 @@ internal data class PortalCourse(
     val startTime: String,
     val endTime: String,
     val sections: String,
+    val startNode: Int? = null,
+    val endNode: Int? = null,
 )
 
 internal class PortalSession(val identity: String, val token: String)
@@ -256,9 +258,11 @@ internal class QuickScheduleClient(
                     teacher = course.text("teacherString", "teacherName", "teacher", "JSXM")
                         .ifBlank { remarkField(remark, "任课教师") },
                     location = course.text("address", "roomString", "classroom", "room", "JASMC"),
-                    startTime = course.text("startTime", "startUnit", "startSection"),
-                    endTime = course.text("endTime", "endUnit", "endSection"),
+                    startTime = course.timeValue("startTime", "startUnit", "startSection"),
+                    endTime = course.timeValue("endTime", "endUnit", "endSection"),
                     sections = remarkField(remark, "节次"),
+                    startNode = course.nodeValue("startSection", "startUnit", "startTime"),
+                    endNode = course.nodeValue("endSection", "endUnit", "endTime"),
                 )
             }
         }
@@ -387,6 +391,11 @@ private fun JsonElement?.obj() = parseEmbedded(this)?.takeIf { it.isJsonObject }
 private fun JsonElement?.textValue(): String = this?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
 private fun JsonObject.text(vararg keys: String): String =
     keys.firstNotNullOfOrNull { get(it).textValue().takeIf(String::isNotBlank) }.orEmpty()
+private fun JsonObject.timeValue(vararg keys: String): String =
+    keys.firstNotNullOfOrNull { get(it).textValue().takeIf { value -> parseCourseClockTime(value) != null } }
+        ?: text(*keys)
+private fun JsonObject.nodeValue(vararg keys: String): Int? =
+    keys.firstNotNullOfOrNull { get(it).textValue().toIntOrNull() }
 private fun JsonObject.flag(key: String, default: Boolean = false): Boolean =
     text(key).lowercase().toBooleanStrictOrNull() ?: default
 private fun invalidSchedule() = PortalRequestException("学校返回的课表格式异常")

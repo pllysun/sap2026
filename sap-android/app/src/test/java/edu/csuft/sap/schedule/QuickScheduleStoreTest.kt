@@ -43,4 +43,24 @@ class QuickScheduleStoreTest {
         assertNull(store.saveWeek("sap", session, week, emptyList(), updated.plusSeconds(300)))
         assertEquals(PortalWeekSnapshot(listOf(course), updated.toEpochMilli()), open().snapshot("sap", week))
     }
+
+    @Test fun appearancePersistsAcrossReopenAndStaysWithTheSameSapAccountAndPortalIdentity() {
+        val store = open()
+        store.saveSession("sap-a", PortalSession("student-1", "first-token"))
+        store.saveSession("sap-a", PortalSession("student-2", "second-token"))
+        store.saveSession("sap-b", PortalSession("student-1", "other-account-token"))
+        val appearance = ScheduleSettings(showWeekend = false, hideTeacher = true, rowHeight = 72)
+        store.saveSettings("sap-a", "student-1", appearance)
+        val periods = Periods.DEFAULT.map { if (it.node == 1) it.copy(start = "08:10") else it }
+        store.savePeriodTimes("sap-a", "student-1", periods)
+
+        val reopened = open()
+        reopened.saveSession("sap-a", PortalSession("student-1", "new-first-token"))
+        assertEquals(appearance, reopened.settings("sap-a", "student-1"))
+        assertEquals(defaultQuickScheduleSettings, reopened.settings("sap-a", "student-2"))
+        assertEquals(defaultQuickScheduleSettings, reopened.settings("sap-b", "student-1"))
+        assertEquals(periods, reopened.periodTimes("sap-a", "student-1"))
+        assertNull(reopened.periodTimes("sap-a", "student-2"))
+        assertNull(reopened.periodTimes("sap-b", "student-1"))
+    }
 }

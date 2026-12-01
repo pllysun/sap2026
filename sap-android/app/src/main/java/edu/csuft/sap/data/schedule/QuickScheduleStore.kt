@@ -8,6 +8,8 @@ import java.time.Instant
 
 internal data class PortalWeekSnapshot(val courses: List<PortalCourse>, val updatedAtMillis: Long)
 
+internal val defaultQuickScheduleSettings = ScheduleSettings(showWeekend = true)
+
 /** Stores the portal token and week snapshots under the SAP account and portal identity. */
 internal class QuickScheduleStore(
     private val read: (String) -> String?,
@@ -30,6 +32,28 @@ internal class QuickScheduleStore(
     fun snapshot(owner: String, week: PortalWeek): PortalWeekSnapshot? {
         val account = account(owner)
         return account.identities[account.selectedIdentity]?.weeks?.get(week.monday.toString())
+    }
+
+    @Synchronized
+    fun settings(owner: String, identity: String): ScheduleSettings =
+        account(owner).identities[identity]?.settings ?: defaultQuickScheduleSettings
+
+    @Synchronized
+    fun periodTimes(owner: String, identity: String): List<Period>? =
+        account(owner).identities[identity]?.periodTimes
+
+    @Synchronized
+    fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) {
+        val account = account(owner)
+        val saved = account.identities[identity] ?: return
+        save(owner, account.copy(identities = account.identities + (identity to saved.copy(periodTimes = periods))))
+    }
+
+    @Synchronized
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
+        val account = account(owner)
+        val saved = account.identities[identity] ?: return
+        save(owner, account.copy(identities = account.identities + (identity to saved.copy(settings = settings))))
     }
 
     @Synchronized
@@ -88,6 +112,8 @@ internal class QuickScheduleStore(
     private data class SavedIdentity(
         val token: String? = null,
         val weeks: Map<String, PortalWeekSnapshot> = emptyMap(),
+        val settings: ScheduleSettings? = null,
+        val periodTimes: List<Period>? = null,
     )
 
     companion object {

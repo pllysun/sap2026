@@ -53,6 +53,11 @@ data class ScheduleSettings(
 ) {
     /** 有效每日节数：兼容旧数据缺该字段(Gson 反序列化为 0) → 默认 10，并夹在 8..16。 */
     val dailyPeriods: Int get() = periodsPerDay.takeIf { it in 8..16 } ?: 10
+    internal fun displayDays(): List<Int> = when {
+        !showWeekend -> (1..5).toList()
+        weekStartSunday -> listOf(7, 1, 2, 3, 4, 5, 6)
+        else -> (1..7).toList()
+    }
 
     /** 有效课格高度(dp)：旧数据缺字段时 Gson 会给 0，统一回退到新默认值。 */
     val rowHeightDp: Int get() = rowHeight.takeIf { it in ScheduleAppearanceLimits.ROW_HEIGHT } ?: 56
@@ -157,8 +162,7 @@ fun ScheduleSettings.withDisplaySettings(display: ScheduleDisplaySettings) = cop
 )
 
 /** 恢复“个性化”二级页中的选项；保留开学日期、总周数和二级页之外的课表行为设置。 */
-fun ScheduleSettings.withDefaultPersonalization(): ScheduleSettings {
-    val defaults = ScheduleSettings()
+fun ScheduleSettings.withDefaultPersonalization(defaults: ScheduleSettings = ScheduleSettings()): ScheduleSettings {
     return copy(
         showWeekend = defaults.showWeekend,
         showNonWeek = defaults.showNonWeek,
@@ -217,6 +221,7 @@ data class DisplayCourse(
     val isThisWeek: Boolean = true,
     val customColor: Long? = null, // 自建课自定义颜色(ARGB)；非空时优先
     val sourceId: String? = null, // 导入底本的稳定标识；编辑时用于替换而不是复制
+    val timing: CourseTime? = null,
 ) {
     fun occursInWeek(week: Int): Boolean = week > 0 && (week in weeks || (weeks.isEmpty() && WeekUtil.isUnrestricted(weeksLabel)))
 }

@@ -76,15 +76,20 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import edu.csuft.sap.data.schedule.DisplayCourse
+import edu.csuft.sap.data.schedule.PORTAL_ZONE
+import edu.csuft.sap.data.schedule.Period
+import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleAppearanceLimits
 import edu.csuft.sap.data.schedule.ScheduleBackgroundStore
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.WeekUtil
+import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
 import edu.csuft.sap.data.schedule.displayPeriodCount
 import edu.csuft.sap.data.schedule.withDefaultPersonalization
 import edu.csuft.sap.ui.icons.AppIcons
 import java.io.File
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -98,6 +103,9 @@ fun SchedulePersonalizationScreen(
     courses: List<DisplayCourse>,
     selectedWeek: Int,
     onSave: (ScheduleSettings) -> Unit,
+    fixedWeekStart: LocalDate? = null,
+    onEditPeriodTimes: (() -> Unit)? = null,
+    periods: List<Period> = Periods.current,
     onBack: () -> Unit,
 ) {
     var draft by remember(settings) { mutableStateOf(settings) }
@@ -140,6 +148,8 @@ fun SchedulePersonalizationScreen(
                 settings = draft,
                 sourceCourses = courses,
                 initialWeek = selectedWeek,
+                fixedWeekStart = fixedWeekStart,
+                periods = periods,
             )
             if (decodingImage) {
                 Box(
@@ -215,8 +225,28 @@ fun SchedulePersonalizationScreen(
                     AppearanceSwitch("显示周末", draft.showWeekend) {
                         commit(draft.copy(showWeekend = it))
                     }
-                    AppearanceSwitch("显示非本周课程", draft.showNonWeek) {
-                        commit(draft.copy(showNonWeek = it))
+                    if (fixedWeekStart == null) {
+                        AppearanceSwitch("显示非本周课程", draft.showNonWeek) {
+                            commit(draft.copy(showNonWeek = it))
+                        }
+                    } else {
+                        AppearanceSwitch("周日作为一周开始", draft.weekStartSunday) {
+                            commit(draft.copy(weekStartSunday = it))
+                        }
+                        AppearanceSwitch("显示当前时间线", draft.showNowLine) {
+                            commit(draft.copy(showNowLine = it))
+                        }
+                        AppearanceSlider(
+                            title = "默认每日节数",
+                            value = draft.dailyPeriods.toFloat(),
+                            range = 8..16,
+                            valueText = "${draft.dailyPeriods} 节",
+                            onValueChange = { draft = draft.copy(periodsPerDay = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                    }
+                    if (onEditPeriodTimes != null) {
+                        TextButton(onClick = onEditPeriodTimes) { Text("课表时间设置") }
                     }
                 }
             }
@@ -362,7 +392,16 @@ fun SchedulePersonalizationScreen(
             confirmButton = {
                 TextButton(onClick = {
                     ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
-                    commit(draft.withDefaultPersonalization())
+                    val reset = if (fixedWeekStart == null) {
+                        draft.withDefaultPersonalization()
+                    } else {
+                        draft.withDefaultPersonalization(defaultQuickScheduleSettings).copy(
+                            weekStartSunday = defaultQuickScheduleSettings.weekStartSunday,
+                            showNowLine = defaultQuickScheduleSettings.showNowLine,
+                            periodsPerDay = defaultQuickScheduleSettings.periodsPerDay,
+                        )
+                    }
+                    commit(reset)
                     showResetConfirm = false
                 }) { Text("恢复") }
             },
@@ -378,21 +417,17 @@ private fun SchedulePreview(
     settings: ScheduleSettings,
     sourceCourses: List<DisplayCourse>,
     initialWeek: Int,
+    fixedWeekStart: LocalDate?,
+    periods: List<Period>,
 ) {
-    val totalWeeks = settings.totalWeeks.coerceAtLeast(1)
+    val totalWeeks = if (fixedWeekStart != null) 1 else settings.totalWeeks.coerceAtLeast(1)
     val pagerState = rememberPagerState(
         initialPage = (initialWeek - 1).coerceIn(0, totalWeeks - 1),
         pageCount = { totalWeeks },
     )
     val allCourses = sourceCourses.ifEmpty { previewCourses }
     val periodCount = remember(settings.dailyPeriods, allCourses) { settings.displayPeriodCount(allCourses) }
-    val days = remember(settings.showWeekend, settings.weekStartSunday) {
-        when {
-            !settings.showWeekend -> (1..5).toList()
-            settings.weekStartSunday -> listOf(7, 1, 2, 3, 4, 5, 6)
-            else -> (1..7).toList()
-        }
-    }
+    val days = remember(settings.showWeekend, settings.weekStartSunday) { settings.displayDays() }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -401,16 +436,20 @@ private fun SchedulePreview(
         ) {
             Text("效果预览", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(
-                "第 ${pagerState.currentPage + 1} 周 · 左右滑动切换",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (fixedWeekStart == null) {
+                Text(
+                    "第 ${pagerState.currentPage + 1} 周 · 左右滑动切换",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScheduleBackgroundLayer(settings, Modifier.fillMaxSize())
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 val week = page + 1
+                val dates = fixedWeekStart?.let { monday -> (0L..6L).map(monday::plusDays) }
+                    ?: WeekUtil.datesOfWeek(settings.semesterStartDate, week)
                 val weekCourses = remember(allCourses, week, settings.showNonWeek) {
                     allCourses.mapNotNull { course ->
                         val thisWeek = course.occursInWeek(week)
@@ -424,19 +463,22 @@ private fun SchedulePreview(
                 Column(Modifier.fillMaxSize()) {
                     ScheduleWeekHeader(
                         days = days,
-                        dates = WeekUtil.datesOfWeek(settings.semesterStartDate, week),
+                        dates = dates,
                         settings = settings,
+                        today = if (fixedWeekStart != null) LocalDate.now(PORTAL_ZONE) else LocalDate.now(),
                     )
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         ScheduleGrid(
                             days = days,
                             courses = weekCourses,
                             periodCount = periodCount,
-                            showNowLine = false,
+                            showNowLine = fixedWeekStart != null && settings.showNowLine,
                             settings = settings,
-                            weekDates = WeekUtil.datesOfWeek(settings.semesterStartDate, week),
+                            weekDates = dates,
                             onCourseClick = {},
                             onEmptyClick = { _, _ -> },
+                            timeZone = if (fixedWeekStart != null) PORTAL_ZONE else ZoneId.systemDefault(),
+                            periods = periods,
                         )
                     }
                 }

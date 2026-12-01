@@ -2,6 +2,7 @@ package edu.csuft.sap.widget
 
 import android.content.Context
 import com.google.gson.Gson
+import edu.csuft.sap.data.schedule.CourseTime
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ProfileKind
 import edu.csuft.sap.data.schedule.ScheduleRoot
@@ -24,6 +25,7 @@ data class WidgetCourse(
     val weeks: List<Int>,
     val colorIndex: Int,
     val weeksRaw: String? = null,
+    val timing: CourseTime? = null,
 ) {
     fun occursInWeek(week: Int): Boolean = week > 0 && (week in weeks || (weeks.isEmpty() && WeekUtil.isUnrestricted(weeksRaw)))
 }
@@ -146,9 +148,9 @@ object WidgetRepository {
             .minByOrNull { it.first }?.second
     }
 
-    fun startTime(c: WidgetCourse): LocalTime? = parseTime(Periods.period(c.startNode)?.start)
-    fun endTime(c: WidgetCourse): LocalTime? = parseTime(Periods.period(c.endNode)?.end)
+    fun startTime(c: WidgetCourse): LocalTime? = courseTime(c).start
 
-    private fun parseTime(s: String?): LocalTime? =
-        s?.let { try { LocalTime.parse(it) } catch (_: Exception) { null } }
+    fun endTime(c: WidgetCourse): LocalTime? = courseTime(c).end
+
+    private fun courseTime(c: WidgetCourse) = c.timing ?: CourseTime.fromPeriods(c.startNode, c.endNode)
 }

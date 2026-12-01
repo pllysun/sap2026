@@ -3,10 +3,13 @@ package edu.csuft.sap.ui.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.PortalRequestException
 import edu.csuft.sap.data.schedule.PortalSession
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.PortalWeekSnapshot
+import edu.csuft.sap.data.schedule.ScheduleSettings
+import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
 import edu.csuft.sap.di.Graph
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -25,6 +28,9 @@ internal class QuickScheduleViewModel : ViewModel() {
         val loading: Boolean = false,
         val needsLogin: Boolean = false,
         val error: String? = null,
+        val selectedIdentity: String? = null,
+        val settings: ScheduleSettings = defaultQuickScheduleSettings,
+        val periodTimes: List<Period>? = null,
     )
 
     private val store = Graph.quickScheduleStore
@@ -51,12 +57,35 @@ internal class QuickScheduleViewModel : ViewModel() {
 
     fun retry(owner: String) = load(owner, PortalWeek.containing(Instant.now()), force = true)
 
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
+        val current = _state.value
+        if (CurrentAccount.key != owner || current.owner != owner || current.selectedIdentity != identity) return
+        store.saveSettings(owner, identity, settings)
+        _state.value = current.copy(settings = settings)
+    }
+
+    fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) {
+        val current = _state.value
+        if (CurrentAccount.key != owner || current.owner != owner || current.selectedIdentity != identity) return
+        store.savePeriodTimes(owner, identity, periods)
+        _state.value = current.copy(periodTimes = periods)
+    }
+
     private fun load(owner: String, week: PortalWeek, force: Boolean = false) {
         if (CurrentAccount.key != owner) return
         request?.cancel()
         val cached = store.snapshot(owner, week)
         val session = store.session(owner)
-        _state.value = UiState(owner, week, cached, needsLogin = session == null)
+        val identity = store.selectedIdentity(owner)
+        _state.value = UiState(
+            owner = owner,
+            week = week,
+            snapshot = cached,
+            needsLogin = session == null,
+            selectedIdentity = identity,
+            settings = identity?.let { store.settings(owner, it) } ?: defaultQuickScheduleSettings,
+            periodTimes = identity?.let { store.periodTimes(owner, it) },
+        )
         if (session == null || (!force && cached != null)) return
 
         _state.value = _state.value.copy(loading = true)
