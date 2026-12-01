@@ -1,6 +1,7 @@
 package edu.csuft.sap.data.schedule
 
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -30,6 +31,7 @@ internal class QuickScheduleWeeks(
 ) {
     data class State(
         val week: PortalWeek,
+        val today: LocalDate,
         val owner: String? = null,
         val selectedIdentity: String? = null,
         val identities: List<PortalIdentity> = emptyList(),
@@ -41,7 +43,7 @@ internal class QuickScheduleWeeks(
         val error: String? = null,
     )
 
-    private val _state = MutableStateFlow(State(week = PortalWeek.containing(now())))
+    private val _state = MutableStateFlow(emptyState())
     val state: StateFlow<State> = _state.asStateFlow()
 
     private data class RequestKey(val owner: String, val identity: String, val week: PortalWeek)
@@ -51,23 +53,26 @@ internal class QuickScheduleWeeks(
     private val requests = mutableMapOf<RequestKey, PendingRequest>()
     private var requestId = 0L
 
-    fun open(owner: String) {
+    fun onForeground(owner: String) {
         if (!isCurrentOwner(owner)) return
         val identity = store.selectedIdentity(owner)
         val current = _state.value
-        if (current.owner == owner && current.selectedIdentity == identity) return
         if (current.owner != owner) close()
-        displayCurrentWeek(owner, identity)
+        val sameStudent = current.owner == owner && current.selectedIdentity == identity
+        checkCurrentWeek(owner, identity, keepDisplayedWeek = sameStudent)
     }
 
-    fun show(owner: String, week: PortalWeek) = display(owner, week)
+    fun show(owner: String, week: PortalWeek) {
+        if (!isCurrentOwner(owner)) return
+        display(owner, week, store.selectedIdentity(owner))
+    }
 
-    fun retry(owner: String) = display(owner, displayedWeek(owner))
+    fun retry(owner: String) = show(owner, displayedWeek(owner))
 
     fun selectIdentity(owner: String, identity: String) {
         val current = _state.value
         if (!isCurrentOwner(owner) || current.owner != owner || current.selectedIdentity == identity) return
-        if (store.selectIdentity(owner, identity)) displayCurrentWeek(owner, identity)
+        if (store.selectIdentity(owner, identity)) checkCurrentWeek(owner, identity)
     }
 
     fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
@@ -97,33 +102,48 @@ internal class QuickScheduleWeeks(
         val activeRequests = requests.values.toList()
         requests.clear()
         activeRequests.forEach { it.job.cancel() }
-        _state.value = State(week = PortalWeek.containing(now()))
+        _state.value = emptyState()
+    }
+
+    private fun emptyState(): State {
+        val today = now().atZone(PORTAL_ZONE).toLocalDate()
+        return State(week = PortalWeek.containing(today), today = today)
     }
 
     private fun displayedWeek(owner: String): PortalWeek =
         _state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.containing(now())
 
-    private fun displayCurrentWeek(owner: String, identity: String?) {
-        val instant = now()
-        val week = PortalWeek.containing(instant)
+    private fun checkCurrentWeek(owner: String, identity: String?, keepDisplayedWeek: Boolean = false) {
+        val today = now().atZone(PORTAL_ZONE).toLocalDate()
+        val week = PortalWeek.containing(today)
         val cached = identity?.let { store.snapshot(owner, week, it) }
         val updatedOn = cached?.let { Instant.ofEpochMilli(it.updatedAtMillis).atZone(PORTAL_ZONE).toLocalDate() }
-        display(owner, week, identity, refresh = updatedOn != instant.atZone(PORTAL_ZONE).toLocalDate())
+        val refresh = updatedOn == null || updatedOn.isBefore(today)
+        if (keepDisplayedWeek && !refresh) {
+            _state.value = _state.value.copy(
+                today = today,
+                offline = !isOnline(),
+                needsLogin = store.session(owner, identity) == null,
+            )
+            return
+        }
+        display(owner, week, identity, today = today, cached = cached, refresh = refresh)
     }
 
     private fun display(
         owner: String,
         week: PortalWeek,
-        identity: String? = store.selectedIdentity(owner),
+        identity: String?,
+        today: LocalDate = now().atZone(PORTAL_ZONE).toLocalDate(),
+        cached: PortalWeekSnapshot? = identity?.let { store.snapshot(owner, week, it) },
         refresh: Boolean = true,
     ) {
-        if (!isCurrentOwner(owner)) return
-        val cached = identity?.let { store.snapshot(owner, week, it) }
         val session = identity?.let { store.session(owner, it) }
         val active = identity != null && RequestKey(owner, identity, week) in requests
         _state.value = State(
             owner = owner,
             week = week,
+            today = today,
             selectedIdentity = identity,
             identities = store.identities(owner),
             settings = identity?.let { store.settings(owner, it) } ?: defaultQuickScheduleSettings,

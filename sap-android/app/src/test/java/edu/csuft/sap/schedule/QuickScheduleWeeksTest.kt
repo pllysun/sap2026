@@ -28,7 +28,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals(listOf(thisWeek), portal.requests)
         weeks.show("sap", nextWeek)
@@ -63,7 +63,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
@@ -124,7 +124,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now }, isOnline = { false })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals(emptyList<PortalWeek>(), portal.requests)
         assertEquals(listOf(course), weeks.state.value.snapshot?.courses)
@@ -144,7 +144,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
@@ -174,7 +174,7 @@ class QuickScheduleWeeksTest {
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now },
             isCurrentOwner = { it == currentOwner })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         currentOwner = "other"
         portal.pending.single().complete(listOf(course))
@@ -184,19 +184,19 @@ class QuickScheduleWeeksTest {
         assertEquals(listOf(course), store.snapshot("sap", thisWeek)?.courses)
     }
 
-    @Test fun reopeningTheSameAccountKeepsTheWeekTheStudentSelected() = runTest {
+    @Test fun returningWithAnUnsyncedCurrentWeekReusesItsInFlightRequest() = runTest {
         store.saveSession("sap", session)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
 
-        assertEquals(nextWeek, weeks.state.value.week)
+        assertEquals(thisWeek, weeks.state.value.week)
         assertEquals(listOf(thisWeek, nextWeek), portal.requests)
     }
 

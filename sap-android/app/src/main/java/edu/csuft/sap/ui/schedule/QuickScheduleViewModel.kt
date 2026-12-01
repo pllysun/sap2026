@@ -42,7 +42,7 @@ internal class QuickScheduleViewModel(
 
     val state = weeks.state
 
-    fun open(owner: String) = weeks.open(owner)
+    fun onForeground(owner: String) = weeks.onForeground(owner)
 
     fun show(owner: String, week: PortalWeek) = weeks.show(owner, week)
 

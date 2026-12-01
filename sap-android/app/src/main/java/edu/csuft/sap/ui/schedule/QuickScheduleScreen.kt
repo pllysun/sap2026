@@ -20,7 +20,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,8 +48,9 @@ import java.time.temporal.ChronoUnit
 @Composable
 internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modifier: Modifier = Modifier) {
     val current by vm.state.collectAsState()
-    val state = current.takeIf { it.owner == owner } ?: QuickScheduleWeeks.State(week = PortalWeek.containing(Instant.now()))
-    LaunchedEffect(owner) { vm.open(owner) }
+    val state = current.takeIf { it.owner == owner } ?: LocalDate.now(PORTAL_ZONE).let { today ->
+        QuickScheduleWeeks.State(week = PortalWeek.containing(today), today = today)
+    }
     key(owner, state.selectedIdentity) {
         QuickScheduleContent(owner, state, vm, modifier)
     }
@@ -66,12 +66,12 @@ private fun QuickScheduleContent(
     var showStudents by remember { mutableStateOf(false) }
     var showLogin by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<List<PortalCourse>>(emptyList()) }
+    var detail by remember(state.week) { mutableStateOf<List<PortalCourse>>(emptyList()) }
 
     val identity = state.selectedIdentity
     val student = state.identities.firstOrNull { it.id == identity }
     val week = state.week
-    val currentWeek = PortalWeek.containing(Instant.now())
+    val currentWeek = PortalWeek.containing(state.today)
     val dates = remember(week) { (0L..6L).map(week.monday::plusDays) }
     val snapshot = state.snapshot
     val courses = remember(snapshot) { snapshot?.courses.orEmpty() }
@@ -133,7 +133,7 @@ private fun QuickScheduleContent(
             }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        ScheduleWeekHeader(days, dates, settings, today = LocalDate.now(PORTAL_ZONE))
+        ScheduleWeekHeader(days, dates, settings, today = state.today)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScheduleBackgroundLayer(settings, Modifier.fillMaxSize())
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
