@@ -112,7 +112,7 @@ class AuthRepository(
     /** 立即清除本地登录凭证 + 用户信息缓存（同步，不走网络）。 */
     fun clearLocalToken() {
         val owner = CurrentAccount.key
-        if (owner != "_") clearPortalTokens(owner)
+        if (owner != "_") runCatching { clearPortalTokens(owner) }
         userStore.clear()        // 先清当前账号缓存（依赖 CurrentAccount.key），再切空账号
         tokenStore.clear()
         CurrentAccount.set(null)

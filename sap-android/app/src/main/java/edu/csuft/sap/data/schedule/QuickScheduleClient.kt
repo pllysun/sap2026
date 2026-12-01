@@ -14,11 +14,16 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Base64
 import java.util.UUID
 import javax.crypto.Cipher
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 internal val PORTAL_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 
@@ -44,6 +49,15 @@ internal data class PortalCourse(
 
 internal class PortalSession(val identity: String, val token: String)
 
+internal class PortalSmsChallenge(val mobile: String, val nonce: String)
+
+internal data class PortalIdentity(val id: String, val label: String)
+
+internal sealed interface PortalLoginResult {
+    class Authenticated(val session: PortalSession) : PortalLoginResult
+    class ChooseIdentity(val cid: String, val identities: List<PortalIdentity>) : PortalLoginResult
+}
+
 internal class PortalRequestException(
     val userMessage: String,
     val sessionExpired: Boolean = false,
@@ -55,8 +69,8 @@ internal class QuickScheduleClient(
     private val deviceId: String,
     private val deviceInfo: String,
 ) {
-    fun login(username: String, password: String): PortalSession {
-        val config = authData(call(authUrl("login/configs")).obj()).get("loginPageConfig").obj()
+    suspend fun login(username: String, password: String): PortalLoginResult {
+        val config = loginConfigs().get("loginPageConfig").obj()
         if (config == null) throw PortalRequestException("学校登录配置异常，请稍后重试")
 
         val detection = authData(call(
@@ -73,28 +87,62 @@ internal class QuickScheduleClient(
             val pem = if (json == null) parse(raw).textValue().ifBlank { raw } else authDataValue(json).textValue()
             decodePublicKey(pem)
         } else null
-        val credentials = FormBody.Builder()
+        val credentials = loginForm()
             .add("username", key?.let { encrypt(it, username) } ?: username)
             .add("password", key?.let { encrypt(it, password) } ?: password)
-            .add("appId", "APP_ID")
-            .add("deviceId", deviceId)
-            .add("osType", "android")
-            .add("geo", "")
             .add("mfaState", detection.text("state"))
             .build()
-        val result = call(authUrl("password/passwordLogin"), credentials).obj()
-        if (result?.text("code") == "100000") {
-            throw PortalRequestException("该学校账号需要选择门户身份，请使用可直接登录的账号")
-        }
-        val data = result?.get("data").obj()
-        val token = data?.text("idToken").orEmpty()
-        if (result?.text("code") != "0" || token.isBlank()) {
-            throw PortalRequestException("学校认证失败，请检查账号和密码后重试")
-        }
-        return PortalSession(portalIdentity(data, token), token)
+        return loginResult(
+            call(authUrl("password/passwordLogin"), credentials).obj(),
+            "学校认证失败，请检查账号和密码后重试",
+        )
     }
 
-    fun fetchWeek(session: PortalSession, week: PortalWeek): List<PortalCourse> {
+    suspend fun sendSms(mobile: String): PortalSmsChallenge {
+        val config = loginConfigs().get("loginModeConfig").obj()
+        if (config?.flag("authenticationSmsCodeEnabled") != true) {
+            throw PortalRequestException("学校当前未开放短信验证码登录")
+        }
+        val initial = authData(call(authUrl("passwordless/smsInit")).obj()).requiredField("nonce")
+        val form = FormBody.Builder().add("mobile", mobile).add("nonce", initial).build()
+        val response = call(authUrl("passwordless/smsSend"), form).obj()
+        val sent = authData(response, "学校暂未发送验证码，请核对学校账号绑定的手机号后重试")
+        return PortalSmsChallenge(mobile, sent.requiredField("nonce"))
+    }
+
+    suspend fun loginWithSms(challenge: PortalSmsChallenge, code: String): PortalLoginResult {
+        val form = loginForm().add("mobile", challenge.mobile).add("smscode", code).add("nonce", challenge.nonce).build()
+        return loginResult(
+            call(authUrl("passwordless/smsLogin"), form).obj(),
+            "验证码验证失败，请检查验证码或重新获取",
+        )
+    }
+
+    suspend fun chooseIdentity(choice: PortalLoginResult.ChooseIdentity, identity: PortalIdentity): PortalSession {
+        require(identity in choice.identities)
+        val form = FormBody.Builder().add("accountId", identity.id).add("cid", choice.cid).build()
+        val data = authData(call(authUrl("login/accountChoose"), form).obj(), "选择学校门户身份失败，请重新登录")
+        return PortalSession(identity.id, data.requiredField("idToken"))
+    }
+
+    private suspend fun loginConfigs() = authData(call(authUrl("login/configs")).obj())
+
+    private fun loginForm() = FormBody.Builder().add("appId", "APP_ID").add("deviceId", deviceId)
+        .add("osType", "android").add("geo", "")
+
+    private fun loginResult(result: JsonObject?, failure: String): PortalLoginResult {
+        val data = result?.get("data").obj()
+        return when (result?.text("code")) {
+            "0" -> {
+                val token = data?.requiredField("idToken") ?: throw PortalRequestException(failure)
+                PortalLoginResult.Authenticated(PortalSession(portalIdentity(data, token), token))
+            }
+            "100000" -> parseIdentityChoices(data)
+            else -> throw PortalRequestException(failure)
+        }
+    }
+
+    suspend fun fetchWeek(session: PortalSession, week: PortalWeek): List<PortalCourse> {
         // The portal takes padded bounds. Only the seven days of the requested week enter the cache.
         val url = PORTAL_EVENTS.newBuilder()
             .addQueryParameter("startDate", week.monday.minusDays(1).toString())
@@ -103,12 +151,13 @@ internal class QuickScheduleClient(
             .addQueryParameter("random_number", System.currentTimeMillis().toString())
             .build()
         val result = call(url, token = session.token).obj() ?: throw invalidSchedule()
-        when (result.text("code")) {
+        when (if (result.has("code")) result.text("code") else "0") {
             "401", "403" -> throw expired()
-            "", "0" -> Unit
+            "0" -> Unit
             else -> throw PortalRequestException("学校校园门户暂时无法提供课表")
         }
         val schedule = result.get("data").obj()?.get("schedule").obj() ?: throw invalidSchedule()
+        if (schedule.keySet().any { runCatching { LocalDate.parse(it) }.isFailure }) throw invalidSchedule()
         return (0L..6L).flatMap { shift ->
             val date = week.monday.plusDays(shift).toString()
             val entry = schedule.get(date) ?: return@flatMap emptyList()
@@ -133,23 +182,34 @@ internal class QuickScheduleClient(
 
     private fun authUrl(path: String) = CAS.resolve(path)!!
 
-    private fun call(url: HttpUrl, form: FormBody? = null, token: String? = null): String {
-        val request = Request.Builder().url(url)
-            .header("Accept", "application/json")
-            .header("Accept-Language", "zh-CN")
-            .header("Cache-Control", "no-store")
-            .header("X-Terminal-Info", "app")
-            .header("X-Device-Infos", deviceInfo)
-            .apply {
-                form?.let { post(it) }
-                token?.let { header("X-Id-Token", it) }
-            }.build()
-        return http.newCall(request).execute().use { response ->
-            if (token != null && response.code in listOf(401, 403)) throw expired()
-            if (!response.isSuccessful) throw PortalRequestException("学校服务暂时无法完成请求")
-            response.body?.string().orEmpty()
+    private suspend fun call(url: HttpUrl, form: FormBody? = null, token: String? = null): String =
+        suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url(url)
+                .header("Accept", "application/json")
+                .header("Accept-Language", "zh-CN")
+                .header("Cache-Control", "no-store")
+                .header("X-Terminal-Info", "app")
+                .header("X-Device-Infos", deviceInfo)
+                .apply {
+                    form?.let { post(it) }
+                    token?.let { header("X-Id-Token", it) }
+                }.build()
+            val call = http.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching {
+                        response.use {
+                            if (token != null && it.code in listOf(401, 403)) throw expired()
+                            if (!it.isSuccessful) throw PortalRequestException("学校服务暂时无法完成请求")
+                            it.body?.string().orEmpty()
+                        }
+                    })
+                }
+            })
         }
-    }
 
     private companion object {
         val CAS = "https://cas.csuft.edu.cn/token/".toHttpUrl()
@@ -158,16 +218,38 @@ internal class QuickScheduleClient(
     }
 }
 
-private fun authDataValue(result: JsonObject?): JsonElement {
-    if (result?.text("code") != "0") throw PortalRequestException("学校服务暂时无法完成认证")
+private fun authDataValue(result: JsonObject?, failure: String = "学校服务暂时无法完成认证"): JsonElement {
+    if (result?.text("code") != "0") throw PortalRequestException(failure)
     return result.get("data") ?: throw PortalRequestException("学校认证响应缺少数据")
 }
 
-private fun authData(result: JsonObject?): JsonObject = authDataValue(result).obj()
+private fun authData(result: JsonObject?, failure: String = "学校服务暂时无法完成认证"): JsonObject =
+    authDataValue(result, failure).obj()
     ?: throw PortalRequestException("学校认证响应格式异常")
 
+private fun JsonObject.requiredField(key: String): String = text(key).ifBlank {
+    throw PortalRequestException("学校认证响应缺少必要数据，请重新登录")
+}
+
+private fun parseIdentityChoices(data: JsonObject?): PortalLoginResult.ChooseIdentity {
+    val failure = "学校未返回可选身份，请重新登录"
+    val cid = data?.text("cid").orEmpty().ifBlank { throw PortalRequestException(failure) }
+    val accounts = parseEmbedded(data?.get("accounts"))?.takeIf { it.isJsonArray }?.asJsonArray
+        ?: throw PortalRequestException(failure)
+    val identities = accounts.mapNotNull { entry ->
+        val identity = entry.obj() ?: return@mapNotNull null
+        val id = identity.text("id", "accountId").ifBlank { return@mapNotNull null }
+        val name = identity.text("name", "userName", "identityName")
+        val accountName = identity.text("accountName", "username", "code")
+        val label = listOf(name, accountName).filter(String::isNotBlank).distinct().joinToString(" · ")
+        PortalIdentity(id, label.ifBlank { id })
+    }.distinctBy(PortalIdentity::id)
+    if (identities.isEmpty()) throw PortalRequestException(failure)
+    return PortalLoginResult.ChooseIdentity(cid, identities)
+}
+
 private fun decodePublicKey(value: String) = runCatching {
-    val body = value.removePrefix("-----BEGIN PUBLIC KEY-----")
+    val body = value.trim().removePrefix("-----BEGIN PUBLIC KEY-----")
         .replace("-----END PUBLIC KEY-----", "").filterNot(Char::isWhitespace)
     KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(body)))
 }.getOrElse { throw PortalRequestException("学校认证公钥格式异常") }
@@ -186,8 +268,7 @@ private fun portalIdentity(data: JsonObject?, token: String): String {
         Base64.getUrlDecoder().decode(encoded).toString(Charsets.UTF_8).obj()
     }.getOrNull()
     claims?.text("accountId")?.takeIf(String::isNotBlank)?.let { return it }
-    return claims?.text("sub")?.takeIf(String::isNotBlank)?.let { "subject:$it" }
-        ?: "local:${UUID.randomUUID()}"
+    return "local:${UUID.randomUUID()}"
 }
 
 private fun remarkField(remark: String, label: String): String =

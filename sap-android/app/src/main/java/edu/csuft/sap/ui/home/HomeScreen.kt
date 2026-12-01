@@ -44,7 +44,7 @@ import edu.csuft.sap.ui.icons.AnimatedAppIcon
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ProfileScreen
 import edu.csuft.sap.ui.profile.ProfileViewModel
-import edu.csuft.sap.ui.schedule.QuickPasswordLoginDialog
+import edu.csuft.sap.ui.schedule.QuickPortalLoginDialog
 import edu.csuft.sap.ui.schedule.QuickScheduleScreen
 import edu.csuft.sap.ui.schedule.QuickScheduleViewModel
 import edu.csuft.sap.ui.schedule.ScheduleScreen
@@ -145,7 +145,7 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                 MemberState.finishQuickRequest(context, requestedOwner, authenticated = true)
             }
         } else {
-            QuickPasswordLoginDialog(requestedOwner, onDismiss = {
+            QuickPortalLoginDialog(requestedOwner, onDismiss = {
                 MemberState.finishQuickRequest(context, requestedOwner, authenticated = false)
                 current = Tab.Schedule.name
             }) { session ->

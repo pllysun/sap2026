@@ -76,7 +76,7 @@ internal class QuickScheduleStore(
     }
 
     private fun account(owner: String): SavedAccount =
-        read(owner)?.let { gson.fromJson(it, SavedAccount::class.java) } ?: SavedAccount()
+        read(owner)?.let { runCatching { gson.fromJson(it, SavedAccount::class.java) }.getOrNull() } ?: SavedAccount()
 
     private fun save(owner: String, account: SavedAccount) = write(owner, gson.toJson(account))
 

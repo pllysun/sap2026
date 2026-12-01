@@ -208,7 +208,7 @@ fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit, member: Boo
         SettingsTopBar("教务功能隐私协议", onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Para("软协课表（以下简称“本应用”）非常重视你的隐私。本协议说明我们收集哪些信息、如何使用与存储，以及你拥有的权利。")
-            Para("软件协会会员及以上身份，或云控开放完整能力的账号，可以使用教务、Web 和班级课表。登录不等于绑定教务账号；只有主动绑定后，服务器才会加密保存教务账号密码，用于同步个人教务数据。Web 与班级模式不托管教务密码。")
+            Para("软件协会会员及以上身份，或云控开放完整能力的账号，可以使用教务、Web、班级和快速课表。只有主动绑定教务账号后，服务器才会加密保存教务账号密码，用于同步个人教务数据。")
             Section("一、我们收集的信息")
             Para("1. 平台账号：用于登录本应用及校验账号身份。\n" +
                 "2. 学校教务账号与密码：用于代你登录学校教务系统，抓取你的课表、成绩、考试安排、评教等数据。\n" +
@@ -221,7 +221,8 @@ fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit, member: Boo
                 "· 反馈标题、正文、所选图片附件与讨论会在 Issue 中心共享展示。\n" +
                 "· 课表背景图仅保存于你的设备本地，替换、移除背景或删除课表时会删除对应的私有副本。")
             Section("三、数据来源")
-            Para("本应用所有教务数据均来自学校教务系统（统一身份认证 / 强智教务），本应用仅做代理抓取、整理与展示，不修改你的教务数据（评教功能除外，且评教仅在你主动点击后提交）。")
+            Para("教务与 Web 课表来自学校教务系统。App 提供读取、整理与展示，只有主动提交评教时才会写入学校教务系统。")
+            Para(QUICK_SCHEDULE_PRIVACY)
             Section("四、你的权利")
             Para("· 你可随时在「我的」页解绑教务账号，对应的加密凭证将从服务器删除。\n" +
                 "· 你可随时退出登录，本地保存的登录凭证将被清除。")
@@ -232,19 +233,23 @@ fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit, member: Boo
     }
 }
 
-/** 游客仅使用 Web 与班级课表，不包含服务器托管教务密码的授权。 */
+private const val QUICK_SCHEDULE_PRIVACY =
+    "快速课表由手机直接登录学校统一认证并读取校园门户日程。学校账号密码或手机号与验证码只发给学校用于认证，" +
+        "认证时会向学校提供设备标识。门户登录凭证与课表加密保存在本机。"
+
+/** 游客协议用于可使用 Web、班级和快速课表的账号。 */
 @Composable
 fun GuestPrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SettingsTopBar("游客隐私协议", onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
-            Para("App 仅供内部使用，禁止分享。本协议适用于使用 Web 与班级课表的基础能力账号。如后续获得教务能力，会在首次使用前请你确认教务功能隐私协议。")
+            Para("App 仅供内部使用，禁止分享。本协议适用于使用 Web、班级和快速课表的基础能力账号。如后续获得教务能力，会在首次使用前请你确认教务功能隐私协议。")
             Section("一、App 账号")
-            Para("学号和 App 密码用于账号验证；同意协议后才在本机保存登录凭证，以便下次自动进入。App 不保存你输入的明文密码。Web 与班级课表为默认开放的基础功能。")
-            Section("二、两种课表模式")
+            Para("学号和 App 密码用于账号验证；同意协议后才在本机保存登录凭证，以便下次自动进入。App 不保存你输入的明文密码。")
+            Section("二、课表模式")
             Para("· Web 课表：你在学校认证网页自行登录，App 在本机解析个人课表。教务账号密码不由 App 服务器托管，网页登录状态（Cookie）可能保留在本机。\n" +
                 "· 班级课表：无需教务账号密码，选择、下载并在本机缓存公共班级课表，可离线查看。\n" +
-                "· 两种模式均不授权服务器保存教务密码，不自动采集个人成绩。")
+                "· " + QUICK_SCHEDULE_PRIVACY)
             Section("三、App 功能与数据")
             UsagePrivacyNote()
             Para("App 会处理账号资料及功能所需的访问、下载和操作日志。你主动提交的反馈及附件会保存并在 Issue 中心展示；课表背景仅在本机处理。仅在你主动选择图片时读取所选图片。找回 App 密码时，验证码发送到账号登记的 QQ 邮箱。")
