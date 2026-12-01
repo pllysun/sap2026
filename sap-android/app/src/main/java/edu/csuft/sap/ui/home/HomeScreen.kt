@@ -44,6 +44,9 @@ import edu.csuft.sap.ui.icons.AnimatedAppIcon
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ProfileScreen
 import edu.csuft.sap.ui.profile.ProfileViewModel
+import edu.csuft.sap.ui.schedule.QuickPasswordLoginDialog
+import edu.csuft.sap.ui.schedule.QuickScheduleScreen
+import edu.csuft.sap.ui.schedule.QuickScheduleViewModel
 import edu.csuft.sap.ui.schedule.ScheduleScreen
 import edu.csuft.sap.update.UpdateDialog
 import edu.csuft.sap.update.UpdateViewModel
@@ -67,8 +70,9 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     var guide by remember { mutableStateOf<ModeGuideKind?>(null) }
     // 进首页即恢复已缓存的头像，首次点“我的”时也无需等待图片解码。
     val profileVm: ProfileViewModel = viewModel()
+    val quickScheduleVm: QuickScheduleViewModel = viewModel()
 
-    // 模式门控：三种模式都使用统一的「课表 / 成绩(仅教务) / 我的」布局。
+    // 模式门控：统一使用「课表 / 成绩(仅教务) / 我的」布局。
     // Web 与班级模式的设置从「我的→设置」进入，避免为不同模式维护两套入口。
     // 成绩属教务模式，是否显示由「我的→设置→显示成绩」控制（默认显示，关闭则只剩课表/我的）。
     val mode = MemberState.effectiveMode
@@ -79,6 +83,8 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
             if (MemberState.showGrade) add(Tab.Grade)
             add(Tab.Profile)
         }
+    else if (mode == AppMode.QUICK)
+        listOf(Tab.Schedule, Tab.Profile)
     else
         listOf(Tab.Calendar, Tab.Schedule, Tab.Profile)
     val idx = visibleTabs.indexOfFirst { it.name == current }.takeIf { it >= 0 } ?: visibleTabs.indexOf(Tab.Schedule)
@@ -116,6 +122,7 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                 Graph.accountManager.activateClassAccount()
                 Graph.classScheduleSync.request()
             }
+            AppMode.QUICK -> Unit
             AppMode.JW -> if (ConnectivityState.online) {
                 Graph.accountManager.activateJwAccount()
                 Graph.accountManager.refresh()
@@ -129,6 +136,26 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     val updateVm: UpdateViewModel = viewModel()
     val context = LocalContext.current
     val owner by CurrentAccount.uid.collectAsState()
+    LaunchedEffect(mode, owner) {
+        if (mode != AppMode.QUICK || owner == null) quickScheduleVm.close()
+    }
+    MemberState.pendingQuickOwner?.takeIf { it == owner }?.let { requestedOwner ->
+        if (Graph.quickScheduleStore.selectedIdentity(requestedOwner) != null) {
+            LaunchedEffect(requestedOwner) {
+                MemberState.finishQuickRequest(context, requestedOwner, authenticated = true)
+            }
+        } else {
+            QuickPasswordLoginDialog(requestedOwner, onDismiss = {
+                MemberState.finishQuickRequest(context, requestedOwner, authenticated = false)
+                current = Tab.Schedule.name
+            }) { session ->
+                if (MemberState.pendingQuickOwner == requestedOwner) {
+                    quickScheduleVm.authenticated(requestedOwner, session)
+                    MemberState.finishQuickRequest(context, requestedOwner, authenticated = true)
+                }
+            }
+        }
+    }
     LaunchedEffect(owner, MemberState.accessResolved, MemberState.isMember,
         MemberState.appAccessLevel, ConnectivityState.online) {
         guide = ModeGuideState.pending(context, owner ?: "_", MemberState.accessResolved,
@@ -189,7 +216,14 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
             ) { tab ->
                 when (tab) {
                     Tab.Calendar -> edu.csuft.sap.ui.schedule.CalendarScreen(Modifier.fillMaxSize())
-                    Tab.Schedule -> ScheduleScreen(Modifier.fillMaxSize())
+                    Tab.Schedule -> {
+                        val activeOwner = owner
+                        if (mode == AppMode.QUICK && activeOwner != null) {
+                            QuickScheduleScreen(activeOwner, quickScheduleVm, Modifier.fillMaxSize())
+                        } else {
+                            ScheduleScreen(Modifier.fillMaxSize())
+                        }
+                    }
                     Tab.Grade -> GradeScreen(Modifier.fillMaxSize())
                     Tab.Profile -> ProfileScreen(Modifier.fillMaxSize(), onLoggedOut = onLoggedOut, vm = profileVm,
                         openModePicker = openModePicker, onModePickerOpened = { openModePicker = false })

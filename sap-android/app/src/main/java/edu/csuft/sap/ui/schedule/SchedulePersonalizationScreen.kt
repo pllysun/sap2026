@@ -468,8 +468,8 @@ internal fun ScheduleWeekHeader(
     dates: List<LocalDate>?,
     settings: ScheduleSettings,
     modifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now(),
 ) {
-    val today = LocalDate.now()
     Row(
         modifier.fillMaxWidth().height(settings.headerHeightDp.dp)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),

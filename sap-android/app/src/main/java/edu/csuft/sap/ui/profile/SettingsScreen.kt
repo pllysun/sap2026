@@ -101,7 +101,7 @@ fun AppSettingsScreen(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight).padding(20.dp)) {
             Text("课表与显示", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            // 三种课表模式统一入口；可见模式由云控与当前账号能力决定。
+            // 课表模式统一入口；可见模式由云控与当前账号能力决定。
             Card {
                     Row(
                         Modifier.fillMaxWidth().clickable { showModes = true }.padding(18.dp),

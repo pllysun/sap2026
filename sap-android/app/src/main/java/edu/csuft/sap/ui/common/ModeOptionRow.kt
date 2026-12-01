@@ -79,6 +79,7 @@ internal fun ModeOptionRow(
         AppMode.JW -> "自动同步课表、成绩与考试"
         AppMode.WEB -> "从学校网页导入个人课表"
         AppMode.CLASS -> "选择班级，快速查看公共课表"
+        AppMode.QUICK -> "从学校校园门户查看本周个人课表"
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 5.dp)
@@ -98,6 +99,7 @@ internal fun ModeOptionRow(
                     AppMode.JW -> "需绑定教务账号，密码加密保存；解绑可清除托管数据。"
                     AppMode.WEB -> "由你在学校网页登录，密码不经本软件服务器；每次导入需登录，不自动同步成绩。"
                     AppMode.CLASS -> "不需要教务账号。公共课表可能与个人的重修、英语、体育等选课安排不同。"
+                    AppMode.QUICK -> "手机直接登录学校校园门户，最近获取的本周课表保存在本机。"
                 }, fontSize = 12.sp, lineHeight = 19.sp, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(top = 10.dp))
             }

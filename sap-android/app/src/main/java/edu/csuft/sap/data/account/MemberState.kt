@@ -5,8 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** App 使用模式：教务课表、网页登录课表、班级公共课表。 */
-enum class AppMode { JW, WEB, CLASS }
+/** App 使用模式：教务课表、网页登录课表、班级公共课表、快速课表。 */
+enum class AppMode { JW, WEB, CLASS, QUICK }
 
 /**
  * 全局会员态 + 使用模式：决定功能门控。
@@ -16,6 +16,7 @@ enum class AppMode { JW, WEB, CLASS }
  *   - JW(教务模式)：绑教务学号查课表/成绩，含 课表/成绩/我的。
  *   - WEB(Web模式)：WebView 抓课表，仅 课表/设置。
  *   - CLASS(班级模式)：按学期/学院/专业/班级读取公共课表，仅 课表/设置。
+ *   - QUICK(快速课表)：手机直接读取本人的学校校园门户课表。
  */
 object MemberState {
     private const val PREFS = "sap_member"
@@ -52,6 +53,9 @@ object MemberState {
     var pendingAcademicOwner by mutableStateOf<String?>(null)
         private set
 
+    var pendingQuickOwner by mutableStateOf<String?>(null)
+        private set
+
     /** 先取得授权再提交模式；取消协议不改变之前正在使用的课表。 */
     fun requestMode(context: Context, selected: AppMode) {
         when (modeRequestDecision(selected, availableModes, PrivacyConsents.hasAcademic())) {
@@ -62,8 +66,15 @@ object MemberState {
                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
             }
             ModeRequestDecision.CONSENT -> pendingAcademicOwner = CurrentAccount.key
+            ModeRequestDecision.PORTAL_LOGIN -> pendingQuickOwner = CurrentAccount.key
             ModeRequestDecision.APPLY -> setMode(context, selected)
         }
+    }
+
+    fun finishQuickRequest(context: Context, owner: String, authenticated: Boolean) {
+        if (CurrentAccount.key != owner || pendingQuickOwner != owner) return
+        pendingQuickOwner = null
+        if (authenticated) setMode(context, AppMode.QUICK)
     }
 
     fun cancelAcademicRequest(context: Context, owner: String) {
@@ -87,14 +98,16 @@ object MemberState {
 
     /** 当前账号在模式选择器可见的模式；角色文案不在客户端展示。 */
     val availableModes: List<AppMode>
-        get() = when {
-            !ConnectivityState.online -> listOf(AppMode.WEB, AppMode.CLASS)
-            hasFullAppFeatures -> listOf(AppMode.JW, AppMode.WEB, AppMode.CLASS)
-            else -> listOf(AppMode.WEB, AppMode.CLASS)
+        get() = buildList {
+            if (ConnectivityState.online && hasFullAppFeatures) add(AppMode.JW)
+            add(AppMode.WEB)
+            add(AppMode.CLASS)
+            if (CurrentAccount.key != "_") add(AppMode.QUICK)
         }
 
     fun load(context: Context) {
         pendingAcademicOwner = null
+        pendingQuickOwner = null
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val accounts = context.getSharedPreferences("sap_account", Context.MODE_PRIVATE)
         // 旧版只存一份全局模式。迁移现有账号各自的来源，避免首次登录的新账号继承他人的模式。
@@ -158,6 +171,7 @@ object MemberState {
     /** 清除登录凭证时同步清掉上一个账号的能力快照，等待下次登录重新解析。 */
     fun clearAccess() {
         pendingAcademicOwner = null
+        pendingQuickOwner = null
         roleCodes = emptyList()
         isMember = false
         appAccessLevel = 0
@@ -167,6 +181,7 @@ object MemberState {
     /** 切换课表模式，按当前登录账号持久化。 */
     fun setMode(context: Context, m: AppMode) {
         pendingAcademicOwner = null
+        pendingQuickOwner = null
         mode = m
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(modeKey(), m.name).apply()
@@ -180,9 +195,10 @@ object MemberState {
     }
 }
 
-internal enum class ModeRequestDecision { DENIED, CONSENT, APPLY }
+internal enum class ModeRequestDecision { DENIED, CONSENT, PORTAL_LOGIN, APPLY }
 internal fun modeRequestDecision(selected: AppMode, available: List<AppMode>, academicConsent: Boolean) = when {
     selected !in available -> ModeRequestDecision.DENIED
+    selected == AppMode.QUICK -> ModeRequestDecision.PORTAL_LOGIN
     selected == AppMode.JW && !academicConsent -> ModeRequestDecision.CONSENT
     else -> ModeRequestDecision.APPLY
 }
@@ -201,9 +217,8 @@ internal fun restoredScheduleMode(saved: String?, source: String?, legacy: Strin
 
 /** 冷启动身份未解析也不阻断离线班级缓存；恢复在线后重新遵守角色和云控。 */
 internal fun resolveScheduleMode(online: Boolean, selected: AppMode, member: Boolean, level: Int): AppMode = when {
-    !online && selected == AppMode.CLASS -> AppMode.CLASS
+    selected == AppMode.QUICK || selected == AppMode.CLASS -> selected
     !online -> AppMode.WEB
     member || level >= 2 -> selected
-    selected == AppMode.CLASS -> AppMode.CLASS
     else -> AppMode.WEB
 }

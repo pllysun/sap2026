@@ -1,6 +1,8 @@
 package edu.csuft.sap.di
 
 import android.content.Context
+import android.provider.Settings
+import com.google.gson.JsonObject
 import edu.csuft.sap.BuildConfig
 import edu.csuft.sap.data.account.AccountManager
 import edu.csuft.sap.data.account.CurrentAccount
@@ -20,11 +22,15 @@ import edu.csuft.sap.data.repository.ClassScheduleRepository
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleStore
 import edu.csuft.sap.data.schedule.ClassScheduleCache
+import edu.csuft.sap.data.schedule.QuickScheduleClient
+import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.ui.theme.ThemeState
 import edu.csuft.sap.update.UpdateRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /** 极简手写依赖容器（无 DI 框架），由 SapApp 初始化。 */
 object Graph {
@@ -62,6 +68,10 @@ object Graph {
         private set
     lateinit var scheduleStore: ScheduleStore
         private set
+    internal lateinit var quickScheduleStore: QuickScheduleStore
+        private set
+    internal lateinit var quickScheduleClient: QuickScheduleClient
+        private set
     lateinit var classScheduleCache: ClassScheduleCache
         private set
     lateinit var classScheduleSync: edu.csuft.sap.data.schedule.ClassScheduleSync
@@ -88,7 +98,22 @@ object Graph {
         val api = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token })
         probeApi = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token },
             connectTimeoutSec = 3, readTimeoutSec = 3)
-        authRepository = AuthRepository(api, tokenStore, userStore)
+        quickScheduleStore = QuickScheduleStore.encrypted(appContext)
+        quickScheduleClient = QuickScheduleClient(
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .callTimeout(20, TimeUnit.SECONDS)
+                .build(),
+            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID).orEmpty(),
+            JsonObject().apply {
+                addProperty("packagename", BuildConfig.APPLICATION_ID)
+                addProperty("version", BuildConfig.VERSION_NAME)
+                addProperty("system", "android")
+            }.toString(),
+        )
+        authRepository = AuthRepository(api, tokenStore, userStore, quickScheduleStore::clearTokens)
         registrationRepository = edu.csuft.sap.data.repository.RegistrationRepository(api)
         passwordRecoveryRepository = edu.csuft.sap.data.repository.PasswordRecoveryRepository(
             ApiClient.create(BuildConfig.BASE_URL, { null }), context.applicationContext)

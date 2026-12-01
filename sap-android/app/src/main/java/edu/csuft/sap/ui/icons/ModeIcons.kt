@@ -20,12 +20,14 @@ val AppMode.icon: ImageVector get() = when (this) {
     AppMode.JW -> AppIcons.Academic
     AppMode.WEB -> AppIcons.Web
     AppMode.CLASS -> AppIcons.ClassGroup
+    AppMode.QUICK -> AppIcons.Schedule
 }
 
 val AppMode.title: String get() = when (this) {
     AppMode.JW -> "教务课表"
     AppMode.WEB -> "Web 课表"
     AppMode.CLASS -> "班级课表"
+    AppMode.QUICK -> "快速课表"
 }
 
 @Composable
