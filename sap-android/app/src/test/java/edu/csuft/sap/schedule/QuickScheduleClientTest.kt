@@ -73,6 +73,32 @@ class QuickScheduleClientTest {
         }
     }
 
+    @Test fun scheduleAuthenticationFailuresRequestRelogin() = runBlocking {
+        val week = PortalWeek(LocalDate.of(2026, 11, 30))
+        val session = PortalSession("identity", "fixture-token")
+        for (status in listOf(401, 403)) {
+            val httpFailure = client(mutableListOf(), "{}") { status }
+            val portalFailure = client(mutableListOf(), """{"code":$status}""")
+            for (client in listOf(httpFailure, portalFailure)) {
+                val failure = runCatching { client.fetchWeek(session, week) }.exceptionOrNull() as PortalRequestException
+                assertTrue(failure.sessionExpired)
+            }
+        }
+    }
+
+    @Test fun identicalCredentialsWithoutAConfirmedIdentityDoNotMergeRecords() = runBlocking {
+        val mfa = """{"code":0,"data":{"mfaEnabled":false,"state":"fixture-state"}}"""
+        val signedIn = """{"code":0,"data":{"idToken":"fixture-token","username":"student"}}"""
+        val client = client(mutableListOf(), PASSWORD_CONFIG, mfa, signedIn, PASSWORD_CONFIG, mfa, signedIn)
+
+        val first = (client.login("student", "fixture-password") as PortalLoginResult.Authenticated).session
+        val second = (client.login("student", "fixture-password") as PortalLoginResult.Authenticated).session
+
+        assertTrue(first.identity.startsWith("local:"))
+        assertTrue(second.identity.startsWith("local:"))
+        assertFalse(first.identity == second.identity)
+    }
+
     @Test fun theSchoolRsaPemEncryptsBothLoginFields() = runBlocking {
         val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(keys.public.encoded) +

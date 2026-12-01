@@ -60,7 +60,10 @@ internal class QuickScheduleViewModel(
         val identity = store.selectedIdentity(owner)
         val week = PortalWeek.containing(now())
         val current = _state.value
-        if (current.owner == owner && current.selectedIdentity == identity && current.week == week) return
+        val needsLogin = store.session(owner, identity) == null
+        if (current.owner == owner && current.selectedIdentity == identity && current.week == week &&
+            current.needsLogin == needsLogin
+        ) return
         if (current.owner != owner) close()
         load(owner, identity, week)
     }
@@ -72,19 +75,39 @@ internal class QuickScheduleViewModel(
         _state.value = UiState()
     }
 
-    fun authenticated(owner: String, session: PortalSession) {
-        if (CurrentAccount.key != owner) return
-        if (_state.value.owner != owner) close()
-        store.saveSession(owner, session)
-        val week = PortalWeek.containing(now())
-        requests.remove(WeekRequest(owner, session.identity, week))?.cancel()
+    fun beginLogin(owner: String) = store.beginLogin(owner)
+
+    fun authenticated(attempt: QuickScheduleStore.LoginAttempt, session: PortalSession): Boolean {
+        val owner = attempt.owner
+        if (CurrentAccount.key != owner || !store.saveSession(attempt, session)) return false
+        val current = _state.value
+        if (current.owner != owner) close()
+        cancelRequests(owner, session.identity)
+        val week = if (current.owner == owner && current.selectedIdentity == session.identity) {
+            current.week
+        } else {
+            PortalWeek.containing(now())
+        }
         load(owner, session.identity, week, force = true)
+        return true
     }
 
     fun selectIdentity(owner: String, identity: String) {
         if (CurrentAccount.key != owner || _state.value.owner != owner) return
         if (_state.value.selectedIdentity == identity || !store.selectIdentity(owner, identity)) return
         load(owner, identity, PortalWeek.containing(now()))
+    }
+
+    fun removeIdentity(owner: String, identity: String): Boolean {
+        val current = _state.value
+        if (CurrentAccount.key != owner || current.owner != owner || !store.removeIdentity(owner, identity)) return false
+        cancelRequests(owner, identity)
+        if (current.selectedIdentity == identity) {
+            load(owner, store.selectedIdentity(owner), PortalWeek.containing(now()))
+        } else {
+            _state.value = current.copy(identities = store.identities(owner))
+        }
+        return true
     }
 
     fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
@@ -100,11 +123,17 @@ internal class QuickScheduleViewModel(
         load(owner, current.selectedIdentity, PortalWeek.containing(now()), force = true)
     }
 
+    private fun cancelRequests(owner: String, identity: String) {
+        requests.keys.filter { it.owner == owner && it.identity == identity }.forEach { key ->
+            requests.remove(key)?.cancel()
+        }
+    }
+
     private fun load(owner: String, identity: String?, week: PortalWeek, force: Boolean = false) {
         val cached = identity?.let { store.snapshot(owner, week, it) }
         val session = identity?.let { store.session(owner, it) }
         val key = identity?.let { WeekRequest(owner, it, week) }
-        val active = key != null && key in requests
+        val active = session != null && key != null && key in requests
         val cachedOn = cached?.let { Instant.ofEpochMilli(it.updatedAtMillis).atZone(PORTAL_ZONE).toLocalDate() }
         val refresh = session != null && (force || cachedOn != now().atZone(PORTAL_ZONE).toLocalDate())
         _state.value = UiState(
@@ -138,14 +167,19 @@ internal class QuickScheduleViewModel(
             } catch (e: Exception) {
                 ensureActive()
                 if (CurrentAccount.key != owner) return@launch
-                val expired = (e as? PortalRequestException)?.sessionExpired == true
-                if (expired) store.expireSession(owner, session)
-                updateVisible {
-                    it.copy(
-                        loading = false,
-                        needsLogin = expired,
-                        error = (e as? PortalRequestException)?.userMessage ?: "获取本周课表失败，请检查网络后重试",
-                    )
+                val portalError = e as? PortalRequestException
+                if (portalError?.sessionExpired == true) {
+                    if (!store.expireSession(owner, session)) return@launch
+                    requests.remove(key, coroutineContext.job)
+                    cancelRequests(owner, session.identity)
+                    val current = _state.value
+                    if (current.owner == owner && current.selectedIdentity == session.identity) {
+                        _state.value = current.copy(loading = false, needsLogin = true, error = portalError.userMessage)
+                    }
+                } else {
+                    updateVisible {
+                        it.copy(loading = false, error = portalError?.userMessage ?: "获取本周课表失败，请检查网络后重试")
+                    }
                 }
             } finally {
                 requests.remove(key, coroutineContext.job)

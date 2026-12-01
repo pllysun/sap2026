@@ -145,12 +145,12 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                 MemberState.finishQuickRequest(context, requestedOwner, authenticated = true)
             }
         } else {
+            val attempt = remember(requestedOwner) { quickScheduleVm.beginLogin(requestedOwner) }
             QuickPortalLoginDialog(requestedOwner, onDismiss = {
                 MemberState.finishQuickRequest(context, requestedOwner, authenticated = false)
                 current = Tab.Schedule.name
             }) { session ->
-                if (MemberState.pendingQuickOwner == requestedOwner) {
-                    quickScheduleVm.authenticated(requestedOwner, session)
+                if (MemberState.pendingQuickOwner == requestedOwner && quickScheduleVm.authenticated(attempt, session)) {
                     MemberState.finishQuickRequest(context, requestedOwner, authenticated = true)
                 }
             }

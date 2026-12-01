@@ -36,6 +36,7 @@ import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
+import edu.csuft.sap.data.schedule.PortalIdentity
 import edu.csuft.sap.data.schedule.displayPeriodCount
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.Instant
@@ -61,6 +62,8 @@ private fun QuickScheduleContent(
     modifier: Modifier,
 ) {
     var showStudents by remember { mutableStateOf(false) }
+    var removingStudent by remember { mutableStateOf<PortalIdentity?>(null) }
+    var removalFailed by remember { mutableStateOf(false) }
     var showLogin by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<List<PortalCourse>>(emptyList()) }
@@ -113,7 +116,12 @@ private fun QuickScheduleContent(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (state.needsLogin) {
-                OutlinedButton(onClick = { showLogin = true }) { Text("登录学校门户") }
+                if (student != null && state.error == null) {
+                    Text("请重新登录学校门户以更新课表。", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = { showLogin = true }) {
+                    Text(if (student == null) "登录学校门户" else "重新登录学校门户")
+                }
             } else if (state.error != null) {
                 OutlinedButton(onClick = { vm.retry(owner) }) { Text("重试") }
             }
@@ -163,15 +171,25 @@ private fun QuickScheduleContent(
                     state.identities.forEach { option ->
                         val selected = option.id == identity
                         Row(
-                            modifier = Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
-                                vm.selectIdentity(owner, option.id)
-                                showStudents = false
-                            }.padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = selected, onClick = null)
-                            Text(option.label)
+                            Row(
+                                modifier = Modifier.weight(1f).selectable(selected, role = Role.RadioButton) {
+                                    vm.selectIdentity(owner, option.id)
+                                    showStudents = false
+                                }.padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Text(option.label)
+                            }
+                            TextButton(onClick = {
+                                showStudents = false
+                                removalFailed = false
+                                removingStudent = option
+                            }) { Text("移除") }
                         }
                     }
                 }
@@ -183,6 +201,28 @@ private fun QuickScheduleContent(
                 }) { Text("添加学生账号") }
             },
             dismissButton = { TextButton(onClick = { showStudents = false }) { Text("取消") } },
+        )
+    }
+    removingStudent?.let { option ->
+        AlertDialog(
+            onDismissRequest = { removingStudent = null },
+            title = { Text("移除学生账号") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("移除「${option.label}」会退出该学生账号，并删除其在这台设备上的快速课表缓存和个性化设置。")
+                    if (removalFailed) Text("移除失败，请重试。", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (runCatching { vm.removeIdentity(owner, option.id) }.getOrDefault(false)) {
+                        removingStudent = null
+                    } else {
+                        removalFailed = true
+                    }
+                }) { Text("确认移除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { removingStudent = null }) { Text("取消") } },
         )
     }
     if (detail.isNotEmpty()) {
@@ -201,8 +241,9 @@ private fun QuickScheduleContent(
         )
     }
     if (showLogin) {
+        val attempt = remember(owner) { vm.beginLogin(owner) }
         QuickPortalLoginDialog(owner, onDismiss = { showLogin = false }) { session ->
-            vm.authenticated(owner, session)
+            vm.authenticated(attempt, session)
             detail = emptyList()
             showLogin = false
         }

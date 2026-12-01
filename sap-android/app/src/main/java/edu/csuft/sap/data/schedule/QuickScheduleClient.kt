@@ -51,7 +51,12 @@ internal data class PortalCourse(
     val sections: String,
 )
 
-internal class PortalSession(val identity: String, val token: String, val label: String? = null)
+internal class PortalSession(
+    val identity: String,
+    val token: String,
+    val label: String? = null,
+    val revision: String? = null,
+)
 
 internal class PortalSmsChallenge(val mobile: String, val nonce: String)
 
