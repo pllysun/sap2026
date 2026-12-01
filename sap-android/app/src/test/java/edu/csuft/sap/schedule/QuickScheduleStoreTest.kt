@@ -36,6 +36,23 @@ class QuickScheduleStoreTest {
         assertEquals(listOf(course), reopened.snapshot("sap-a", week)?.courses)
     }
 
+    @Test fun aSuccessfulEmptyWeekOnlyClearsThatWeekAndUpdatesItsSuccessTime() {
+        val store = open()
+        val session = PortalSession("student", "fixture-token")
+        val nextWeek = PortalWeek(week.monday.plusWeeks(1))
+        val otherCourse = course.copy(date = "2026-12-08", name = "数据结构")
+        store.saveSession("sap", session)
+        store.saveWeek("sap", session, week, listOf(course), updated)
+        store.saveWeek("sap", session, nextWeek, listOf(otherCourse), updated.plusSeconds(60))
+        val clearedAt = updated.plusSeconds(120)
+
+        val cleared = store.saveWeek("sap", session, nextWeek, emptyList(), clearedAt)
+
+        assertEquals(PortalWeekSnapshot(emptyList(), clearedAt.toEpochMilli()), cleared)
+        assertEquals(PortalWeekSnapshot(listOf(course), updated.toEpochMilli()), open().snapshot("sap", week))
+        assertEquals(PortalWeekSnapshot(emptyList(), clearedAt.toEpochMilli()), open().snapshot("sap", nextWeek))
+    }
+
     @Test fun anUpdateAfterLogoutCannotOverwriteTheStoredWeek() {
         val store = open()
         val session = PortalSession("student", "fixture-token")

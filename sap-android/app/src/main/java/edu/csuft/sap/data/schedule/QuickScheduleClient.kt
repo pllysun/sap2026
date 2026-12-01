@@ -34,6 +34,10 @@ internal val PORTAL_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 internal data class PortalWeek(val monday: LocalDate) {
     val sunday: LocalDate get() = monday.plusDays(6)
 
+    fun previous() = PortalWeek(monday.minusWeeks(1))
+
+    fun next() = PortalWeek(monday.plusWeeks(1))
+
     companion object {
         fun containing(now: Instant) = PortalWeek(
             now.atZone(PORTAL_ZONE).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
