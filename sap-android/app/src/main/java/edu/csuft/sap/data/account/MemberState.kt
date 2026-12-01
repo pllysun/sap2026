@@ -89,7 +89,8 @@ object MemberState {
      */
     val effectiveMode: AppMode
         get() {
-            val resolved = resolveScheduleMode(ConnectivityState.online, mode, isMember, appAccessLevel)
+            val selected = if (mode == AppMode.QUICK && CurrentAccount.key == "_") AppMode.CLASS else mode
+            val resolved = resolveScheduleMode(ConnectivityState.online, selected, isMember, appAccessLevel)
             return if (resolved == AppMode.JW && !PrivacyConsents.hasAcademic()) AppMode.WEB else resolved
         }
     val isWeb: Boolean get() = effectiveMode == AppMode.WEB
