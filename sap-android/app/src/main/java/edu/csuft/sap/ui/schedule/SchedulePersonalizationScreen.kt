@@ -80,6 +80,7 @@ import edu.csuft.sap.data.schedule.ScheduleAppearanceLimits
 import edu.csuft.sap.data.schedule.ScheduleBackgroundStore
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.WeekUtil
+import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
 import edu.csuft.sap.data.schedule.displayPeriodCount
 import edu.csuft.sap.data.schedule.withDefaultPersonalization
 import edu.csuft.sap.ui.icons.AppIcons
@@ -98,6 +99,7 @@ fun SchedulePersonalizationScreen(
     courses: List<DisplayCourse>,
     selectedWeek: Int,
     onSave: (ScheduleSettings) -> Unit,
+    fixedWeekStart: LocalDate? = null,
     onBack: () -> Unit,
 ) {
     var draft by remember(settings) { mutableStateOf(settings) }
@@ -140,6 +142,7 @@ fun SchedulePersonalizationScreen(
                 settings = draft,
                 sourceCourses = courses,
                 initialWeek = selectedWeek,
+                fixedWeekStart = fixedWeekStart,
             )
             if (decodingImage) {
                 Box(
@@ -215,8 +218,10 @@ fun SchedulePersonalizationScreen(
                     AppearanceSwitch("显示周末", draft.showWeekend) {
                         commit(draft.copy(showWeekend = it))
                     }
-                    AppearanceSwitch("显示非本周课程", draft.showNonWeek) {
-                        commit(draft.copy(showNonWeek = it))
+                    if (fixedWeekStart == null) {
+                        AppearanceSwitch("显示非本周课程", draft.showNonWeek) {
+                            commit(draft.copy(showNonWeek = it))
+                        }
                     }
                 }
             }
@@ -362,7 +367,8 @@ fun SchedulePersonalizationScreen(
             confirmButton = {
                 TextButton(onClick = {
                     ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
-                    commit(draft.withDefaultPersonalization())
+                    val defaults = if (fixedWeekStart != null) defaultQuickScheduleSettings else ScheduleSettings()
+                    commit(draft.withDefaultPersonalization(defaults))
                     showResetConfirm = false
                 }) { Text("恢复") }
             },
@@ -378,8 +384,9 @@ private fun SchedulePreview(
     settings: ScheduleSettings,
     sourceCourses: List<DisplayCourse>,
     initialWeek: Int,
+    fixedWeekStart: LocalDate?,
 ) {
-    val totalWeeks = settings.totalWeeks.coerceAtLeast(1)
+    val totalWeeks = if (fixedWeekStart != null) 1 else settings.totalWeeks.coerceAtLeast(1)
     val pagerState = rememberPagerState(
         initialPage = (initialWeek - 1).coerceIn(0, totalWeeks - 1),
         pageCount = { totalWeeks },
@@ -401,16 +408,20 @@ private fun SchedulePreview(
         ) {
             Text("效果预览", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(
-                "第 ${pagerState.currentPage + 1} 周 · 左右滑动切换",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (fixedWeekStart == null) {
+                Text(
+                    "第 ${pagerState.currentPage + 1} 周 · 左右滑动切换",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScheduleBackgroundLayer(settings, Modifier.fillMaxSize())
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 val week = page + 1
+                val dates = fixedWeekStart?.let { monday -> (0L..6L).map(monday::plusDays) }
+                    ?: WeekUtil.datesOfWeek(settings.semesterStartDate, week)
                 val weekCourses = remember(allCourses, week, settings.showNonWeek) {
                     allCourses.mapNotNull { course ->
                         val thisWeek = course.occursInWeek(week)
@@ -424,7 +435,7 @@ private fun SchedulePreview(
                 Column(Modifier.fillMaxSize()) {
                     ScheduleWeekHeader(
                         days = days,
-                        dates = WeekUtil.datesOfWeek(settings.semesterStartDate, week),
+                        dates = dates,
                         settings = settings,
                     )
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -434,7 +445,7 @@ private fun SchedulePreview(
                             periodCount = periodCount,
                             showNowLine = false,
                             settings = settings,
-                            weekDates = WeekUtil.datesOfWeek(settings.semesterStartDate, week),
+                            weekDates = dates,
                             onCourseClick = {},
                             onEmptyClick = { _, _ -> },
                         )

@@ -108,7 +108,9 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
         when (result) {
             is PortalLoginResult.Authenticated -> {
                 clearMfa()
-                onAuthenticated(result.session)
+                val session = result.session
+                val label = if (sms) "手机号尾号 ${mobile.takeLast(4)}" else username.trim()
+                onAuthenticated(PortalSession(session.identity, session.token, session.label ?: label))
             }
             is PortalLoginResult.ChooseIdentity -> {
                 challenge = null
@@ -210,9 +212,10 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                             enabled = mobile.length == 11 && !busy,
                             onClick = {
                                 val number = mobile
-                                challenge = null
-                                code = ""
-                                runRequest { challenge = withContext(Dispatchers.IO) { client.sendSms(number) } }
+                                runRequest {
+                                    challenge = withContext(Dispatchers.IO) { client.sendSms(number) }
+                                    code = ""
+                                }
                             },
                         ) { Text(if (challenge == null) "获取验证码" else "重新获取验证码") }
                         if (challenge != null) {

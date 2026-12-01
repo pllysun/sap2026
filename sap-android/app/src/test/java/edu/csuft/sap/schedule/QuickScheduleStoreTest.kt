@@ -8,7 +8,11 @@ import org.junit.Test
 
 class QuickScheduleStoreTest {
     private val saved = mutableMapOf<String, String>()
-    private fun open() = QuickScheduleStore(saved::get) { owner, data -> saved[owner] = data }
+    private val revoked = mutableSetOf<String>()
+    private fun open(write: (String, String) -> Unit = { owner, data -> saved[owner] = data }) = QuickScheduleStore(
+        saved::get, write, revoked::contains,
+        { owner, blocked -> if (blocked) revoked.add(owner) else revoked.remove(owner) },
+    )
     private val week = PortalWeek(LocalDate.of(2026, 11, 30))
     private val updated = Instant.parse("2026-12-01T02:30:00Z")
     private val course = PortalCourse("2026-12-01", "数据库", "陈老师", "明理楼101", "08:00", "09:40", "1-2")
@@ -42,5 +46,16 @@ class QuickScheduleStoreTest {
         assertNull(store.session("sap"))
         assertNull(store.saveWeek("sap", session, week, emptyList(), updated.plusSeconds(300)))
         assertEquals(PortalWeekSnapshot(listOf(course), updated.toEpochMilli()), open().snapshot("sap", week))
+    }
+
+    @Test fun aFailedTokenRemovalCannotRestoreASignedOutPortalSession() {
+        val session = PortalSession("student", "fixture-token")
+        open().saveSession("sap", session)
+        open().saveWeek("sap", session, week, listOf(course), updated)
+
+        runCatching { open { _, _ -> error("simulated write failure") }.clearTokens("sap") }
+
+        assertNull(open().session("sap"))
+        assertEquals(listOf(course), open().snapshot("sap", week)?.courses)
     }
 }

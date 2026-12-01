@@ -1,32 +1,42 @@
 package edu.csuft.sap.ui.schedule
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
-import edu.csuft.sap.data.schedule.ScheduleSettings
+import edu.csuft.sap.data.schedule.displayPeriodCount
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.Instant
 import java.time.LocalDate
@@ -37,10 +47,26 @@ import java.time.format.DateTimeFormatter
 internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modifier: Modifier = Modifier) {
     val current by vm.state.collectAsState()
     val state = current.takeIf { it.owner == owner } ?: QuickScheduleViewModel.UiState()
-    var showLogin by remember(owner) { mutableStateOf(false) }
-    var detail by remember(owner) { mutableStateOf<List<PortalCourse>>(emptyList()) }
     LaunchedEffect(owner) { vm.open(owner) }
+    key(owner, state.selectedIdentity) {
+        QuickScheduleContent(owner, state, vm, modifier)
+    }
+}
 
+@Composable
+private fun QuickScheduleContent(
+    owner: String,
+    state: QuickScheduleViewModel.UiState,
+    vm: QuickScheduleViewModel,
+    modifier: Modifier,
+) {
+    var showStudents by remember { mutableStateOf(false) }
+    var showLogin by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<List<PortalCourse>>(emptyList()) }
+
+    val identity = state.selectedIdentity
+    val student = state.identities.firstOrNull { it.id == identity }
     val week = state.week
     val dates = remember(week) { (0L..6L).map(week.monday::plusDays) }
     val snapshot = state.snapshot
@@ -48,15 +74,37 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     val placed = remember(courses) {
         courses.mapNotNull { course -> course.displayCourse()?.let { it to course } }
     }
-    val unslotted = remember(courses, placed) { courses - placed.map { it.second }.toSet() }
-    val settings = remember(placed) {
-        ScheduleSettings(showWeekend = true, periodsPerDay = maxOf(10, placed.maxOfOrNull { it.first.endNode } ?: 0))
+    val displayed = remember(placed) { placed.map { it.first } }
+    val settings = state.settings
+    val days = remember(settings.showWeekend) { (1..if (settings.showWeekend) 7 else 5).toList() }
+    val visibleCourses = remember(courses, days) {
+        courses.filter { LocalDate.parse(it.date).dayOfWeek.value in days }
     }
-    val days = remember { (1..7).toList() }
+    val unslotted = remember(visibleCourses, placed) { visibleCourses - placed.map { it.second }.toSet() }
+    if (showAppearance && identity != null) {
+        BackHandler { showAppearance = false }
+        SchedulePersonalizationScreen(
+            settings = settings,
+            courses = displayed,
+            selectedWeek = 1,
+            onSave = { vm.saveSettings(owner, identity, it) },
+            onBack = { showAppearance = false },
+            fixedWeekStart = week.monday,
+        )
+        return
+    }
     Column(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("快速课表", style = MaterialTheme.typography.headlineSmall)
+            if (student != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { showStudents = true }, modifier = Modifier.weight(1f, fill = false)) {
+                        Text("学生账号 · ${student.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { showAppearance = true }) { Text("个性化") }
+                }
+            }
             Text("本周 · ${week.monday} 至 ${week.sunday}（北京时间）", style = MaterialTheme.typography.bodyMedium)
             Text("来源：学校校园门户", style = MaterialTheme.typography.bodySmall)
             val updated = snapshot?.let { successfulTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
@@ -72,34 +120,70 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         ScheduleWeekHeader(days, dates, settings, today = LocalDate.now(PORTAL_ZONE))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (snapshot == null || courses.isEmpty()) {
-                val message = when {
-                    state.loading || state.owner == null -> "正在获取本周课表…"
-                    snapshot == null -> "本周课表尚未同步"
-                    else -> "本周没有课程"
-                }
-                Text(message, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-            } else {
-                if (placed.isNotEmpty()) {
-                    ScheduleGrid(
-                        days = days, courses = placed.map { it.first }, periodCount = settings.dailyPeriods,
-                        showNowLine = false, settings = settings, weekDates = dates,
-                        onCourseClick = { item ->
-                            detail = placed.filter { (course, _) ->
-                                course.day == item.day && course.startNode <= item.endNode && item.startNode <= course.endNode
-                            }.map { it.second }
-                        },
-                        onEmptyClick = { _, _ -> },
-                    )
-                }
-                unslotted.forEach { course ->
-                    TextButton(onClick = { detail = listOf(course) }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                        Text(listOf(course.date, course.timeLabel(), course.name).filter(String::isNotBlank).joinToString(" · "))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            ScheduleBackgroundLayer(settings, Modifier.fillMaxSize())
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                if (snapshot == null || visibleCourses.isEmpty()) {
+                    val message = when {
+                        state.loading || state.owner == null -> "正在获取本周课表…"
+                        snapshot == null -> "本周课表尚未同步"
+                        courses.isEmpty() -> "本周没有课程"
+                        else -> "显示的日期没有课程"
+                    }
+                    Text(message, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    if (placed.any { (course, _) -> course.day in days }) {
+                        ScheduleGrid(
+                            days = days, courses = displayed, periodCount = settings.displayPeriodCount(displayed),
+                            showNowLine = false, settings = settings, weekDates = dates,
+                            onCourseClick = { item ->
+                                detail = placed.filter { (course, _) ->
+                                    course.day == item.day &&
+                                        course.startNode <= item.endNode && item.startNode <= course.endNode
+                                }.map { it.second }
+                            },
+                            onEmptyClick = { _, _ -> },
+                        )
+                    }
+                    unslotted.forEach { course ->
+                        TextButton(onClick = { detail = listOf(course) }, modifier = Modifier.padding(horizontal = 10.dp)) {
+                            Text(listOf(course.date, course.timeLabel(), course.name).filter(String::isNotBlank).joinToString(" · "))
+                        }
                     }
                 }
             }
         }
+    }
+    if (showStudents) {
+        AlertDialog(
+            onDismissRequest = { showStudents = false },
+            title = { Text("切换学生账号") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                    state.identities.forEach { option ->
+                        val selected = option.id == identity
+                        Row(
+                            modifier = Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
+                                vm.selectIdentity(owner, option.id)
+                                showStudents = false
+                            }.padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Text(option.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showStudents = false
+                    showLogin = true
+                }) { Text("添加学生账号") }
+            },
+            dismissButton = { TextButton(onClick = { showStudents = false }) { Text("取消") } },
+        )
     }
     if (detail.isNotEmpty()) {
         AlertDialog(

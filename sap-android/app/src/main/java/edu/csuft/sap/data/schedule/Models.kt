@@ -157,8 +157,7 @@ fun ScheduleSettings.withDisplaySettings(display: ScheduleDisplaySettings) = cop
 )
 
 /** 恢复“个性化”二级页中的选项；保留开学日期、总周数和二级页之外的课表行为设置。 */
-fun ScheduleSettings.withDefaultPersonalization(): ScheduleSettings {
-    val defaults = ScheduleSettings()
+fun ScheduleSettings.withDefaultPersonalization(defaults: ScheduleSettings = ScheduleSettings()): ScheduleSettings {
     return copy(
         showWeekend = defaults.showWeekend,
         showNonWeek = defaults.showNonWeek,
