@@ -21,8 +21,12 @@ import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 internal val PORTAL_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
@@ -53,15 +57,39 @@ internal class PortalSmsChallenge(val mobile: String, val nonce: String)
 
 internal data class PortalIdentity(val id: String, val label: String)
 
+internal enum class PortalMfaMethod(
+    val label: String,
+    val path: String,
+    val availabilityField: String,
+    val contactField: String,
+) {
+    PHONE("安全手机", "securephone", "mfaTypeSecurePhone", "securePhone"),
+    EMAIL("安全邮箱", "secureemail", "mfaTypeSecureEmail", "secureEmail"),
+}
+
+internal class PortalMfaChallenge(
+    val login: PortalLoginResult.VerifyMfa,
+    val method: PortalMfaMethod,
+    val contact: String,
+    val server: HttpUrl,
+    val gid: String,
+)
+
 internal sealed interface PortalLoginResult {
     class Authenticated(val session: PortalSession) : PortalLoginResult
     class ChooseIdentity(val cid: String, val identities: List<PortalIdentity>) : PortalLoginResult
+    class VerifyMfa(val methods: List<PortalMfaMethod>, val state: String, val credentials: FormBody) : PortalLoginResult
 }
 
-internal class PortalRequestException(
+internal open class PortalRequestException(
     val userMessage: String,
     val sessionExpired: Boolean = false,
 ) : IOException(userMessage)
+
+internal class PortalMfaException(message: String, val restartLogin: Boolean) : PortalRequestException(message)
+
+internal class PortalMfaUnboundException(val method: PortalMfaMethod) :
+    PortalRequestException("学校账号未绑定${method.label}，请到学校校园门户核实")
 
 /** Uses its own HTTP client, independent of SAP credentials, logging and interceptors. */
 internal class QuickScheduleClient(
@@ -77,9 +105,13 @@ internal class QuickScheduleClient(
             authUrl("mfa/detect"),
             FormBody.Builder().add("username", username).add("deviceId", deviceId).build(),
         ).obj())
-        if (detection.flag("mfaEnabled") && detection.flag("need")) {
-            throw PortalRequestException("该学校账号需要二次验证，请使用无需二次验证的账号")
-        }
+        val state = detection.text("state")
+        val needsMfa = detection.flag("need")
+        val methods = if (needsMfa) {
+            PortalMfaMethod.entries.filter { detection.flag(it.availabilityField) }
+                .ifEmpty { throw PortalRequestException("学校未提供安全手机或安全邮箱验证，请到学校校园门户核实") }
+        } else emptyList()
+        if (needsMfa && state.isBlank()) throw mfaLoginExpired()
 
         val key = if (config.flag("encryptEnabled", default = true)) {
             val raw = call(authUrl("jwt/publicKey"))
@@ -90,13 +122,65 @@ internal class QuickScheduleClient(
         val credentials = loginForm()
             .add("username", key?.let { encrypt(it, username) } ?: username)
             .add("password", key?.let { encrypt(it, password) } ?: password)
-            .add("mfaState", detection.text("state"))
+            .add("mfaState", state)
             .build()
-        return loginResult(
-            call(authUrl("password/passwordLogin"), credentials).obj(),
-            "学校认证失败，请检查账号和密码后重试",
-        )
+        return if (needsMfa) PortalLoginResult.VerifyMfa(methods, state, credentials) else submitPassword(credentials)
     }
+
+    suspend fun initMfa(login: PortalLoginResult.VerifyMfa, method: PortalMfaMethod): PortalMfaChallenge {
+        require(method in login.methods)
+        val url = authUrl("mfa/initByType/${method.path}").newBuilder()
+            .addQueryParameter("state", login.state)
+            .build()
+        val result = call(url, onMfaExpiry = ::mfaLoginExpired).obj()
+        if (result.mfaExpired()) throw mfaLoginExpired()
+        val data = authData(result, "学校暂时无法初始化二次验证，请重试或重新登录")
+        val contact = data.text(method.contactField).ifBlank { throw PortalMfaUnboundException(method) }
+        val server = data.text("attestServerUrl").toHttpUrlOrNull()?.takeIf {
+            it.isHttps && it.port == 443 && it.host.endsWith(".csuft.edu.cn") &&
+                it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+        } ?: throw PortalRequestException("学校返回的二次验证地址无效，请重新登录")
+        return PortalMfaChallenge(login, method, contact, server, data.requiredField("gid"))
+    }
+
+    suspend fun sendMfaCode(challenge: PortalMfaChallenge) {
+        if (guardMfa(challenge, "send").text("code") != "0") {
+            throw PortalRequestException("学校暂未发送验证码，请稍后重试")
+        }
+    }
+
+    suspend fun verifyMfa(challenge: PortalMfaChallenge, code: String): PortalLoginResult {
+        val result = guardMfa(challenge, "valid", code)
+        if (result.text("code") != "0" || result.get("data").obj()?.text("status") != "2") {
+            throw PortalRequestException("验证码验证失败，请核对验证码后重试")
+        }
+        return try {
+            submitPassword(challenge.login.credentials)
+        } catch (e: PortalRequestException) {
+            throw PortalMfaException(e.userMessage, restartLogin = true)
+        } catch (_: IOException) {
+            throw PortalMfaException("学校登录未完成，请重新登录", restartLogin = true)
+        }
+    }
+
+    private suspend fun guardMfa(challenge: PortalMfaChallenge, action: String, code: String? = null): JsonObject {
+        val url = challenge.server.newBuilder()
+            .addPathSegments("api/guard/${challenge.method.path}/$action")
+            .build()
+        val body = JsonObject().apply {
+            addProperty("gid", challenge.gid)
+            code?.let { addProperty("code", it) }
+        }.toString().toRequestBody(JSON)
+        val result = call(url, body, onMfaExpiry = ::mfaChallengeExpired).obj()
+            ?: throw PortalRequestException("学校二次验证响应异常，请稍后重试")
+        if (result.mfaExpired()) throw mfaChallengeExpired()
+        return result
+    }
+
+    private suspend fun submitPassword(credentials: FormBody) = loginResult(
+        call(authUrl("password/passwordLogin"), credentials).obj(),
+        "学校认证失败，请检查账号和密码后重试",
+    )
 
     suspend fun sendSms(mobile: String): PortalSmsChallenge {
         val config = loginConfigs().get("loginModeConfig").obj()
@@ -182,7 +266,12 @@ internal class QuickScheduleClient(
 
     private fun authUrl(path: String) = CAS.resolve(path)!!
 
-    private suspend fun call(url: HttpUrl, form: FormBody? = null, token: String? = null): String =
+    private suspend fun call(
+        url: HttpUrl,
+        body: RequestBody? = null,
+        token: String? = null,
+        onMfaExpiry: (() -> PortalMfaException)? = null,
+    ): String =
         suspendCancellableCoroutine { continuation ->
             val request = Request.Builder().url(url)
                 .header("Accept", "application/json")
@@ -191,7 +280,7 @@ internal class QuickScheduleClient(
                 .header("X-Terminal-Info", "app")
                 .header("X-Device-Infos", deviceInfo)
                 .apply {
-                    form?.let { post(it) }
+                    body?.let { post(it) }
                     token?.let { header("X-Id-Token", it) }
                 }.build()
             val call = http.newCall(request)
@@ -203,7 +292,12 @@ internal class QuickScheduleClient(
                     continuation.resumeWith(runCatching {
                         response.use {
                             if (token != null && it.code in listOf(401, 403)) throw expired()
-                            if (!it.isSuccessful) throw PortalRequestException("学校服务暂时无法完成请求")
+                            if (!it.isSuccessful) {
+                                if (onMfaExpiry != null &&
+                                    (it.code == 410 || it.body?.string().orEmpty().obj().mfaExpired())
+                                ) throw onMfaExpiry()
+                                throw PortalRequestException("学校服务暂时无法完成请求")
+                            }
                             it.body?.string().orEmpty()
                         }
                     })
@@ -212,11 +306,19 @@ internal class QuickScheduleClient(
         }
 
     private companion object {
+        val JSON = "application/json; charset=utf-8".toMediaType()
         val CAS = "https://cas.csuft.edu.cn/token/".toHttpUrl()
         val PORTAL_EVENTS =
             "https://portal.csuft.edu.cn/portal-api/v1/calendar/share/schedule/getEvents".toHttpUrl()
     }
 }
+
+private fun JsonObject?.mfaExpired(): Boolean = this?.get("data").obj()?.text("result") == "expired"
+
+private fun mfaLoginExpired() = PortalMfaException("学校二次验证已失效，请重新登录", restartLogin = true)
+
+private fun mfaChallengeExpired() =
+    PortalMfaException("验证码挑战已过期，请重新获取验证码", restartLogin = false)
 
 private fun authDataValue(result: JsonObject?, failure: String = "学校服务暂时无法完成认证"): JsonElement {
     if (result?.text("code") != "0") throw PortalRequestException(failure)

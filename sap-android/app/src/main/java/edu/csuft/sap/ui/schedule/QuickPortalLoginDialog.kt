@@ -32,6 +32,10 @@ import androidx.compose.ui.unit.dp
 import edu.csuft.sap.data.account.CurrentAccount
 import edu.csuft.sap.data.schedule.PortalIdentity
 import edu.csuft.sap.data.schedule.PortalLoginResult
+import edu.csuft.sap.data.schedule.PortalMfaChallenge
+import edu.csuft.sap.data.schedule.PortalMfaException
+import edu.csuft.sap.data.schedule.PortalMfaMethod
+import edu.csuft.sap.data.schedule.PortalMfaUnboundException
 import edu.csuft.sap.data.schedule.PortalRequestException
 import edu.csuft.sap.data.schedule.PortalSession
 import edu.csuft.sap.data.schedule.PortalSmsChallenge
@@ -52,11 +56,29 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
     var mobile by remember(owner) { mutableStateOf("") }
     var code by remember(owner) { mutableStateOf("") }
     var challenge by remember(owner) { mutableStateOf<PortalSmsChallenge?>(null) }
+    var mfa by remember(owner) { mutableStateOf<PortalLoginResult.VerifyMfa?>(null) }
+    var method by remember(owner) { mutableStateOf<PortalMfaMethod?>(null) }
+    var unboundMethods by remember(owner) { mutableStateOf(emptySet<PortalMfaMethod>()) }
+    var mfaChallenge by remember(owner) { mutableStateOf<PortalMfaChallenge?>(null) }
+    var mfaCodeSent by remember(owner) { mutableStateOf(false) }
     var choices by remember(owner) { mutableStateOf<PortalLoginResult.ChooseIdentity?>(null) }
     var selected by remember(owner) { mutableStateOf<PortalIdentity?>(null) }
     var request by remember(owner) { mutableStateOf<Job?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
     val busy = request != null
+
+    fun clearMfaChallenge() {
+        mfaChallenge = null
+        mfaCodeSent = false
+        code = ""
+    }
+
+    fun clearMfa() {
+        clearMfaChallenge()
+        method = null
+        mfa = null
+        unboundMethods = emptySet()
+    }
 
     fun runRequest(action: suspend () -> Unit) {
         if (request != null) return
@@ -66,6 +88,13 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                 action()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: PortalMfaException) {
+                if (e.restartLogin) clearMfa() else clearMfaChallenge()
+                error = e.userMessage
+            } catch (e: PortalMfaUnboundException) {
+                unboundMethods = unboundMethods + e.method
+                method = (mfa?.methods.orEmpty() - unboundMethods).singleOrNull()
+                error = e.userMessage
             } catch (e: Exception) {
                 error = (e as? PortalRequestException)?.userMessage ?: "学校登录请求失败，请检查网络后重试"
             } finally {
@@ -77,11 +106,20 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
     fun showResult(result: PortalLoginResult) {
         if (CurrentAccount.key != owner) return
         when (result) {
-            is PortalLoginResult.Authenticated -> onAuthenticated(result.session)
+            is PortalLoginResult.Authenticated -> {
+                clearMfa()
+                onAuthenticated(result.session)
+            }
             is PortalLoginResult.ChooseIdentity -> {
                 challenge = null
+                clearMfa()
                 choices = result
                 selected = null
+            }
+            is PortalLoginResult.VerifyMfa -> {
+                clearMfaChallenge()
+                mfa = result
+                method = result.methods.singleOrNull()
             }
         }
     }
@@ -91,17 +129,69 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
         password = ""
         code = ""
         challenge = null
+        clearMfa()
         choices = null
         onDismiss()
     }
     val choosing = choices
+    val verification = mfa
+    val availableMethods = verification?.methods.orEmpty() - unboundMethods
+    val activeMethod = method
+    val activeChallenge = mfaChallenge
+    val title = when {
+        choosing != null -> "选择学校门户身份"
+        verification != null -> "学校二次验证"
+        else -> "登录学校校园门户"
+    }
     AlertDialog(
         onDismissRequest = cancel,
-        title = { Text(if (choosing == null) "登录学校校园门户" else "选择学校门户身份") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
-                    choosing != null -> IdentityOptions(choosing.identities, selected, busy) { selected = it }
+                    choosing != null -> LoginOptions(choosing.identities, selected, busy, PortalIdentity::label) {
+                        selected = it
+                    }
+                    verification != null -> {
+                        if (activeChallenge == null) {
+                            if (availableMethods.isNotEmpty()) {
+                                LoginOptions(availableMethods, activeMethod, busy, PortalMfaMethod::label) {
+                                    method = it
+                                    error = null
+                                }
+                            }
+                        } else {
+                            Text("${activeChallenge.method.label} · ${activeChallenge.contact}")
+                            TextButton(enabled = !busy, onClick = {
+                                code = ""
+                                runRequest {
+                                    withContext(Dispatchers.IO) { client.sendMfaCode(activeChallenge) }
+                                    mfaCodeSent = true
+                                }
+                            }) { Text(if (mfaCodeSent) "重新获取验证码" else "获取验证码") }
+                            if (mfaCodeSent) {
+                                Text("验证码已发送。", style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(
+                                    value = code,
+                                    onValueChange = { if (it.length <= 6) code = it },
+                                    label = { Text("二次验证码") }, singleLine = true, enabled = !busy,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (availableMethods.size > 1) {
+                                TextButton(enabled = !busy, onClick = {
+                                    clearMfaChallenge()
+                                    error = null
+                                }) { Text("更换验证方式") }
+                            }
+                        }
+                        TextButton(enabled = !busy, onClick = {
+                            clearMfa()
+                            error = null
+                        }) { Text("重新登录") }
+                    }
                     sms -> {
                         Text("使用学校账号绑定的手机号。")
                         OutlinedTextField(
@@ -152,7 +242,7 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                         )
                     }
                 }
-                if (choosing == null) {
+                if (choosing == null && verification == null) {
                     TextButton(enabled = !busy, onClick = {
                         sms = !sms
                         password = ""
@@ -171,6 +261,8 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
             val smsChallenge = challenge
             val canSubmit = when {
                 choosing != null -> identity != null
+                activeChallenge != null -> mfaCodeSent && code.isNotBlank()
+                verification != null -> activeMethod != null
                 sms -> smsChallenge != null && code.isNotBlank()
                 else -> username.isNotBlank() && password.isNotEmpty()
             }
@@ -179,6 +271,16 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                     choosing != null && identity != null -> runRequest {
                         val session = withContext(Dispatchers.IO) { client.chooseIdentity(choosing, identity) }
                         if (CurrentAccount.key == owner) onAuthenticated(session)
+                    }
+                    activeChallenge != null -> {
+                        val submittedCode = code.trim()
+                        code = ""
+                        runRequest {
+                            showResult(withContext(Dispatchers.IO) { client.verifyMfa(activeChallenge, submittedCode) })
+                        }
+                    }
+                    verification != null && activeMethod != null -> runRequest {
+                        mfaChallenge = withContext(Dispatchers.IO) { client.initMfa(verification, activeMethod) }
                     }
                     sms && smsChallenge != null -> {
                         val submittedCode = code
@@ -196,30 +298,38 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                         }
                     }
                 }
-            }) { Text(if (choosing == null) "登录" else "确认身份") }
+            }) {
+                Text(when {
+                    choosing != null -> "确认身份"
+                    activeChallenge != null -> "验证并登录"
+                    verification != null -> "继续"
+                    else -> "登录"
+                })
+            }
         },
     )
 }
 
 @Composable
-private fun IdentityOptions(
-    identities: List<PortalIdentity>,
-    selected: PortalIdentity?,
+private fun <T> LoginOptions(
+    options: List<T>,
+    selected: T?,
     busy: Boolean,
-    onSelect: (PortalIdentity) -> Unit,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
 ) {
     Column(Modifier.selectableGroup()) {
-        identities.forEach { identity ->
+        options.forEach { option ->
             Row(
                 Modifier.fillMaxWidth().selectable(
-                    selected = identity == selected, enabled = !busy, role = Role.RadioButton,
-                    onClick = { onSelect(identity) },
+                    selected = option == selected, enabled = !busy, role = Role.RadioButton,
+                    onClick = { onSelect(option) },
                 ).padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RadioButton(selected = identity == selected, onClick = null, enabled = !busy)
-                Text(identity.label)
+                RadioButton(selected = option == selected, onClick = null, enabled = !busy)
+                Text(label(option))
             }
         }
     }

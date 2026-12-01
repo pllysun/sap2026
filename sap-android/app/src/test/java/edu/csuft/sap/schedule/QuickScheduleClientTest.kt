@@ -1,8 +1,9 @@
 package edu.csuft.sap.data.schedule
 
+import com.google.gson.JsonParser
+import java.security.KeyPairGenerator
 import java.time.Instant
 import java.time.LocalDate
-import java.security.KeyPairGenerator
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import javax.crypto.Cipher
@@ -16,6 +17,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,6 +114,110 @@ class QuickScheduleClientTest {
         assertEquals("student-1", session.identity)
     }
 
+    @Test fun theSchoolCanOfferOnlySecurityPhoneAndAcceptACodeAfterAWrongAttempt() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client(requests, PASSWORD_CONFIG,
+            """{"code":0,"data":{"need":true,"state":"mfa-state","mfaTypeSecurePhone":true,"mfaTypeSecureEmail":false}}""",
+            PHONE_INIT, CODE_SENT, """{"code":0,"data":{"status":1}}""", CODE_VERIFIED,
+            """{"code":0,"data":{"accountId":"student-1","idToken":"mfa-token"}}""", EMPTY_WEEK)
+
+        val login = client.login("student", "fixture-password") as PortalLoginResult.VerifyMfa
+        assertEquals(listOf(PortalMfaMethod.PHONE), login.methods)
+        assertEquals(listOf("/token/login/configs", "/token/mfa/detect"), requests.map { it.url.encodedPath })
+
+        val challenge = client.initMfa(login, login.methods.single())
+        assertEquals("138****0000", challenge.contact)
+        assertEquals("mfa-state", requests.last().url.queryParameter("state"))
+        client.sendMfaCode(challenge)
+        val failure = runCatching { client.verifyMfa(challenge, "000000") }.exceptionOrNull() as PortalRequestException
+        assertTrue(failure.userMessage.contains("核对验证码"))
+        assertFalse(failure is PortalMfaException)
+        assertEquals("/guard/api/guard/securephone/valid", requests.last().url.encodedPath)
+        assertEquals("phone-gid", requests.last().jsonField("gid"))
+        assertEquals("000000", requests.last().jsonField("code"))
+
+        val session = (client.verifyMfa(challenge, "123456") as PortalLoginResult.Authenticated).session
+        val password = requests.last()
+        assertEquals("/token/password/passwordLogin", password.url.encodedPath)
+        assertEquals("mfa-state", password.field("mfaState"))
+        assertEquals("fixture-password", password.field("password"))
+        client.fetchWeek(session, PortalWeek(LocalDate.of(2026, 11, 30)))
+        assertEquals("mfa-token", requests.last().header("X-Id-Token"))
+    }
+
+    @Test fun anExpiredEmailChallengeCanBeReissuedAndThenContinueToIdentitySelection() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client(requests, PASSWORD_CONFIG,
+            """{"code":0,"data":{"need":true,"state":"email-state","mfaTypeSecurePhone":true,"mfaTypeSecureEmail":true}}""",
+            EMAIL_INIT, CODE_SENT, CHALLENGE_EXPIRED, EMAIL_INIT.replace("email-gid", "renewed-gid"),
+            CODE_SENT, CODE_VERIFIED,
+            """{"code":100000,"data":{"cid":"fixture-cid","accounts":[{"id":"b","name":"研究生"}]}}""")
+
+        val login = client.login("student", "fixture-password") as PortalLoginResult.VerifyMfa
+        assertEquals(listOf(PortalMfaMethod.PHONE, PortalMfaMethod.EMAIL), login.methods)
+        val first = client.initMfa(login, PortalMfaMethod.EMAIL)
+        assertEquals("s***@example.com", first.contact)
+        client.sendMfaCode(first)
+        val failure = runCatching { client.verifyMfa(first, "123456") }.exceptionOrNull() as PortalMfaException
+        assertFalse(failure.restartLogin)
+        assertTrue(failure.userMessage.contains("过期"))
+        assertEquals("/guard/api/guard/secureemail/valid", requests.last().url.encodedPath)
+
+        val renewed = client.initMfa(login, PortalMfaMethod.EMAIL)
+        assertEquals("/token/mfa/initByType/secureemail", requests.last().url.encodedPath)
+        assertEquals("email-state", requests.last().url.queryParameter("state"))
+        client.sendMfaCode(renewed)
+        assertEquals("/guard/api/guard/secureemail/send", requests.last().url.encodedPath)
+        assertEquals("renewed-gid", requests.last().jsonField("gid"))
+        val choice = client.verifyMfa(renewed, "Ab123C") as PortalLoginResult.ChooseIdentity
+        assertEquals("研究生", choice.identities.single().label)
+        assertEquals("Ab123C", requests[requests.lastIndex - 1].jsonField("code"))
+        assertEquals("email-state", requests.last().field("mfaState"))
+    }
+
+    @Test fun anExpiredSchoolLoginStateReturnsTheUserToPasswordLogin() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client(requests, PASSWORD_CONFIG,
+            """{"code":0,"data":{"need":true,"state":"expired-state","mfaTypeSecureEmail":"true"}}""",
+            CHALLENGE_EXPIRED, responseCode = { if ("initByType" in it.url.encodedPath) 400 else 200 })
+
+        val login = client.login("student", "fixture-password") as PortalLoginResult.VerifyMfa
+        assertEquals(listOf(PortalMfaMethod.EMAIL), login.methods)
+        val failure = runCatching { client.initMfa(login, login.methods.single()) }.exceptionOrNull() as PortalMfaException
+
+        assertTrue(failure.restartLogin)
+        assertTrue(failure.userMessage.contains("重新登录"))
+        assertEquals("/token/mfa/initByType/secureemail", requests.last().url.encodedPath)
+    }
+
+    @Test fun theSchoolCanReportThatAnOfferedMethodHasNoBoundContact() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client(requests, PASSWORD_CONFIG,
+            """{"code":0,"data":{"need":true,"state":"mfa-state","mfaTypeSecurePhone":true}}""",
+            """{"code":0,"data":{"securePhone":null}}""")
+
+        val login = client.login("student", "fixture-password") as PortalLoginResult.VerifyMfa
+        val failure = runCatching { client.initMfa(login, login.methods.single()) }.exceptionOrNull()
+            as PortalMfaUnboundException
+
+        assertEquals(PortalMfaMethod.PHONE, failure.method)
+        assertTrue(failure.userMessage.contains("未绑定安全手机"))
+        assertEquals("/token/mfa/initByType/securephone", requests.last().url.encodedPath)
+    }
+
+    @Test fun theAppRejectsAnAttestationServerOutsideTheSchoolDomain() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client(requests, PASSWORD_CONFIG,
+            """{"code":0,"data":{"need":true,"state":"mfa-state","mfaTypeSecurePhone":true}}""",
+            PHONE_INIT.replace("attest.csuft.edu.cn", "attest.example.com"))
+
+        val login = client.login("student", "fixture-password") as PortalLoginResult.VerifyMfa
+        val failure = runCatching { client.initMfa(login, login.methods.single()) }.exceptionOrNull()
+
+        assertTrue(failure is PortalRequestException)
+        assertTrue(requests.all { it.url.host == "cas.csuft.edu.cn" })
+    }
+
     @Test fun thePortalIssuesASessionOnlyAfterTheUserConfirmsAnIdentity() = runBlocking {
         val requests = mutableListOf<Request>()
         val client = client(requests, SMS_CONFIG, SMS_INIT, SMS_SENT,
@@ -158,21 +264,37 @@ class QuickScheduleClientTest {
         return (0 until form.size).first { form.name(it) == name }.let(form::value)
     }
 
-    private fun client(requests: MutableList<Request>, vararg bodies: String): QuickScheduleClient {
+    private fun Request.jsonField(name: String): String {
+        val buffer = Buffer()
+        requireNotNull(body).writeTo(buffer)
+        return JsonParser.parseString(buffer.readUtf8()).asJsonObject.get(name).asString
+    }
+
+    private fun client(
+        requests: MutableList<Request>,
+        vararg bodies: String,
+        responseCode: (Request) -> Int = { 200 },
+    ): QuickScheduleClient {
         val responses = bodies.iterator()
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
-            response(request, responses.next())
+            response(request, responses.next(), responseCode(request))
         }.build()
         return QuickScheduleClient(http, "fixture-device", """{"system":"android"}""")
     }
 
-    private fun response(request: Request, body: String): Response =
-        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+    private fun response(request: Request, body: String, status: Int = 200): Response =
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("fixture")
             .body(body.toResponseBody()).build()
 
     private companion object {
+        const val PASSWORD_CONFIG = """{"code":0,"data":{"loginPageConfig":{"encryptEnabled":false}}}"""
+        const val PHONE_INIT = """{"code":0,"data":{"securePhone":"138****0000","gid":"phone-gid","attestServerUrl":"https://attest.csuft.edu.cn/guard"}}"""
+        const val EMAIL_INIT = """{"code":0,"data":{"secureEmail":"s***@example.com","gid":"email-gid","attestServerUrl":"https://attest.csuft.edu.cn/guard"}}"""
+        const val CODE_SENT = """{"code":0,"data":{}}"""
+        const val CODE_VERIFIED = """{"code":0,"data":{"status":2}}"""
+        const val CHALLENGE_EXPIRED = """{"code":1,"data":{"result":"expired"}}"""
         const val SMS_CONFIG = """{"code":0,"data":{"loginModeConfig":{"authenticationSmsCodeEnabled":true}}}"""
         const val SMS_INIT = """{"code":0,"data":{"nonce":"initial-nonce"}}"""
         const val SMS_SENT = """{"code":0,"data":{"nonce":"rotated-nonce"}}"""
