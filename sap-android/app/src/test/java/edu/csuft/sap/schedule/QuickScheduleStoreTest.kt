@@ -58,4 +58,71 @@ class QuickScheduleStoreTest {
         assertNull(open().session("sap"))
         assertEquals(listOf(course), open().snapshot("sap", week)?.courses)
     }
+
+    @Test fun overridesStaySeparateFromPortalBaseAcrossRefreshAndRestore() {
+        val store = open()
+        val session = PortalSession("student-1", "token-1")
+        val otherCourse = course.copy(name = "操作系统", startTime = "10:00", endTime = "11:40", sections = "3-4")
+        store.saveSession("sap-a", session)
+        store.saveWeek("sap-a", session, week, listOf(course, otherCourse), updated)
+
+        val edit = PortalCourseEdit(
+            name = "数据库（已改）",
+            teacher = "陈老师",
+            location = "自习室",
+            day = 2,
+            startNode = 1,
+            endNode = 2,
+        )
+        store.saveOverride("sap-a", week, course, edit)
+        store.hideCourse("sap-a", week, otherCourse)
+
+        // Portal refresh only updates base snapshot (classroom changed); overrides stay intact.
+        val refreshedCourse = course.copy(location = "明理楼202")
+        val refreshedOther = otherCourse.copy(location = "明理楼303")
+        store.saveWeek("sap-a", session, week, listOf(refreshedCourse, refreshedOther), updated.plusSeconds(60))
+
+        val reopened = open()
+        assertEquals(listOf(refreshedCourse, refreshedOther), reopened.snapshot("sap-a", week)?.courses)
+        val resolved = resolvePortalWeek(reopened.snapshot("sap-a", week)!!.courses, reopened.overrides("sap-a", week))
+        assertEquals(1, resolved.visible.size)
+        assertEquals("数据库（已改）", resolved.visible.single().override?.edit?.name)
+        assertEquals("明理楼202", resolved.visible.single().base.location)
+        assertEquals(1, resolved.hidden.size)
+        assertEquals("明理楼303", resolved.hidden.single().base.location)
+
+        // Restoring removes the local override and reveals the latest portal base.
+        reopened.restoreCourse("sap-a", week, refreshedCourse)
+        reopened.restoreCourse("sap-a", week, refreshedOther)
+        assertEquals(emptyList<PortalCourseOverride>(), open().overrides("sap-a", week))
+        val afterRestore = resolvePortalWeek(open().snapshot("sap-a", week)!!.courses, open().overrides("sap-a", week))
+        assertEquals(2, afterRestore.visible.size)
+        assertEquals("明理楼202", afterRestore.visible.first().base.location)
+    }
+
+    @Test fun overridesAreIsolatedPerAccountAndPortalIdentityAndWorkWhenSessionExpired() {
+        val store = open()
+        val session1 = PortalSession("student-1", "t1")
+        val session2 = PortalSession("student-2", "t2")
+        store.saveSession("sap-a", session1)
+        store.saveWeek("sap-a", session1, week, listOf(course), updated)
+        store.expireSession("sap-a", session1)
+
+        // Even after portal session expires, offline hide/restore still works on cached week.
+        store.hideCourse("sap-a", week, course)
+        assertEquals(1, open().overrides("sap-a", week).size)
+
+        // Switching to another portal identity or another SAP account sees no leaked overrides.
+        store.saveSession("sap-a", session2)
+        store.saveWeek("sap-a", session2, week, listOf(course), updated)
+        assertEquals(emptyList<PortalCourseOverride>(), open().overrides("sap-a", week))
+
+        store.saveSession("sap-b", PortalSession("student-1", "tb"))
+        store.saveWeek("sap-b", PortalSession("student-1", "tb"), week, listOf(course), updated)
+        assertEquals(emptyList<PortalCourseOverride>(), open().overrides("sap-b", week))
+
+        // Switching back to student-1 restores its overrides.
+        store.saveSession("sap-a", PortalSession("student-1", "t1-new"))
+        assertEquals(1, open().overrides("sap-a", week).size)
+    }
 }

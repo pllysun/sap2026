@@ -49,6 +49,7 @@ internal data class PortalCourse(
     val startTime: String,
     val endTime: String,
     val sections: String,
+    val eventId: String? = null,
 )
 
 internal class PortalSession(val identity: String, val token: String)
@@ -265,6 +266,7 @@ internal class QuickScheduleClient(
                     startTime = course.text("startTime", "startUnit", "startSection"),
                     endTime = course.text("endTime", "endUnit", "endSection"),
                     sections = remarkField(remark, "节次"),
+                    eventId = course.text("id", "eventId", "scheduleId").ifBlank { null },
                 )
             }
         }

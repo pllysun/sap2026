@@ -33,7 +33,7 @@ class QuickScheduleClientTest {
             """{"code":0,"data":{"accountId":"identity-1","idToken":"fixture-token"}}""",
             """{"code":0,"data":{"schedule":{
                 "2026-12-06":{"calendarList":[{"title":"数据库","startTime":"08:00:00","endTime":"09:40:00"}]},
-                "2026-12-07":{"calendarList":[{"title":"数据结构","address":"明理楼101","remark":"任课教师：陈老师；节次：1-2节","startTime":"08:00:00","endTime":"09:40:00"}]}
+                "2026-12-07":{"calendarList":[{"id":"evt-42","title":"数据结构","address":"明理楼101","remark":"任课教师：陈老师；节次：1-2节","startTime":"08:00:00","endTime":"09:40:00"}]}
             }}}""",
         )
 
@@ -55,6 +55,7 @@ class QuickScheduleClientTest {
         assertEquals(LocalDate.of(2026, 12, 7), LocalDate.parse(courses.single().date))
         assertEquals("数据结构", courses.single().name)
         assertEquals("陈老师", courses.single().teacher)
+        assertEquals("evt-42", courses.single().eventId)
     }
 
     @Test fun aSuccessfulEmptyWeekDiffersFromAMalformedSchedule() = runBlocking {

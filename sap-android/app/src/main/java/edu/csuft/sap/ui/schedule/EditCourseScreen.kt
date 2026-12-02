@@ -25,6 +25,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +54,13 @@ import java.util.UUID
 
 private val dayLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
+data class EditCourseDeleteCopy(
+    val buttonLabel: String = "删除课程",
+    val dialogTitle: String = "删除课程？",
+    val dialogMessage: String = "将从当前课表移除这条课程的全部上课周次，不影响其他课表和学校原始数据。",
+    val confirmLabel: String = "删除",
+)
+
 /**
  * WakeUp 风格「编辑课程」整页。initial 非空=编辑已有自建课；空=新增。
  * prefillName/Teacher/Weeks 用于“无固定时间”备注课转课表时反填已知数据（仍属新增）。
@@ -75,6 +83,10 @@ fun EditCourseScreen(
     prefillEndNode: Int? = null,
     prefillColorIndex: Int? = null,
     settings: ScheduleSettings = ScheduleSettings(),
+    showWeekPicker: Boolean = true,
+    deleteCopy: EditCourseDeleteCopy = EditCourseDeleteCopy(),
+    restoreLabel: String = "恢复默认",
+    onRestore: (() -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf(initial?.name ?: prefillName ?: "") }
     var teacher by remember { mutableStateOf(initial?.teacher ?: prefillTeacher ?: "") }
@@ -91,13 +103,14 @@ fun EditCourseScreen(
     var showColorPicker by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val canSave = !showWeekPicker || weeks.isNotEmpty()
 
     if (confirmDelete && initial != null) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("删除课程？") },
-        text = { Text("将从当前课表移除这条课程的全部上课周次，不影响其他课表和学校原始数据。") },
+        title = { Text(deleteCopy.dialogTitle) },
+        text = { Text(deleteCopy.dialogMessage) },
         confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(initial.id) }) {
-            Text("删除", color = MaterialTheme.colorScheme.error)
+            Text(deleteCopy.confirmLabel, color = MaterialTheme.colorScheme.error)
         } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
     )
@@ -115,13 +128,13 @@ fun EditCourseScreen(
                 if (initial == null) "添加课程" else "编辑课程",
                 fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
             )
-            IconButton(enabled = weeks.isNotEmpty(), onClick = {
+            IconButton(enabled = canSave, onClick = {
                 nameError = name.isBlank()
-                if (!nameError && weeks.isNotEmpty()) {
-                    val savedWeeks = if (initial?.weeks?.isEmpty() == true && weeks == allWeeks) {
-                        emptyList()
-                    } else {
-                        weeks.sorted()
+                if (!nameError && canSave) {
+                    val savedWeeks = when {
+                        !showWeekPicker -> listOf(visibleWeek)
+                        initial?.weeks?.isEmpty() == true && weeks == allWeeks -> emptyList()
+                        else -> weeks.sorted()
                     }
                     onSave(
                         CustomCourse(
@@ -135,7 +148,7 @@ fun EditCourseScreen(
             }) {
                 Icon(
                     AppIcons.Check, "保存",
-                    tint = if (weeks.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    tint = if (canSave) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 )
             }
         }
@@ -162,27 +175,29 @@ fun EditCourseScreen(
             SubLabel("结束节")
             NodeRow(endNode, nodeMax = nodeMax, minNode = startNode) { n -> if (n >= startNode) endNode = n }
 
-            SectionLabel("上课周数", if (weeks.isEmpty()) "未选择" else "已选 ${weeks.size} 周")
-            val visibleWeekOnly = setOf(visibleWeek)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Chip("仅第 $visibleWeek 周", weeks == visibleWeekOnly) { weeks = visibleWeekOnly }
-                Chip("全选", weeks == allWeeks) { weeks = allWeeks }
-                Chip("清空", weeks.isEmpty()) { weeks = emptySet() }
-                Chip("单周", weeks == oddWeeks(maxWeeks)) { weeks = oddWeeks(maxWeeks) }
-                Chip("双周", weeks == evenWeeks(maxWeeks)) { weeks = evenWeeks(maxWeeks) }
-                Chip("上半学期", weeks == firstHalf(maxWeeks)) { weeks = firstHalf(maxWeeks) }
-                Chip("下半学期", weeks == secondHalf(maxWeeks)) { weeks = secondHalf(maxWeeks) }
+            if (showWeekPicker) {
+                SectionLabel("上课周数", if (weeks.isEmpty()) "未选择" else "已选 ${weeks.size} 周")
+                val visibleWeekOnly = setOf(visibleWeek)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Chip("仅第 $visibleWeek 周", weeks == visibleWeekOnly) { weeks = visibleWeekOnly }
+                    Chip("全选", weeks == allWeeks) { weeks = allWeeks }
+                    Chip("清空", weeks.isEmpty()) { weeks = emptySet() }
+                    Chip("单周", weeks == oddWeeks(maxWeeks)) { weeks = oddWeeks(maxWeeks) }
+                    Chip("双周", weeks == evenWeeks(maxWeeks)) { weeks = evenWeeks(maxWeeks) }
+                    Chip("上半学期", weeks == firstHalf(maxWeeks)) { weeks = firstHalf(maxWeeks) }
+                    Chip("下半学期", weeks == secondHalf(maxWeeks)) { weeks = secondHalf(maxWeeks) }
+                }
+                Text(
+                    if (weeks.isEmpty()) "请至少选择一周" else "横划周次可连续勾选或取消",
+                    fontSize = 12.sp,
+                    color = if (weeks.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                WeekGrid(maxWeeks, weeks) { weeks = it }
             }
-            Text(
-                if (weeks.isEmpty()) "请至少选择一周" else "横划周次可连续勾选或取消",
-                fontSize = 12.sp,
-                color = if (weeks.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            WeekGrid(maxWeeks, weeks) { weeks = it }
 
             SectionLabel("颜色", null)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -220,8 +235,16 @@ fun EditCourseScreen(
                 onDismiss = { showColorPicker = false },
             )
 
+            if (onRestore != null) {
+                Spacer(Modifier.height(24.dp))
+                OutlinedButton(
+                    onClick = onRestore,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(restoreLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+            }
             if (initial != null) {
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(if (onRestore != null) 12.dp else 28.dp))
                 FilledTonalButton(
                     onClick = { confirmDelete = true },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -230,7 +253,7 @@ fun EditCourseScreen(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     ),
-                ) { Text("删除课程", fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+                ) { Text(deleteCopy.buttonLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
             }
             Spacer(Modifier.height(32.dp))
         }
