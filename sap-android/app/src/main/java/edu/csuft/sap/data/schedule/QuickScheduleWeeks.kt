@@ -38,10 +38,19 @@ internal class QuickScheduleWeeks(
         val error: String? = null,
     )
 
+    internal data class RequestKey(val owner: String, val week: PortalWeek)
+
+    data class SyncActivity(
+        val revision: Long = 0L,
+        val inFlight: Set<RequestKey> = emptySet(),
+        val errors: Map<RequestKey, String> = emptyMap(),
+    )
+
     private val _state = MutableStateFlow(State(week = PortalWeek.containing(now())))
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private data class RequestKey(val owner: String, val week: PortalWeek)
+    private val _activity = MutableStateFlow(SyncActivity())
+    val activity: StateFlow<SyncActivity> = _activity.asStateFlow()
 
     private class PendingRequest(val id: Long, val job: Job)
 
@@ -49,20 +58,56 @@ internal class QuickScheduleWeeks(
     private var requestId = 0L
 
     fun open(owner: String) {
-        // 同一账号重新进入页面时保留学生正在浏览的周；换账号或首次进入才定位本周。
-        if (_state.value.owner == owner) return
+        // 同一账号重新进入页面时保留学生正在浏览的周；若该周仍未缓存且已具备联网与会话条件则补拉一次。
+        val current = _state.value
+        if (current.owner == owner) {
+            if (current.snapshot == null && !current.loading && isOnline() && store.session(owner) != null) {
+                display(owner, current.week)
+            }
+            return
+        }
         display(owner, PortalWeek.containing(now()))
     }
 
     fun show(owner: String, week: PortalWeek) = display(owner, week)
 
+    /** 仅当目标周没有本机缓存且联网有会话时才发起单周请求，不改变周课表当前浏览的周。 */
+    fun fetchIfUncached(owner: String, week: PortalWeek) {
+        if (!isCurrentOwner(owner)) return
+        if (store.snapshot(owner, week) != null) return
+        if (!isOnline()) return
+        val session = store.session(owner) ?: return
+        request(owner, session, week)
+    }
+
     fun retry(owner: String) = display(owner, displayedWeek(owner))
+
+    /** 保存门户会话并同步刷新周课表快照与错误状态，由周课表或日历按需发起请求。 */
+    fun saveSession(owner: String, session: PortalSession) {
+        if (!isCurrentOwner(owner)) return
+        store.saveSession(owner, session)
+        cancelRequests(owner)
+        val current = _state.value
+        if (current.owner == owner) {
+            _state.value = current.copy(
+                snapshot = store.snapshot(owner, current.week),
+                loading = false,
+                needsLogin = false,
+                error = null,
+            )
+        }
+        bumpActivity { activity ->
+            activity.copy(
+                inFlight = activity.inFlight.filterNot { it.owner == owner }.toSet(),
+                errors = activity.errors.filterKeys { it.owner != owner },
+            )
+        }
+    }
 
     /** 门户登录成功后接入该账号，并重新请求当前正在显示的周。 */
     fun authenticated(owner: String, session: PortalSession) {
         if (!isCurrentOwner(owner)) return
-        store.saveSession(owner, session)
-        cancelRequests(owner)
+        saveSession(owner, session)
         display(owner, displayedWeek(owner))
     }
 
@@ -70,6 +115,7 @@ internal class QuickScheduleWeeks(
         requests.values.forEach { it.job.cancel() }
         requests.clear()
         _state.value = State(week = PortalWeek.containing(now()))
+        _activity.value = SyncActivity(revision = _activity.value.revision + 1)
     }
 
     private fun displayedWeek(owner: String): PortalWeek =
@@ -102,6 +148,12 @@ internal class QuickScheduleWeeks(
         if (requests[key]?.job?.isActive == true) return
 
         val id = ++requestId
+        bumpActivity { current ->
+            current.copy(
+                inFlight = current.inFlight + key,
+                errors = current.errors - key,
+            )
+        }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val courses = portal.fetchWeek(session, week)
@@ -115,18 +167,34 @@ internal class QuickScheduleWeeks(
                         error = null,
                     )
                 }
+                bumpActivity { current ->
+                    current.copy(
+                        inFlight = current.inFlight - key,
+                        errors = current.errors - key,
+                    )
+                }
             } catch (e: CancellationException) {
+                if (requests[key]?.id == id) {
+                    bumpActivity { current -> current.copy(inFlight = current.inFlight - key) }
+                }
                 throw e
             } catch (e: Exception) {
                 if (requests[key]?.id != id) return@launch
                 val expired = (e as? PortalRequestException)?.sessionExpired == true
                 if (expired) store.expireSession(owner, session)
+                val message = (e as? PortalRequestException)?.userMessage
+                    ?: "获取该周课表失败，请检查网络后重试"
                 if (shouldUpdate(owner, week)) {
                     _state.value = _state.value.copy(
                         loading = false,
                         needsLogin = expired || store.session(owner) == null,
-                        error = (e as? PortalRequestException)?.userMessage
-                            ?: "获取该周课表失败，请检查网络后重试",
+                        error = message,
+                    )
+                }
+                bumpActivity { current ->
+                    current.copy(
+                        inFlight = current.inFlight - key,
+                        errors = current.errors + (key to message),
                     )
                 }
             } finally {
@@ -135,6 +203,11 @@ internal class QuickScheduleWeeks(
         }
         requests[key] = PendingRequest(id, job)
         job.start()
+    }
+
+    private fun bumpActivity(update: (SyncActivity) -> SyncActivity) {
+        val current = _activity.value
+        _activity.value = update(current).copy(revision = current.revision + 1)
     }
 
     private fun shouldUpdate(owner: String, week: PortalWeek) =

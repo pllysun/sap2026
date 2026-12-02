@@ -44,6 +44,7 @@ import edu.csuft.sap.ui.icons.AnimatedAppIcon
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ProfileScreen
 import edu.csuft.sap.ui.profile.ProfileViewModel
+import edu.csuft.sap.ui.schedule.QuickCalendarScreen
 import edu.csuft.sap.ui.schedule.QuickPortalLoginDialog
 import edu.csuft.sap.ui.schedule.QuickScheduleScreen
 import edu.csuft.sap.ui.schedule.QuickScheduleViewModel
@@ -83,8 +84,6 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
             if (MemberState.showGrade) add(Tab.Grade)
             add(Tab.Profile)
         }
-    else if (mode == AppMode.QUICK)
-        listOf(Tab.Schedule, Tab.Profile)
     else
         listOf(Tab.Calendar, Tab.Schedule, Tab.Profile)
     val idx = visibleTabs.indexOfFirst { it.name == current }.takeIf { it >= 0 } ?: visibleTabs.indexOf(Tab.Schedule)
@@ -215,7 +214,14 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                 },
             ) { tab ->
                 when (tab) {
-                    Tab.Calendar -> edu.csuft.sap.ui.schedule.CalendarScreen(Modifier.fillMaxSize())
+                    Tab.Calendar -> {
+                        val activeOwner = owner
+                        if (mode == AppMode.QUICK && activeOwner != null) {
+                            QuickCalendarScreen(activeOwner, quickScheduleVm, Modifier.fillMaxSize())
+                        } else {
+                            edu.csuft.sap.ui.schedule.CalendarScreen(Modifier.fillMaxSize())
+                        }
+                    }
                     Tab.Schedule -> {
                         val activeOwner = owner
                         if (mode == AppMode.QUICK && activeOwner != null) {

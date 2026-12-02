@@ -72,7 +72,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 onCurrent = { vm.show(owner, currentWeek) },
             )
             Text("来源：学校校园门户，周次按北京时间", style = MaterialTheme.typography.bodySmall)
-            val updated = snapshot?.let { successfulTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
+            val updated = snapshot?.let { quickUpdatedTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
             Text("最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
             if (state.offline) {
                 Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
@@ -178,20 +178,20 @@ private fun weekPositionLabel(week: PortalWeek, current: PortalWeek): String {
     }
 }
 
-private val successfulTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)
+internal val quickUpdatedTime: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)
 private val sectionRange = Regex("""^\s*(\d+)\s*(?:[-~至—－]\s*(\d+))?\s*节?\s*$""")
 private fun PortalCourse.displayCourse(): DisplayCourse? {
     val section = sectionRange.matchEntire(sections)?.groupValues
     val start = section?.get(1)?.toIntOrNull() ?: startTime.toIntOrNull()
-        ?: Periods.FULL_TEMPLATE.firstOrNull { it.start == time(startTime) }?.node ?: return null
+        ?: Periods.FULL_TEMPLATE.firstOrNull { it.start == formatPortalTime(startTime) }?.node ?: return null
     val end = if (section != null) section[2].toIntOrNull() ?: start else endTime.toIntOrNull()
-        ?: Periods.FULL_TEMPLATE.firstOrNull { it.end == time(endTime) }?.node ?: return null
+        ?: Periods.FULL_TEMPLATE.firstOrNull { it.end == formatPortalTime(endTime) }?.node ?: return null
     if (start !in 1..Periods.MAX_NODES || end !in start..Periods.MAX_NODES) return null
     return DisplayCourse(name, teacher, location, LocalDate.parse(date).dayOfWeek.value, start, end,
         listOf(1), colorIndexOf(name), isCustom = false)
 }
 
-private fun time(value: String): String = runCatching { LocalTime.parse(value).toString().take(5) }.getOrDefault(value)
+internal fun formatPortalTime(value: String): String = runCatching { LocalTime.parse(value).toString().take(5) }.getOrDefault(value)
 
-private fun PortalCourse.timeLabel() =
-    listOf(startTime, endTime).filter(String::isNotBlank).map(::time).distinct().joinToString("–").ifBlank { sections }
+internal fun PortalCourse.timeLabel() =
+    listOf(startTime, endTime).filter(String::isNotBlank).map(::formatPortalTime).distinct().joinToString("–").ifBlank { sections }
