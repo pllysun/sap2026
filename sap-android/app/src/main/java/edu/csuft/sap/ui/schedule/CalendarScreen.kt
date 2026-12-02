@@ -171,10 +171,11 @@ internal fun CalendarContent(state: ScheduleViewModel.UiState, modifier: Modifie
                     val course = group.first
                     Surface(onClick = { detail = group }, shape = RoundedCornerShape(20.dp), color = colors.surface) {
                         Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            val timing = course.effectiveTiming()
                             Column(Modifier.widthIn(min = 60.dp)) {
-                                Text(Periods.period(course.startNode)?.start ?: "—", color = colors.primary,
+                                Text(timing.start?.toString() ?: "—", color = colors.primary,
                                     fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                Text(Periods.period(course.endNode)?.end ?: "—", color = colors.onSurfaceVariant,
+                                Text(timing.end?.toString() ?: "—", color = colors.onSurfaceVariant,
                                     fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                             }
                             Column(Modifier.weight(1f)) {
@@ -214,7 +215,8 @@ private fun CalendarCourseDetails(group: CourseGroup, date: LocalDate, onDismiss
                 Text(date.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)) +
                     " · 第 ${course.startNode}–${course.endNode} 节", color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
-                Text("${Periods.period(course.startNode)?.start ?: "—"}–${Periods.period(course.endNode)?.end ?: "—"}",
+                val timing = course.effectiveTiming()
+                Text("${timing.start ?: "—"}–${timing.end ?: "—"}",
                     color = colors.primary, modifier = Modifier.padding(top = 4.dp))
                 if (group.arrangements.size > 1) Text("${group.arrangements.size} 组授课安排，请按实际选课确认",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,

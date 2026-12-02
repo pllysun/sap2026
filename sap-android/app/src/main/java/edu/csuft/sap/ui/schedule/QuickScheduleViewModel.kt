@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.CurrentAccount
 import edu.csuft.sap.data.schedule.CustomCourse
+import edu.csuft.sap.data.schedule.Period
+import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.PortalCourse
 import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalSession
@@ -89,6 +91,14 @@ internal class QuickScheduleViewModel(
 
     fun deleteCustomCourse(owner: String, courseId: String) =
         weeks.deleteCustomCourse(owner, courseId)
+
+    fun selectIdentity(owner: String, identity: String) = weeks.selectIdentity(owner, identity)
+
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) =
+        weeks.saveSettings(owner, identity, settings)
+
+    fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) =
+        weeks.savePeriodTimes(owner, identity, periods)
 
     fun close() = weeks.close()
 }

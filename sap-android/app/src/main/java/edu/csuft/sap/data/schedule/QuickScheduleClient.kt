@@ -54,9 +54,11 @@ internal data class PortalCourse(
     val endTime: String,
     val sections: String,
     val eventId: String? = null,
+    val startNode: Int? = null,
+    val endNode: Int? = null,
 )
 
-internal class PortalSession(val identity: String, val token: String)
+internal class PortalSession(val identity: String, val token: String, val label: String? = null)
 
 internal class PortalSmsChallenge(val mobile: String, val nonce: String)
 
@@ -216,7 +218,7 @@ internal class QuickScheduleClient(
         if (confirmed != null && confirmed != identity.id) {
             throw PortalRequestException("学校确认的身份与选择不一致，请重新登录")
         }
-        return PortalSession(confirmed ?: identity.id, token)
+        return PortalSession(confirmed ?: identity.id, token, identity.label)
     }
 
     private suspend fun loginConfigs() = authData(call(authUrl("login/configs")).obj())
@@ -230,7 +232,7 @@ internal class QuickScheduleClient(
             "0" -> {
                 val token = data?.requiredField("idToken") ?: throw PortalRequestException(failure)
                 val identity = confirmedPortalIdentity(data, token) ?: "local:${UUID.randomUUID()}"
-                PortalLoginResult.Authenticated(PortalSession(identity, token))
+                PortalLoginResult.Authenticated(PortalSession(identity, token, data.text("name", "userName", "accountName").ifBlank { null }))
             }
             "100000" -> parseIdentityChoices(data)
             else -> throw PortalRequestException(failure)
@@ -267,10 +269,12 @@ internal class QuickScheduleClient(
                     teacher = course.text("teacherString", "teacherName", "teacher", "JSXM")
                         .ifBlank { remarkField(remark, "任课教师") },
                     location = course.text("address", "roomString", "classroom", "room", "JASMC"),
-                    startTime = course.text("startTime", "startUnit", "startSection"),
-                    endTime = course.text("endTime", "endUnit", "endSection"),
+                    startTime = course.timeValue("startTime", "startUnit", "startSection"),
+                    endTime = course.timeValue("endTime", "endUnit", "endSection"),
                     sections = remarkField(remark, "节次"),
                     eventId = course.text("id", "eventId", "scheduleId").ifBlank { null },
+                    startNode = course.nodeValue("startSection", "startUnit", "startTime"),
+                    endNode = course.nodeValue("endSection", "endUnit", "endTime"),
                 )
             }
         }
@@ -406,6 +410,11 @@ private fun JsonElement?.obj() = parseEmbedded(this)?.takeIf { it.isJsonObject }
 private fun JsonElement?.textValue(): String = this?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
 private fun JsonObject.text(vararg keys: String): String =
     keys.firstNotNullOfOrNull { get(it).textValue().takeIf(String::isNotBlank) }.orEmpty()
+private fun JsonObject.timeValue(vararg keys: String): String =
+    keys.firstNotNullOfOrNull { get(it).textValue().takeIf { value -> parseCourseClockTime(value) != null } }
+        ?: text(*keys)
+private fun JsonObject.nodeValue(vararg keys: String): Int? =
+    keys.firstNotNullOfOrNull { get(it).textValue().toIntOrNull() }
 private fun JsonObject.flag(key: String, default: Boolean = false): Boolean =
     text(key).lowercase().toBooleanStrictOrNull() ?: default
 private fun invalidSchedule() = PortalRequestException("学校返回的课表格式异常")

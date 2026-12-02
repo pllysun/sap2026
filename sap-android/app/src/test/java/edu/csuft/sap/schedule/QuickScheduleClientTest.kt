@@ -74,6 +74,41 @@ class QuickScheduleClientTest {
         }
     }
 
+    @Test fun keepsStructuredPeriodsWhenThePortalAlsoSendsClockTimes() = runBlocking {
+        val client = client(
+            mutableListOf(),
+            """{"code":0,"data":{"schedule":{"2026-12-01":{"calendarList":[
+                {"title":"数据库","startTime":"08:05:00","endTime":"09:35:00","startUnit":1,"endUnit":2}
+            ]}}}}""",
+        )
+        val week = PortalWeek(LocalDate.of(2026, 11, 30))
+        val course = client.fetchWeek(PortalSession("identity", "fixture-token"), week).single()
+        val defaults = course.resolveTiming(Periods.DEFAULT)
+        val customized = Periods.DEFAULT.map { if (it.node == 2) it.copy(end = "09:50") else it }
+
+        assertEquals(1..2, defaults.nodes)
+        assertEquals("08:05–09:35", defaults.time.label())
+        assertEquals("08:05–09:50", course.resolveTiming(customized).time.label())
+    }
+
+    @Test fun readsClockAliasesEvenWhenAnotherFieldContainsAPeriodNumber() = runBlocking {
+        val client = client(
+            mutableListOf(),
+            """{"code":0,"data":{"schedule":{"2026-12-01":{"calendarList":[
+                {"title":"数据库","startUnit":1,"endUnit":2,"startSection":"08:05","endSection":"09:35"},
+                {"title":"数据结构","startTime":3,"endTime":4,"startUnit":"10:05","endUnit":"11:35"}
+            ]}}}}""",
+        )
+        val courses = client.fetchWeek(
+            PortalSession("identity", "fixture-token"),
+            PortalWeek(LocalDate.of(2026, 11, 30)),
+        )
+
+        val timing = courses.map { it.resolveTiming(Periods.DEFAULT) }
+        assertEquals(listOf(1..2, 3..4), timing.map { it.nodes })
+        assertEquals(listOf("08:05–09:35", "10:05–11:35"), timing.map { it.time.label() })
+    }
+
     @Test fun theSchoolRsaPemEncryptsBothLoginFields() = runBlocking {
         val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(keys.public.encoded) +

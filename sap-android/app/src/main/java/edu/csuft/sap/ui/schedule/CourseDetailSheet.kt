@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.schedule.DisplayCourse
-import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.WeekUtil
 import edu.csuft.sap.ui.common.ScrollSheet
 import edu.csuft.sap.ui.icons.AppIcons
@@ -155,13 +154,9 @@ private fun CourseDetailItem(
     }
 }
 
-private fun secondLine(c: DisplayCourse): String {
+internal fun secondLine(c: DisplayCourse): String {
     val weeks = c.weeksLabel?.takeIf { it.isNotBlank() } ?: WeekUtil.formatWeeks(c.weeks)
-    val sec = if (c.startNode > 0 && c.endNode >= c.startNode) {
-        val start = Periods.period(c.startNode)?.start
-        val end = Periods.period(c.endNode)?.end
-        val time = if (start != null && end != null) "（$start-$end）" else ""
-        "第${c.startNode}-${c.endNode}节$time"
-    } else ""
-    return listOf(weeks, sec).filter { it.isNotBlank() }.joinToString(" ｜ ")
+    val sec = if (c.startNode > 0 && c.endNode >= c.startNode) "第${c.startNode}–${c.endNode}节" else ""
+    val time = c.effectiveTiming().label().takeIf { it.isNotBlank() }?.let { "（$it）" } ?: ""
+    return listOf(weeks, "$sec$time").filter { it.isNotBlank() }.joinToString(" ｜ ")
 }

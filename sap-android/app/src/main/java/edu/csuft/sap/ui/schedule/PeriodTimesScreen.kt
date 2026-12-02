@@ -1,5 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,21 +44,29 @@ fun PeriodTimesScreen(
     onSave: (List<Period>) -> Unit,
     onReset: () -> Unit,
     onBack: () -> Unit,
+    instructions: String = "点时间可修改；返回即保存。课表、小组件、上课提醒都会按新时间计算。",
+    saveOnSystemBack: Boolean = false,
 ) {
     var list by remember { mutableStateOf(initial) }
     var editing by remember { mutableStateOf<Pair<Int, Boolean>?>(null) } // (index, isStart)
+
+    val saveAndBack = {
+        onSave(list)
+        onBack()
+    }
+    BackHandler(enabled = saveOnSystemBack, onBack = saveAndBack)
 
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { onSave(list); onBack() }) { Icon(AppIcons.Back, "返回") }
+            IconButton(onClick = saveAndBack) { Icon(AppIcons.Back, "返回") }
             Text("课表时间设置", fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             TextButton(onClick = { list = Periods.defaultTableFor(list.size); onReset() }) { Text("恢复默认") }
         }
         Text(
-            "点时间可修改；返回即保存。课表、小组件、上课提醒都会按新时间计算。",
+            instructions,
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )

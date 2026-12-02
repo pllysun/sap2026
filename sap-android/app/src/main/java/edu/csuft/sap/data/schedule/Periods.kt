@@ -67,13 +67,13 @@ object Periods {
     const val EVENING_AFTER_NODE = 8
 
     /** 某节的时间：优先用户自定义，缺失（如节号超出已存表）回退默认模板，避免返回 null。 */
-    fun period(node: Int): Period? =
-        current.firstOrNull { it.node == node } ?: FULL_TEMPLATE.firstOrNull { it.node == node }
+    fun period(node: Int, periods: List<Period> = current): Period? =
+        periods.firstOrNull { it.node == node } ?: FULL_TEMPLATE.getOrNull(node - 1)
 
     /** 取 [count] 节的时间表：已自定义的用自定义、超出部分用默认模板补齐（供「课表时间设置」按当前总课时数编辑对应行数）。 */
-    fun tableFor(count: Int): List<Period> {
+    fun tableFor(count: Int, periods: List<Period> = current): List<Period> {
         val n = count.coerceIn(1, MAX_NODES)
-        return (1..n).map { node -> period(node)!! } // period 带兜底，1..16 必有值
+        return (1..n).map { node -> period(node, periods)!! } // period 带兜底，1..16 必有值
     }
 
     /** [count] 节的默认时间表（编辑页「恢复默认」用）。 */

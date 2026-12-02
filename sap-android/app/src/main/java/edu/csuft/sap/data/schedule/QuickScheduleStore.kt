@@ -6,6 +6,8 @@ import androidx.security.crypto.MasterKey
 import com.google.gson.Gson
 import java.time.Instant
 
+internal val defaultQuickScheduleSettings = ScheduleSettings(showWeekend = true)
+
 internal data class PortalWeekSnapshot(val courses: List<PortalCourse>, val updatedAtMillis: Long)
 
 /** Stores the portal token and week snapshots under the SAP account and portal identity. */
@@ -21,6 +23,20 @@ internal class QuickScheduleStore(
     fun selectedIdentity(owner: String): String? = account(owner).selectedIdentity
 
     @Synchronized
+    fun identities(owner: String): List<PortalIdentity> =
+        account(owner).identities.entries.mapIndexed { index, (id, saved) ->
+            PortalIdentity(id, saved.label?.takeIf(String::isNotBlank) ?: "学生账号 ${index + 1}")
+        }
+
+    @Synchronized
+    fun selectIdentity(owner: String, identity: String): Boolean {
+        val account = account(owner)
+        if (identity !in account.identities) return false
+        if (account.selectedIdentity != identity) save(owner, account.copy(selectedIdentity = identity))
+        return true
+    }
+
+    @Synchronized
     fun session(owner: String): PortalSession? {
         if (isRevoked(owner)) return null
         val account = account(owner)
@@ -33,6 +49,32 @@ internal class QuickScheduleStore(
     fun snapshot(owner: String, week: PortalWeek): PortalWeekSnapshot? {
         val account = account(owner)
         return account.identities[account.selectedIdentity]?.weeks?.get(week.monday.toString())
+    }
+
+    @Synchronized
+    fun settings(owner: String, identity: String): ScheduleSettings =
+        savedSettings(owner, identity) ?: defaultQuickScheduleSettings
+
+    @Synchronized
+    fun savedSettings(owner: String, identity: String): ScheduleSettings? =
+        account(owner).identities[identity]?.settings
+
+    @Synchronized
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
+        val account = account(owner)
+        val saved = account.identities[identity] ?: return
+        save(owner, account.copy(identities = account.identities + (identity to saved.copy(settings = settings))))
+    }
+
+    @Synchronized
+    fun periodTimes(owner: String, identity: String): List<Period>? =
+        account(owner).identities[identity]?.periodTimes
+
+    @Synchronized
+    fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) {
+        val account = account(owner)
+        val saved = account.identities[identity] ?: return
+        save(owner, account.copy(identities = account.identities + (identity to saved.copy(periodTimes = periods))))
     }
 
     @Synchronized
@@ -132,7 +174,10 @@ internal class QuickScheduleStore(
         val identity = identities[session.identity] ?: SavedIdentity()
         save(owner, stored.copy(
             selectedIdentity = session.identity,
-            identities = identities + (session.identity to identity.copy(token = session.token)),
+            identities = identities + (session.identity to identity.copy(
+                token = session.token,
+                label = session.label ?: identity.label,
+            )),
         ))
         if (wasRevoked) setRevoked(owner, false)
     }
@@ -213,6 +258,9 @@ internal class QuickScheduleStore(
         val termSettings: Map<String, QuickTermSettings>? = null,
         val overrides: Map<String, List<PortalCourseOverride>>? = emptyMap(),
         val customCourses: List<CustomCourse>? = null,
+        val settings: ScheduleSettings? = null,
+        val periodTimes: List<Period>? = null,
+        val label: String? = null,
     )
 
     companion object {

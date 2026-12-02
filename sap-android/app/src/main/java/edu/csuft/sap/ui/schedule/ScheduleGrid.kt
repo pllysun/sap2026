@@ -43,13 +43,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.csuft.sap.data.schedule.CourseTime
 import edu.csuft.sap.data.schedule.DisplayCourse
+import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.groupCourseArrangements
+import edu.csuft.sap.data.schedule.parseCourseClockTime
 import edu.csuft.sap.ui.theme.scheduleCourseColor
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 private val dividerHeight = 18.dp
 private val hairline = Color(0x12000000)
@@ -84,6 +89,8 @@ fun ScheduleGrid(
     onCourseClick: (DisplayCourse) -> Unit,
     onEmptyClick: (day: Int, startNode: Int) -> Unit,
     modifier: Modifier = Modifier,
+    timeZone: ZoneId = ZoneId.systemDefault(),
+    periods: List<Period> = Periods.current,
 ) {
     val count = periodCount.coerceIn(8, 16)
     val rowHeight = settings.rowHeightDp.dp
@@ -114,7 +121,7 @@ fun ScheduleGrid(
         ) {
             for (node in 1..count) {
                 Row(Modifier.fillMaxWidth().height(rowHeight)) {
-                    TimeCell(node, rowHeight, timeColWidth, settings.cardScale)
+                    TimeCell(node, Periods.period(node, periods), rowHeight, timeColWidth, settings.cardScale)
                     for (day in days) {
                         Box(
                             Modifier
@@ -134,15 +141,15 @@ fun ScheduleGrid(
             }
         }
         // 每分钟刷新一次，让“此刻”线与正在上课高亮自动更新
-        var nowTick by remember { mutableStateOf(LocalTime.now()) }
-        LaunchedEffect(Unit) {
+        var nowTick by remember(timeZone) { mutableStateOf(ZonedDateTime.now(timeZone)) }
+        LaunchedEffect(timeZone) {
             while (true) {
-                nowTick = LocalTime.now()
+                nowTick = ZonedDateTime.now(timeZone)
                 kotlinx.coroutines.delay(60_000L)
             }
         }
-        val now = nowTick
-        val today = LocalDate.now()
+        val now = nowTick.toLocalTime()
+        val today = nowTick.toLocalDate()
 
         // 课卡层：与背景同样的列结构，卡片在各天列内按偏移绝对定位
         Row(Modifier.fillMaxSize()) {
@@ -150,13 +157,13 @@ fun ScheduleGrid(
             for (day in days) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     val date = weekDates?.getOrNull(day - 1)
-                    DayCards(courses.filter { it.day == day }, date, today, now, tops, rowHeight, settings, onCourseClick)
+                    DayCards(courses.filter { it.day == day }, date, today, now, tops, rowHeight, settings, periods, onCourseClick)
                 }
             }
         }
 
         // 当前时间线（“此刻”）：设置开启 + now 落在上课时段内时才显示
-        val nowY = if (showNowLine) nowLineY(now, count, tops, rowHeight) else null
+        val nowY = if (showNowLine) nowLineY(now, Periods.tableFor(count, periods), tops, rowHeight) else null
         if (nowY != null) {
             val lineColor = MaterialTheme.colorScheme.error
             Box(
@@ -172,52 +179,50 @@ fun ScheduleGrid(
 }
 
 /** 当前时刻在网格中的 y 偏移；不在任何上课时段内（早于第1节/晚于末节）返回 null。 */
-private fun nowLineY(now: LocalTime, count: Int, tops: List<Dp>, rowHeight: Dp): Dp? {
-    val first = parseTime(Periods.period(1)?.start) ?: return null
-    val last = parseTime(Periods.period(count)?.end) ?: return null
-    if (now.isBefore(first) || now.isAfter(last)) return null
-    for (node in 1..count) {
-        val s = parseTime(Periods.period(node)?.start) ?: continue
-        val e = parseTime(Periods.period(node)?.end) ?: continue
-        if (!now.isAfter(e)) {
-            return if (now.isBefore(s)) {
-                tops[node - 1] // 处在两节之间的休息时段 → 落在下一节顶端
+private fun nowLineY(now: LocalTime, periods: List<Period>, tops: List<Dp>, rowHeight: Dp): Dp? {
+    val first = parseCourseClockTime(periods.first().start) ?: return null
+    // 从首节起算，凌晨结束的晚课仍排在该课表日的末尾。
+    fun offset(time: LocalTime) = Math.floorMod(time.toSecondOfDay() - first.toSecondOfDay(), 86_400)
+    val elapsed = offset(now)
+    for ((index, period) in periods.withIndex()) {
+        val start = parseCourseClockTime(period.start)?.let(::offset) ?: continue
+        val end = parseCourseClockTime(period.end)?.let(::offset) ?: continue
+        if (elapsed <= end) {
+            return if (elapsed < start) {
+                tops[index] // 处在两节之间的休息时段 → 落在下一节顶端
             } else {
-                val span = (e.toSecondOfDay() - s.toSecondOfDay()).coerceAtLeast(1)
-                val frac = (now.toSecondOfDay() - s.toSecondOfDay()).toFloat() / span
-                tops[node - 1] + rowHeight * frac.coerceIn(0f, 1f)
+                val fraction = (elapsed - start).toFloat() / (end - start).coerceAtLeast(1)
+                tops[index] + rowHeight * fraction.coerceIn(0f, 1f)
             }
         }
     }
     return null
 }
 
-private fun parseTime(s: String?): LocalTime? =
-    s?.let { try { LocalTime.parse(it) } catch (_: Exception) { null } }
-
-/** 课程此刻是否正在上（展示周的实际日期是今天 + 本周 + 当前时间在节次内）。 */
-private fun isOngoing(course: DisplayCourse, date: LocalDate?, today: LocalDate, now: LocalTime): Boolean {
-    // 仅比较星期几会把未来周/过去周的同一星期课程误标为当前课程。
-    if (date == null || date != today || !course.isThisWeek) return false
-    val s = parseTime(Periods.period(course.startNode)?.start) ?: return false
-    val e = parseTime(Periods.period(course.endNode)?.end) ?: return false
-    return !now.isBefore(s) && now.isBefore(e)
+/** 按展示周的实际日期和课程时刻判断，包含跨午夜结束的课程。 */
+private fun isOngoing(course: DisplayCourse, date: LocalDate?, today: LocalDate, now: LocalTime, periods: List<Period>): Boolean {
+    if (date == null || !course.isThisWeek) return false
+    val timing = course.timing ?: CourseTime.fromPeriods(course.startNode, course.endNode, periods)
+    val start = timing.start ?: return false
+    val end = timing.end ?: return false
+    if (end < start) {
+        return (date == today && now >= start) || (date.plusDays(1) == today && now < end)
+    }
+    return date == today && now >= start && now < end
 }
 
 @Composable
-private fun TimeCell(node: Int, rowHeight: Dp, width: Dp, textScale: Float) {
-    // 与日历/详情读取同一份可观察配置，避免保存或重新载入后的旧时间缓存。
-    val p = Periods.period(node)
+private fun TimeCell(node: Int, period: Period?, rowHeight: Dp, width: Dp, textScale: Float) {
     Column(
         Modifier.width(width).height(rowHeight),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("$node", fontSize = (14f * textScale).sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-        if (p != null) {
-            Text(p.start, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (period != null) {
+            Text(period.start, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = (10f * textScale).sp, maxLines = 1)
-            Text(p.end, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.outline,
+            Text(period.end, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.outline,
                 lineHeight = (10f * textScale).sp, maxLines = 1)
         }
     }
@@ -245,6 +250,7 @@ private fun DayCards(
     tops: List<Dp>,
     rowHeight: Dp,
     settings: ScheduleSettings,
+    periods: List<Period>,
     onCourseClick: (DisplayCourse) -> Unit,
 ) {
     // 本周课优先占格；与已占课重叠的课不再单独画，但给主卡记一个折角
@@ -265,7 +271,7 @@ private fun DayCards(
     for ((c, conflicts) in placed) {
         val top = tops[(c.startNode - 1).coerceIn(0, tops.size - 1)]
         val bottom = tops[(c.endNode - 1).coerceIn(0, tops.size - 1)] + rowHeight
-        CourseCard(c, top, bottom - top, conflicts > 0, isOngoing(c, date, today, now), settings) { onCourseClick(c) }
+        CourseCard(c, top, bottom - top, conflicts > 0, isOngoing(c, date, today, now, periods), settings) { onCourseClick(c) }
     }
 }
 

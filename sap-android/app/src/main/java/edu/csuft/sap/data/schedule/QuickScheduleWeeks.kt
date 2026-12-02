@@ -43,6 +43,9 @@ internal class QuickScheduleWeeks(
         val offline: Boolean = false,
         val error: String? = null,
         val calendar: QuickCalendarDisplay = QuickCalendarDisplay(),
+        val students: List<PortalIdentity> = emptyList(),
+        val settings: ScheduleSettings? = null,
+        val periodTimes: List<Period>? = null,
     ) {
         val resolved: ResolvedPortalWeek
             get() = resolvePortalWeek(snapshot?.courses.orEmpty(), overrides)
@@ -154,14 +157,37 @@ internal class QuickScheduleWeeks(
         }
     }
 
-    /** 门户登录成功后接入该账号，并重新请求当前正在显示的周。 */
+    fun selectIdentity(owner: String, identity: String) {
+        if (!isCurrentOwner(owner) || store.selectedIdentity(owner) == identity) return
+        if (!store.selectIdentity(owner, identity)) return
+        cancelRequests(owner)
+        selectedTerm = null
+        display(owner, PortalWeek.containing(now()))
+    }
+
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
+        val current = _state.value
+        if (!isCurrentOwner(owner) || current.owner != owner || current.identity != identity) return
+        store.saveSettings(owner, identity, settings)
+        _state.value = current.copy(settings = settings)
+    }
+
+    fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) {
+        val current = _state.value
+        if (!isCurrentOwner(owner) || current.owner != owner || current.identity != identity) return
+        store.savePeriodTimes(owner, identity, periods)
+        _state.value = current.copy(periodTimes = periods)
+    }
+
+    /** 门户登录成功后接入该账号；切换学生时定位本周。 */
     fun authenticated(owner: String, session: PortalSession) {
         if (!isCurrentOwner(owner)) return
         val previousIdentity = store.selectedIdentity(owner)
         store.saveSession(owner, session)
         if (previousIdentity != session.identity) selectedTerm = null
         cancelRequests(owner)
-        display(owner, displayedWeek(owner))
+        val week = if (previousIdentity == session.identity) displayedWeek(owner) else PortalWeek.containing(now())
+        display(owner, week)
     }
 
     fun close() {
@@ -202,6 +228,9 @@ internal class QuickScheduleWeeks(
             hasIdentity = identity != null,
             offline = !isOnline(),
             calendar = calendar,
+            students = store.identities(owner),
+            settings = identity?.let { store.savedSettings(owner, it) },
+            periodTimes = identity?.let { store.periodTimes(owner, it) },
         )
         if (session == null || _state.value.offline) return
         request(owner, session, week)

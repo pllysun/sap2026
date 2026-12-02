@@ -105,13 +105,7 @@ fun ScheduleScreen(
 
     val s = state.settings
     val periodCount = remember(s.dailyPeriods, state.display) { s.displayPeriodCount(state.display) }
-    val days = remember(s.showWeekend, s.weekStartSunday) {
-        when {
-            !s.showWeekend -> (1..5).toList()
-            s.weekStartSunday -> listOf(7, 1, 2, 3, 4, 5, 6)
-            else -> (1..7).toList()
-        }
-    }
+    val days = remember(s.showWeekend, s.weekStartSunday) { s.displayDays() }
     val totalWeeks = s.totalWeeks.coerceAtLeast(1)
     val pagerState = androidx.compose.runtime.key(state.account, state.activeProfileId, s.semesterStartDate, totalWeeks) {
         rememberPagerState(

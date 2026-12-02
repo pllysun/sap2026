@@ -166,24 +166,8 @@ private data class StableKey(
 private fun PortalCourse.normalizedEventId(): String = eventId?.trim().orEmpty()
 private fun String?.norm(): String = this?.trim().orEmpty()
 
-private val portalSectionRange = Regex("""^\s*(\d+)\s*(?:[-~至—－]\s*(\d+))?\s*节?\s*$""")
-
-internal fun PortalCourse.portalNodeRange(): Pair<Int, Int>? {
-    val section = portalSectionRange.matchEntire(sections.norm())?.groupValues
-    val start = section?.get(1)?.toIntOrNull()
-        ?: startTime.norm().toIntOrNull()
-        ?: Periods.FULL_TEMPLATE.firstOrNull { it.start == normalizedClockTime(startTime) }?.node
-        ?: return null
-    val end = if (section != null) {
-        section[2].toIntOrNull() ?: start
-    } else {
-        endTime.norm().toIntOrNull()
-            ?: Periods.FULL_TEMPLATE.firstOrNull { it.end == normalizedClockTime(endTime) }?.node
-            ?: return null
-    }
-    if (start !in 1..Periods.MAX_NODES || end !in start..Periods.MAX_NODES) return null
-    return start to end
-}
+internal fun PortalCourse.portalNodeRange(): Pair<Int, Int>? =
+    resolveTiming().nodes?.let { it.first to it.last }
 
 private fun normalizedClockTime(value: String?): String {
     val trimmed = value.norm()
