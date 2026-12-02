@@ -5,6 +5,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.gson.Gson
 import java.time.Instant
+import java.util.UUID
 
 internal val defaultQuickScheduleSettings = ScheduleSettings(showWeekend = true)
 
@@ -29,6 +30,13 @@ internal class QuickScheduleStore(
     private val onScheduleChanged: (String) -> Unit = {},
 ) {
     private val gson = Gson()
+    // Login responses in flight belong to this process. Cleanup invalidates the ones already started.
+    private val loginGenerations = mutableMapOf<String, Long>()
+
+    class LoginAttempt internal constructor(val owner: String, internal val generation: Long)
+
+    @Synchronized
+    fun beginLogin(owner: String): LoginAttempt = LoginAttempt(owner, loginGenerations[owner] ?: 0L)
 
     @Synchronized
     fun selectedIdentity(owner: String): String? = account(owner).selectedIdentity
@@ -64,7 +72,7 @@ internal class QuickScheduleStore(
         val selected = identity ?: account.selectedIdentity ?: return null
         val saved = account.identities[selected] ?: return null
         val token = saved.token ?: return null
-        return PortalSession(selected, token, saved.label)
+        return PortalSession(selected, token, saved.label, saved.sessionRevision)
     }
 
     @Synchronized
@@ -286,7 +294,9 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
-    fun saveSession(owner: String, session: PortalSession) {
+    fun saveSession(attempt: LoginAttempt, session: PortalSession): Boolean {
+        val owner = attempt.owner
+        if (attempt.generation != (loginGenerations[owner] ?: 0L)) return false
         val stored = account(owner)
         val wasRevoked = isRevoked(owner)
         val identities = if (wasRevoked) stored.identities.withoutTokens() else stored.identities
@@ -295,10 +305,13 @@ internal class QuickScheduleStore(
             selectedIdentity = session.identity,
             identities = identities + (session.identity to identity.copy(
                 token = session.token,
-                label = session.label ?: identity.label,
+                // The portal can return the same token when the student signs in again.
+                sessionRevision = UUID.randomUUID().toString(),
+                label = session.label?.takeIf(String::isNotBlank) ?: identity.label,
             )),
         ), scheduleChanged = stored.selectedIdentity != session.identity)
         if (wasRevoked) setRevoked(owner, false)
+        return true
     }
 
     @Synchronized
@@ -312,7 +325,7 @@ internal class QuickScheduleStore(
         if (isRevoked(owner)) return null
         val account = account(owner)
         val identity = account.identities[session.identity] ?: return null
-        if (identity.token != session.token) return null
+        if (!identity.matches(session)) return null
         val snapshot = PortalWeekSnapshot(courses, updatedAt.toEpochMilli())
         val weekKey = week.monday.toString()
         val changed = account.selectedIdentity == session.identity && identity.weeks[weekKey]?.courses != courses
@@ -323,15 +336,30 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
-    fun expireSession(owner: String, session: PortalSession) {
+    fun expireSession(owner: String, session: PortalSession): Boolean {
+        if (isRevoked(owner)) return false
         val account = account(owner)
-        val identity = account.identities[session.identity] ?: return
-        if (identity.token != session.token) return
-        save(owner, account.copy(identities = account.identities + (session.identity to identity.copy(token = null))))
+        val identity = account.identities[session.identity] ?: return false
+        if (!identity.matches(session)) return false
+        save(owner, account.copy(identities = account.identities + (session.identity to identity.withoutSession())))
+        return true
+    }
+
+    @Synchronized
+    fun removeIdentity(owner: String, identity: String): Boolean {
+        val account = account(owner)
+        if (identity !in account.identities) return false
+        val remaining = account.identities - identity
+        val selected = if (account.selectedIdentity == identity) remaining.keys.firstOrNull() else account.selectedIdentity
+        save(owner, account.copy(selectedIdentity = selected, identities = remaining),
+            scheduleChanged = account.selectedIdentity == identity)
+        invalidateLogins(owner)
+        return true
     }
 
     @Synchronized
     fun clearTokens(owner: String) {
+        invalidateLogins(owner)
         // Mark first so a temporary failure opening the encrypted store cannot restore an old session.
         setRevoked(owner, true)
         val account = account(owner)
@@ -370,7 +398,11 @@ internal class QuickScheduleStore(
         if (scheduleChanged) onScheduleChanged(owner)
     }
 
-    private fun Map<String, SavedIdentity>.withoutTokens() = mapValues { (_, identity) -> identity.copy(token = null) }
+    private fun invalidateLogins(owner: String) {
+        loginGenerations[owner] = (loginGenerations[owner] ?: 0L) + 1L
+    }
+
+    private fun Map<String, SavedIdentity>.withoutTokens() = mapValues { (_, identity) -> identity.withoutSession() }
 
     private data class SavedAccount(
         val selectedIdentity: String? = null,
@@ -388,7 +420,11 @@ internal class QuickScheduleStore(
         val periodTimes: List<Period>? = null,
         val label: String? = null,
         val copies: List<QuickScheduleCopy>? = null,
-    )
+        val sessionRevision: String? = null,
+    ) {
+        fun matches(session: PortalSession) = token == session.token && sessionRevision == session.revision
+        fun withoutSession() = copy(token = null, sessionRevision = null)
+    }
 
     companion object {
         fun encrypted(

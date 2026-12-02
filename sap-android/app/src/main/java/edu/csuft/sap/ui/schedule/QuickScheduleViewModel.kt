@@ -73,7 +73,12 @@ internal class QuickScheduleViewModel(
 
     fun refreshDisplayedWeek(owner: String) = weeks.refreshDisplayedWeek(owner)
 
-    fun authenticated(owner: String, session: PortalSession) = weeks.authenticated(owner, session)
+    fun beginLogin(owner: String) = weeks.beginLogin(owner)
+
+    fun authenticated(attempt: QuickScheduleStore.LoginAttempt, session: PortalSession) =
+        weeks.authenticated(attempt, session)
+
+    fun removeIdentity(owner: String, identity: String) = weeks.removeIdentity(owner, identity)
 
     fun editCourse(owner: String, target: PortalCourse, edit: PortalCourseEdit) =
         weeks.editCourse(owner, target, edit)

@@ -79,7 +79,7 @@ class QuickScheduleViewModelTest {
             now = { now },
         )
 
-        vm.authenticated("sap-owner", PortalSession("student-1", "token-1"))
+        vm.authenticated(vm.beginLogin("sap-owner"), PortalSession("student-1", "token-1"))
         advanceUntilIdle()
         assertEquals(2, vm.state.value.resolved.visible.size)
 
@@ -130,7 +130,7 @@ class QuickScheduleViewModelTest {
             cachedCalendar = { calendar },
         )
 
-        vm.authenticated("sap-1", PortalSession("student-1", "token-1"))
+        vm.authenticated(vm.beginLogin("sap-1"), PortalSession("student-1", "token-1"))
         advanceUntilIdle()
         assertEquals(listOf("数据库"), displayNames(vm.state.value))
 
@@ -169,7 +169,7 @@ class QuickScheduleViewModelTest {
             cachedCalendar = { calendar },
         )
 
-        vm.authenticated("sap-1", PortalSession("student-1", "token-1"))
+        vm.authenticated(vm.beginLogin("sap-1"), PortalSession("student-1", "token-1"))
         advanceUntilIdle()
         val custom = CustomCourse(
             id = "custom-1", name = "自习", day = 4, startNode = 5, endNode = 6, weeks = listOf(13, 14),
@@ -185,11 +185,11 @@ class QuickScheduleViewModelTest {
         assertEquals(listOf("自习"), displayNames(vm.state.value))
 
         failNetwork = false
-        vm.authenticated("sap-1", PortalSession("student-2", "token-2"))
+        vm.authenticated(vm.beginLogin("sap-1"), PortalSession("student-2", "token-2"))
         advanceUntilIdle()
         assertEquals(emptyList<CustomCourse>(), vm.state.value.customCourses)
 
-        vm.authenticated("sap-1", PortalSession("student-1", "token-1-new"))
+        vm.authenticated(vm.beginLogin("sap-1"), PortalSession("student-1", "token-1-new"))
         advanceUntilIdle()
         assertEquals(listOf(custom), vm.state.value.customCourses)
     }

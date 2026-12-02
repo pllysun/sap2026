@@ -29,8 +29,8 @@ class QuickScheduleWeeksTest {
     private val course = PortalCourse("2026-12-01", "数据库", "陈老师", "明理楼101", "08:00", "09:40", "1-2")
 
     @Test fun switchingWeeksRequestsTheTargetWeekAndKeepsLateResponsesInTheirOwnWeek() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -64,8 +64,8 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun aValidEmptyWeekClearsOnlyThatWeekAndUpdatesItsSuccessTime() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -86,7 +86,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun manualRefreshTargetsTheDisplayedWeekAfterAnEarlierSuccessToday() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         var clock = now
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { clock })
@@ -123,7 +123,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun rapidManualRefreshesShareOneRequestUntilItCompletes() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         var clock = now
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { clock })
@@ -162,9 +162,9 @@ class QuickScheduleWeeksTest {
 
     @Test fun aFailedManualRefreshKeepsTheCachedCoursesAndTheirSuccessTime() = runTest {
         val cachedAt = Instant.parse("2026-12-01T01:00:00Z")
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val nextCourse = course.copy(date = "2026-12-08")
-        store.saveWeek("sap", session, nextWeek, listOf(nextCourse), cachedAt)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), nextWeek, listOf(nextCourse), cachedAt)
         val portal = RecordingPortal()
         var online = false
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now }, isOnline = { online })
@@ -188,8 +188,8 @@ class QuickScheduleWeeksTest {
 
     @Test fun anExpiredPortalSessionKeepsTheCachedWeekAndAsksToLogInAgain() = runTest {
         val cachedAt = Instant.parse("2026-12-01T01:00:00Z")
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, nextWeek, listOf(course), cachedAt)
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), nextWeek, listOf(course), cachedAt)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -208,8 +208,8 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun offlineWeeksNeverRequestThePortalAndKeepUnsyncedWeeksEmpty() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now }, isOnline = { false })
 
@@ -228,8 +228,8 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun returningToAWeekReusesItsRequestAndLateResponsesStayInTheirWeek() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -257,7 +257,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun aLateResponseForAnotherAccountOnlyUpdatesThatAccountsCache() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         var currentOwner = "sap"
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now },
@@ -274,7 +274,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun reopeningTheSameAccountKeepsTheWeekTheStudentSelected() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -290,8 +290,8 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun renewingTheSameStudentsSessionRefreshesTheWeekTheyAreBrowsing() = runTest {
-        store.saveSession("sap", session)
-        store.expireSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
+        store.expireSession("sap", requireNotNull(store.session("sap", session.identity)))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -300,7 +300,7 @@ class QuickScheduleWeeksTest {
         assertTrue(weeks.state.value.needsLogin)
         assertEquals(emptyList<PortalWeek>(), portal.requests)
 
-        weeks.authenticated("sap", session)
+        weeks.authenticated(weeks.beginLogin("sap"), session)
         runCurrent()
 
         assertEquals(nextWeek, weeks.state.value.week)
@@ -314,7 +314,7 @@ class QuickScheduleWeeksTest {
 
         weeks.show("sap", nextWeek)
         runCurrent()
-        weeks.authenticated("sap", session)
+        weeks.authenticated(weeks.beginLogin("sap"), session)
         runCurrent()
 
         assertEquals(thisWeek, weeks.state.value.week)
@@ -323,8 +323,8 @@ class QuickScheduleWeeksTest {
 
     @Test fun aMalformedWeekResponseKeepsTheCachedCoursesAndTheirSuccessTime() = runTest {
         val cachedAt = Instant.parse("2026-12-01T01:00:00Z")
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, nextWeek, listOf(course), cachedAt)
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), nextWeek, listOf(course), cachedAt)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -340,7 +340,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun sharedCalendarDisplaysTeachingWeekAndSwitchingTermRequestsTargetWeek() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         val calendar = mapOf(
             "2025-2026-2" to "2026-02-23",
@@ -380,7 +380,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun manualStartDateAndTotalWeeksUpdateTeachingWeekAndSurviveSharedCalendarRefresh() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         val refreshed = CompletableDeferred<Map<String, String>>()
         val weeks = QuickScheduleWeeks(
@@ -414,7 +414,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun missingCalendarAndStartDateStillDisplaysCoursesByPortalDates() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(
             store = store,
@@ -438,7 +438,7 @@ class QuickScheduleWeeksTest {
     }
 
     @Test fun returningToCurrentWeekResetsSelectedTermAndRetryRefreshesCalendarAfterOfflineStart() = runTest {
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
         var online = false
         val remoteCalendar = mapOf(
@@ -481,7 +481,7 @@ class QuickScheduleWeeksTest {
         // 切换到另一个门户身份后，不继承上一身份选中的学期
         weeks.selectTerm("sap", "2026-2027-2")
         runCurrent()
-        weeks.authenticated("sap", PortalSession("student-2", "token-2"))
+        weeks.authenticated(weeks.beginLogin("sap"), PortalSession("student-2", "token-2"))
         runCurrent()
         assertEquals("2026-2027-1", weeks.state.value.calendar.selectedTerm)
     }

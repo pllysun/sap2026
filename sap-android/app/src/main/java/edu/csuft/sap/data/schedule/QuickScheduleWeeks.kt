@@ -239,15 +239,31 @@ internal class QuickScheduleWeeks(
         _state.value = current.copy(periodTimes = periods)
     }
 
+    fun beginLogin(owner: String) = store.beginLogin(owner)
+
     /** 门户登录成功后接入该账号；切换学生时定位本周。 */
-    fun authenticated(owner: String, session: PortalSession) {
-        if (!isCurrentOwner(owner)) return
-        val previousIdentity = store.selectedIdentity(owner)
-        store.saveSession(owner, session)
-        if (previousIdentity != session.identity) selectedTerm = null
+    fun authenticated(attempt: QuickScheduleStore.LoginAttempt, session: PortalSession): Boolean {
+        val owner = attempt.owner
+        if (!isCurrentOwner(owner) || !store.saveSession(attempt, session)) return false
+        val current = _state.value
+        if (current.owner != owner) close()
         cancelRequests(owner, session.identity)
-        val week = if (previousIdentity == session.identity) displayedWeek(owner) else PortalWeek.containing(now())
-        display(owner, week)
+        val sameStudent = current.owner == owner && current.identity == session.identity
+        if (!sameStudent) selectedTerm = null
+        display(owner, if (sameStudent) current.week else PortalWeek.containing(now()))
+        return true
+    }
+
+    fun removeIdentity(owner: String, identity: String): Boolean {
+        val current = _state.value
+        if (!isCurrentOwner(owner) || current.owner != owner || !store.removeIdentity(owner, identity)) return false
+        cancelRequests(owner, identity)
+        if (current.identity == identity) {
+            checkCurrentWeek(owner)
+        } else {
+            _state.value = current.copy(students = store.identities(owner))
+        }
+        return true
     }
 
     fun close() {
@@ -346,14 +362,18 @@ internal class QuickScheduleWeeks(
                 throw e
             } catch (e: Exception) {
                 if (requests[key]?.id != id) return@launch
-                val expired = (e as? PortalRequestException)?.sessionExpired == true
-                if (expired) store.expireSession(owner, session)
-                if (shouldUpdate(owner, session.identity, week)) {
+                val portalError = e as? PortalRequestException
+                if (portalError?.sessionExpired == true) {
+                    if (!store.expireSession(owner, session)) return@launch
+                    requests.remove(key)
+                    cancelRequests(owner, session.identity)
+                    if (isCurrentOwner(owner) && _state.value.owner == owner && _state.value.identity == session.identity) {
+                        _state.value = _state.value.copy(loading = false, needsLogin = true, error = portalError.userMessage)
+                    }
+                } else if (shouldUpdate(owner, session.identity, week)) {
                     _state.value = _state.value.copy(
                         loading = false,
-                        needsLogin = expired || store.session(owner) == null,
-                        error = (e as? PortalRequestException)?.userMessage
-                            ?: "获取该周课表失败，请检查网络后重试",
+                        error = portalError?.userMessage ?: "获取该周课表失败，请检查网络后重试",
                     )
                 }
             } finally {

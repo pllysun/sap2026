@@ -45,6 +45,7 @@ import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
 import edu.csuft.sap.data.schedule.PortalCourseEdit
+import edu.csuft.sap.data.schedule.PortalIdentity
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickCalendarDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleCalendar
@@ -94,6 +95,8 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     var showLogin by remember(owner) { mutableStateOf(false) }
     var showReminders by remember(owner) { mutableStateOf(false) }
     var showStudents by remember(owner) { mutableStateOf(false) }
+    var removingStudent by remember(owner) { mutableStateOf<PortalIdentity?>(null) }
+    var removalFailed by remember(owner) { mutableStateOf(false) }
     var showPeriodTimes by remember(owner, state.identity) { mutableStateOf(false) }
     var showAppearance by remember(owner, state.identity) { mutableStateOf(false) }
     var showWeekPicker by remember(owner) { mutableStateOf(false) }
@@ -293,7 +296,9 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 }
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (state.needsLogin) {
-                    OutlinedButton(onClick = { showLogin = true }) { Text("登录学校门户") }
+                    OutlinedButton(onClick = { showLogin = true }) {
+                        Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
+                    }
                 } else if (state.owner == owner) {
                     OutlinedButton(onClick = { vm.refreshDisplayedWeek(owner) }) { Text("刷新当前周") }
                 }
@@ -643,10 +648,19 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     state.students.forEach { student ->
-                        TextButton(onClick = {
-                            vm.selectIdentity(owner, student.id)
-                            showStudents = false
-                        }) { Text(if (student.id == identity) "${student.label}（当前）" else student.label) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                vm.selectIdentity(owner, student.id)
+                                showStudents = false
+                            }, modifier = Modifier.weight(1f)) {
+                                Text(if (student.id == identity) "${student.label}（当前）" else student.label)
+                            }
+                            TextButton(onClick = {
+                                showStudents = false
+                                removalFailed = false
+                                removingStudent = student
+                            }) { Text("移除") }
+                        }
                     }
                 }
             },
@@ -659,9 +673,32 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             dismissButton = { TextButton(onClick = { showStudents = false }) { Text("取消") } },
         )
     }
+    removingStudent?.let { student ->
+        AlertDialog(
+            onDismissRequest = { removingStudent = null },
+            title = { Text("移除学生账号") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("移除「${student.label}」会清除其在本机的门户会话、快速课表缓存和个性化设置。")
+                    if (removalFailed) Text("移除失败，请重试。", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (runCatching { vm.removeIdentity(owner, student.id) }.getOrDefault(false)) {
+                        removingStudent = null
+                    } else {
+                        removalFailed = true
+                    }
+                }) { Text("确认移除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { removingStudent = null }) { Text("取消") } },
+        )
+    }
     if (showLogin) {
+        val attempt = remember(owner) { vm.beginLogin(owner) }
         QuickPortalLoginDialog(owner, onDismiss = { showLogin = false }) { session ->
-            vm.authenticated(owner, session)
+            vm.authenticated(attempt, session)
             detail = emptyList()
             editingPortal = null
             editingCustom = null

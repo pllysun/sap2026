@@ -47,8 +47,8 @@ class QuickWidgetScheduleTest {
         val event = course(monday.plusDays(1), "讲座", "event").copy(
             sections = "", startTime = "12:15", endTime = "12:40",
         )
-        store.saveSession(owner, alice)
-        store.saveWeek(owner, alice, week, listOf(math, hidden, moved, event), now)
+        store.saveSession(store.beginLogin(owner), alice)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week, listOf(math, hidden, moved, event), now)
         store.saveOverride(owner, week, math, PortalCourseEdit("高等数学（改）", day = 1, startNode = 1, endNode = 2))
         store.hideCourse(owner, week, hidden)
         store.saveOverride(owner, week, moved, PortalCourseEdit("已移到周三", day = 3, startNode = 3, endNode = 4))
@@ -60,7 +60,7 @@ class QuickWidgetScheduleTest {
             if (it.node == 1) it.copy(start = "08:15") else it
         })
         // A location change from the portal still matches the same occurrence.
-        store.saveWeek(owner, alice, week, listOf(math.copy(location = "新课室"), hidden, moved, event), now)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week, listOf(math.copy(location = "新课室"), hidden, moved, event), now)
 
         val data = widgetData()
         val today = scheduleWidgetState(data, ScheduleWidgetMode.TODAY, monday)
@@ -81,8 +81,8 @@ class QuickWidgetScheduleTest {
     @Test
     fun sundayPreviewDistinguishesMissingEmptyAndPopulatedMondayCache() {
         val store = store()
-        store.saveSession(owner, alice)
-        store.saveWeek(owner, alice, week, emptyList(), now)
+        store.saveSession(store.beginLogin(owner), alice)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week, emptyList(), now)
         val nextMonday = week.next().monday
         assertEquals(nextMonday, WidgetRepository.dateTime(widgetData(), now).toLocalDate())
 
@@ -92,37 +92,37 @@ class QuickWidgetScheduleTest {
         assertEquals("周一 9/21 · 第3周", missing.title)
         assertEquals("尚未同步，请打开 App 更新", missing.emptyText)
 
-        store.saveWeek(owner, alice, week.next(), emptyList(), now)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week.next(), emptyList(), now)
         val empty = preview()
         assertEquals("周一无课", empty.emptyText)
         assertTrue(empty.courses.isEmpty())
 
-        store.saveWeek(owner, alice, week.next(), listOf(course(nextMonday, "下周课程", "next")), now)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week.next(), listOf(course(nextMonday, "下周课程", "next")), now)
         assertEquals(listOf("下周课程"), preview().courses.map { it.name })
     }
 
     @Test
     fun changingStudentsReadsOnlySelectedCachedScheduleWithoutRequiringPortalToken() {
         val store = store()
-        store.saveSession(owner, alice)
-        store.saveWeek(owner, alice, week, listOf(course(monday, "学生 A 的课", "a")), now)
-        store.saveSession(owner, bob)
-        store.saveSession("sap-b", alice)
-        store.saveWeek("sap-b", alice, week, listOf(course(monday, "其他 SAP 账号的课", "other")), now)
+        store.saveSession(store.beginLogin(owner), alice)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week, listOf(course(monday, "学生 A 的课", "a")), now)
+        store.saveSession(store.beginLogin(owner), bob)
+        store.saveSession(store.beginLogin("sap-b"), alice)
+        store.saveWeek("sap-b", requireNotNull(store.session("sap-b", alice.identity)), week, listOf(course(monday, "其他 SAP 账号的课", "other")), now)
         changes.clear()
 
         fun names() = scheduleWidgetState(widgetData(), ScheduleWidgetMode.TODAY, monday).courses.map { it.name }
         assertTrue(names().isEmpty())
-        store.saveWeek(owner, alice, week, listOf(course(monday, "更新后的 A 的课", "a")), now)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week, listOf(course(monday, "更新后的 A 的课", "a")), now)
         assertTrue(changes.isEmpty())
-        store.saveWeek(owner, bob, week, listOf(course(monday, "学生 B 的课", "b")), now)
+        store.saveWeek(owner, requireNotNull(store.session(owner, bob.identity)), week, listOf(course(monday, "学生 B 的课", "b")), now)
         assertEquals(listOf(owner), changes)
         assertEquals(listOf("学生 B 的课"), names())
 
         assertTrue(store.selectIdentity(owner, alice.identity))
         assertEquals(listOf(owner, owner), changes)
         assertEquals(listOf("更新后的 A 的课"), names())
-        store.expireSession(owner, alice)
+        store.expireSession(owner, requireNotNull(store.session(owner, alice.identity)))
         assertNull(store.session(owner))
         assertNotNull(store.cachedSchedule(owner))
         assertEquals(listOf("更新后的 A 的课"), names())
@@ -131,10 +131,10 @@ class QuickWidgetScheduleTest {
     @Test
     fun showsActualDatesWithoutCalendarAndKeepsDifferentTimesForSameCourseName() {
         val store = store()
-        store.saveSession(owner, alice)
+        store.saveSession(store.beginLogin(owner), alice)
         val early = course(monday, "讲座", "1").copy(startTime = "12:15", endTime = "12:40", sections = "")
         val late = early.copy(startTime = "13:15", endTime = "13:40", eventId = "2")
-        store.saveWeek(owner, alice, week, listOf(late, early), now)
+        store.saveWeek(owner, requireNotNull(store.session(owner, alice.identity)), week, listOf(late, early), now)
         val today = scheduleWidgetState(widgetData(emptyMap()), ScheduleWidgetMode.TODAY, monday)
 
         assertEquals("今日 9/14 · 未设周次", today.title)

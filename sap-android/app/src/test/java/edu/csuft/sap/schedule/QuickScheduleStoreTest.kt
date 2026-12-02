@@ -3,6 +3,8 @@ package edu.csuft.sap.data.schedule
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -20,9 +22,9 @@ class QuickScheduleStoreTest {
     @Test fun reopensTheSavedWeekOnlyForTheSameSapAccountAndPortalIdentity() {
         val store = open()
         val firstSession = PortalSession("student-1", "first-token")
-        store.saveSession("sap-a", firstSession)
-        store.saveWeek("sap-a", firstSession, week, listOf(course), updated)
-        store.saveSession("sap-b", PortalSession("student-1", "other-sap-token"))
+        store.saveSession(store.beginLogin("sap-a"), firstSession)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", firstSession.identity)), week, listOf(course), updated)
+        store.saveSession(store.beginLogin("sap-b"), PortalSession("student-1", "other-sap-token"))
 
         val reopened = open()
         assertEquals("first-token", reopened.session("sap-a")?.token)
@@ -30,9 +32,9 @@ class QuickScheduleStoreTest {
         assertNull(reopened.snapshot("sap-a", PortalWeek(week.monday.plusWeeks(1))))
         assertNull(reopened.snapshot("sap-b", week))
 
-        reopened.saveSession("sap-a", PortalSession("student-2", "other-identity-token"))
+        reopened.saveSession(reopened.beginLogin("sap-a"), PortalSession("student-2", "other-identity-token"))
         assertNull(reopened.snapshot("sap-a", week))
-        reopened.saveSession("sap-a", PortalSession("student-1", "new-first-token"))
+        reopened.saveSession(reopened.beginLogin("sap-a"), PortalSession("student-1", "new-first-token"))
         assertEquals(listOf(course), reopened.snapshot("sap-a", week)?.courses)
     }
 
@@ -41,12 +43,12 @@ class QuickScheduleStoreTest {
         val session = PortalSession("student", "fixture-token")
         val nextWeek = PortalWeek(week.monday.plusWeeks(1))
         val otherCourse = course.copy(date = "2026-12-08", name = "数据结构")
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, week, listOf(course), updated)
-        store.saveWeek("sap", session, nextWeek, listOf(otherCourse), updated.plusSeconds(60))
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), week, listOf(course), updated)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), nextWeek, listOf(otherCourse), updated.plusSeconds(60))
         val clearedAt = updated.plusSeconds(120)
 
-        val cleared = store.saveWeek("sap", session, nextWeek, emptyList(), clearedAt)
+        val cleared = store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), nextWeek, emptyList(), clearedAt)
 
         assertEquals(PortalWeekSnapshot(emptyList(), clearedAt.toEpochMilli()), cleared)
         assertEquals(PortalWeekSnapshot(listOf(course), updated.toEpochMilli()), open().snapshot("sap", week))
@@ -56,19 +58,20 @@ class QuickScheduleStoreTest {
     @Test fun anUpdateAfterLogoutCannotOverwriteTheStoredWeek() {
         val store = open()
         val session = PortalSession("student", "fixture-token")
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, week, listOf(course), updated)
+        store.saveSession(store.beginLogin("sap"), session)
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), week, listOf(course), updated)
+        val requestSession = requireNotNull(store.session("sap"))
         store.clearTokens("sap")
 
         assertNull(store.session("sap"))
-        assertNull(store.saveWeek("sap", session, week, emptyList(), updated.plusSeconds(300)))
+        assertNull(store.saveWeek("sap", requestSession, week, emptyList(), updated.plusSeconds(300)))
         assertEquals(PortalWeekSnapshot(listOf(course), updated.toEpochMilli()), open().snapshot("sap", week))
     }
 
     @Test fun aFailedTokenRemovalCannotRestoreASignedOutPortalSession() {
         val session = PortalSession("student", "fixture-token")
-        open().saveSession("sap", session)
-        open().saveWeek("sap", session, week, listOf(course), updated)
+        open().saveSession(open().beginLogin("sap"), session)
+        open().saveWeek("sap", requireNotNull(open().session("sap", session.identity)), week, listOf(course), updated)
 
         runCatching { open { _, _ -> error("simulated write failure") }.clearTokens("sap") }
 
@@ -80,8 +83,8 @@ class QuickScheduleStoreTest {
         val store = open()
         val student1 = PortalSession("student-1", "token-1")
         val student2 = PortalSession("student-2", "token-2")
-        store.saveSession("sap-a", student1)
-        store.saveSession("sap-b", PortalSession("student-1", "other-sap-token"))
+        store.saveSession(store.beginLogin("sap-a"), student1)
+        store.saveSession(store.beginLogin("sap-b"), PortalSession("student-1", "other-sap-token"))
 
         val custom = QuickTermSettings(manualStartDate = "2026-09-07", totalWeeks = 18)
         store.saveTermSettings("sap-a", "2026-2027-1", custom)
@@ -91,12 +94,12 @@ class QuickScheduleStoreTest {
         assertEquals(emptyMap<String, QuickTermSettings>(), reopened.termSettings("sap-b"))
 
         // 切换到同一 SAP 账号下的另一门户身份，不应看到原身份的设置
-        reopened.saveSession("sap-a", student2)
+        reopened.saveSession(reopened.beginLogin("sap-a"), student2)
         assertEquals(emptyMap<String, QuickTermSettings>(), reopened.termSettings("sap-a"))
 
         // 令牌清除/失效后重新登录原身份，设置仍然保留
         reopened.clearTokens("sap-a")
-        reopened.saveSession("sap-a", PortalSession("student-1", "token-1-new"))
+        reopened.saveSession(reopened.beginLogin("sap-a"), PortalSession("student-1", "token-1-new"))
         assertEquals(mapOf("2026-2027-1" to custom), open().termSettings("sap-a"))
     }
 
@@ -104,8 +107,8 @@ class QuickScheduleStoreTest {
         val store = open()
         val session = PortalSession("student-1", "token-1")
         val otherCourse = course.copy(name = "操作系统", startTime = "10:00", endTime = "11:40", sections = "3-4")
-        store.saveSession("sap-a", session)
-        store.saveWeek("sap-a", session, week, listOf(course, otherCourse), updated)
+        store.saveSession(store.beginLogin("sap-a"), session)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", session.identity)), week, listOf(course, otherCourse), updated)
 
         val edit = PortalCourseEdit(
             name = "数据库（已改）",
@@ -121,7 +124,7 @@ class QuickScheduleStoreTest {
         // Portal refresh only updates base snapshot (classroom changed); overrides stay intact.
         val refreshedCourse = course.copy(location = "明理楼202")
         val refreshedOther = otherCourse.copy(location = "明理楼303")
-        store.saveWeek("sap-a", session, week, listOf(refreshedCourse, refreshedOther), updated.plusSeconds(60))
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", session.identity)), week, listOf(refreshedCourse, refreshedOther), updated.plusSeconds(60))
 
         val reopened = open()
         assertEquals(listOf(refreshedCourse, refreshedOther), reopened.snapshot("sap-a", week)?.courses)
@@ -145,34 +148,34 @@ class QuickScheduleStoreTest {
         val store = open()
         val session1 = PortalSession("student-1", "t1")
         val session2 = PortalSession("student-2", "t2")
-        store.saveSession("sap-a", session1)
-        store.saveWeek("sap-a", session1, week, listOf(course), updated)
-        store.expireSession("sap-a", session1)
+        store.saveSession(store.beginLogin("sap-a"), session1)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", session1.identity)), week, listOf(course), updated)
+        store.expireSession("sap-a", requireNotNull(store.session("sap-a", session1.identity)))
 
         // Even after portal session expires, offline hide/restore still works on cached week.
         store.hideCourse("sap-a", week, course)
         assertEquals(1, open().overrides("sap-a", week).size)
 
         // Switching to another portal identity or another SAP account sees no leaked overrides.
-        store.saveSession("sap-a", session2)
-        store.saveWeek("sap-a", session2, week, listOf(course), updated)
+        store.saveSession(store.beginLogin("sap-a"), session2)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", session2.identity)), week, listOf(course), updated)
         assertEquals(emptyList<PortalCourseOverride>(), open().overrides("sap-a", week))
 
-        store.saveSession("sap-b", PortalSession("student-1", "tb"))
-        store.saveWeek("sap-b", PortalSession("student-1", "tb"), week, listOf(course), updated)
+        store.saveSession(store.beginLogin("sap-b"), PortalSession("student-1", "tb"))
+        store.saveWeek("sap-b", requireNotNull(store.session("sap-b", "student-1")), week, listOf(course), updated)
         assertEquals(emptyList<PortalCourseOverride>(), open().overrides("sap-b", week))
 
         // Switching back to student-1 restores its overrides.
-        store.saveSession("sap-a", PortalSession("student-1", "t1-new"))
+        store.saveSession(store.beginLogin("sap-a"), PortalSession("student-1", "t1-new"))
         assertEquals(1, open().overrides("sap-a", week).size)
     }
 
     @Test fun customCoursesAreIsolatedPerAccountAndIdentityAndSurviveEmptyPortalRefresh() {
         val store = open()
         val firstSession = PortalSession("student-1", "first-token")
-        store.saveSession("sap-a", firstSession)
-        store.saveWeek("sap-a", firstSession, week, listOf(course), updated)
-        store.saveSession("sap-b", PortalSession("student-1", "other-sap-token"))
+        store.saveSession(store.beginLogin("sap-a"), firstSession)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", firstSession.identity)), week, listOf(course), updated)
+        store.saveSession(store.beginLogin("sap-b"), PortalSession("student-1", "other-sap-token"))
 
         val added = CustomCourse(
             id = "custom-1", name = "算法讨论", teacher = "林老师", location = "求是楼203",
@@ -184,17 +187,17 @@ class QuickScheduleStoreTest {
         assertEquals(listOf(added), reopened.customCourses("sap-a"))
         assertEquals(emptyList<CustomCourse>(), reopened.customCourses("sap-b"))
 
-        reopened.saveSession("sap-a", PortalSession("student-2", "student-2-token"))
+        reopened.saveSession(reopened.beginLogin("sap-a"), PortalSession("student-2", "student-2-token"))
         assertEquals(emptyList<CustomCourse>(), reopened.customCourses("sap-a"))
 
         val reloadedFirst = PortalSession("student-1", "refreshed-token")
-        reopened.saveSession("sap-a", reloadedFirst)
+        reopened.saveSession(reopened.beginLogin("sap-a"), reloadedFirst)
         assertEquals(listOf(added), reopened.customCourses("sap-a"))
 
         val edited = added.copy(name = "算法进阶", location = "求是楼305", weeks = listOf(13, 14))
         assertEquals(listOf(edited), reopened.upsertCustomCourse("sap-a", edited))
 
-        reopened.saveWeek("sap-a", reloadedFirst, week, emptyList(), updated.plusSeconds(600))
+        reopened.saveWeek("sap-a", requireNotNull(reopened.session("sap-a", reloadedFirst.identity)), week, emptyList(), updated.plusSeconds(600))
         assertEquals(emptyList<PortalCourse>(), open().snapshot("sap-a", week)?.courses)
         assertEquals(listOf(edited), open().customCourses("sap-a"))
 
@@ -206,7 +209,7 @@ class QuickScheduleStoreTest {
     @Test fun customCoursesRemainReadableAndEditableAfterSessionExpiresOrLogout() {
         val store = open()
         val session = PortalSession("student-1", "fixture-token")
-        store.saveSession("sap", session)
+        store.saveSession(store.beginLogin("sap"), session)
         val first = CustomCourse(id = "c1", name = "自习", day = 2, startNode = 5, endNode = 6, weeks = listOf(13))
         store.upsertCustomCourse("sap", first)
         store.clearTokens("sap")
@@ -233,15 +236,15 @@ class QuickScheduleStoreTest {
         val store = open()
         val owner = "sap-a"
         val session = PortalSession("student-1", "token-1")
-        store.saveSession(owner, session)
-        store.saveWeek(owner, session, week, listOf(course), updated)
+        store.saveSession(store.beginLogin(owner), session)
+        store.saveWeek(owner, requireNotNull(store.session(owner, session.identity)), week, listOf(course), updated)
         val draft = store.prepareCopy(owner, session.identity, QuickCalendarDisplay(), week, week)!!
         val monday = week.monday.toString()
         val original = draft.weeks.single().courses.single().course
 
         // A refresh while the confirmation dialog is open does not change its preview.
         val refreshed = course.copy(location = "明理楼999")
-        store.saveWeek(owner, session, week, listOf(refreshed), updated.plusSeconds(60))
+        store.saveWeek(owner, requireNotNull(store.session(owner, session.identity)), week, listOf(refreshed), updated.plusSeconds(60))
         assertEquals(listOf(draft), store.saveCopy(owner, session.identity, draft))
         assertEquals(listOf(draft), open().copies(owner, session.identity))
 
@@ -257,18 +260,48 @@ class QuickScheduleStoreTest {
         assertEquals(listOf(edited), open().copies(owner, session.identity).single().weeks.single().courses.map { it.course })
         assertEquals(listOf(refreshed), open().snapshot(owner, week)?.courses)
 
-        open().saveSession("sap-b", PortalSession(session.identity, "different-owner"))
+        open().saveSession(open().beginLogin("sap-b"), PortalSession(session.identity, "different-owner"))
         assertEquals(emptyList<QuickScheduleCopy>(), open().copies("sap-b", session.identity))
-        open().saveSession(owner, PortalSession("student-2", "token-2"))
+        open().saveSession(open().beginLogin(owner), PortalSession("student-2", "token-2"))
         assertEquals(emptyList<QuickScheduleCopy>(), open().copies(owner, "student-2"))
         assertEquals(emptyList<QuickScheduleCopy>(), open().copies(owner, session.identity))
         assertNull(open().saveCopy(owner, session.identity, draft.copy(id = "stale")))
         assertNull(open().updateCopyCourse(owner, session.identity, draft.id, monday, edited.id, null))
-        open().saveSession(owner, PortalSession(session.identity, "token-1b"))
+        open().saveSession(open().beginLogin(owner), PortalSession(session.identity, "token-1b"))
         assertEquals(1, open().copies(owner, session.identity).size)
 
         open().clearTokens(owner)
         assertNull(open().session(owner))
         assertEquals(1, open().copies(owner, session.identity).size)
     }
+
+    @Test fun removedIdentityCannotBeRecreatedByLateWorkEvenIfAReaddReturnsTheSameToken() {
+        val store = open()
+        val portal = PortalSession("student", "fixture-token")
+        val oldSession = signInQuickSchedule(store, "sap", portal)
+        val oldLogin = store.beginLogin("sap")
+        val secondWeek = PortalWeek(week.monday.plusWeeks(1))
+        store.saveWeek("sap", oldSession, week, listOf(course), updated)
+        store.saveWeek("sap", oldSession, secondWeek, emptyList(), updated)
+        store.saveSettings("sap", portal.identity, defaultQuickScheduleSettings.copy(hideTeacher = true))
+
+        assertTrue(store.removeIdentity("sap", portal.identity))
+        assertNull(open().selectedIdentity("sap"))
+        assertNull(open().snapshot("sap", week, portal.identity))
+        assertNull(open().snapshot("sap", secondWeek, portal.identity))
+        assertFalse(store.saveSession(oldLogin, portal))
+        assertNull(store.saveWeek("sap", oldSession, week, listOf(course), updated))
+
+        val newSession = signInQuickSchedule(store, "sap", portal)
+        assertNull(store.saveWeek("sap", oldSession, week, listOf(course), updated))
+        assertFalse(store.expireSession("sap", oldSession))
+        assertNull(open().settings("sap", portal.identity))
+        assertEquals(newSession.revision, open().session("sap")?.revision)
+    }
+
+}
+
+internal fun signInQuickSchedule(store: QuickScheduleStore, owner: String, portal: PortalSession): PortalSession {
+    check(store.saveSession(store.beginLogin(owner), portal))
+    return requireNotNull(store.session(owner, portal.identity))
 }

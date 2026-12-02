@@ -58,14 +58,14 @@ class QuickScheduleStudentLifecycleTest {
     }
 
     @Test fun addingAndSelectingRetainsSessionsCoursesSettingsAndUpdateTimesAfterReopen() {
-        vm.authenticated("sap-a", anna)
+        authenticate("sap-a", anna)
         complete(annaCourse)
         val first = vm.state.value.snapshot
         val annaSettings = defaultQuickScheduleSettings.copy(showWeekend = false, hideLocation = true)
         vm.saveSettings("sap-a", anna.identity, annaSettings)
 
         now = now.plusSeconds(75)
-        vm.authenticated("sap-a", bo)
+        authenticate("sap-a", bo)
         assertNull(vm.state.value.snapshot)
         assertNull(vm.state.value.settings)
         complete(boCourse)
@@ -97,9 +97,9 @@ class QuickScheduleStudentLifecycleTest {
     }
 
     @Test fun lateSuccessOnlyUpdatesTheOriginatingStudentAndSwitchingBackReusesThatCache() {
-        vm.authenticated("sap-a", anna)
+        authenticate("sap-a", anna)
         dispatcher.scheduler.runCurrent()
-        vm.authenticated("sap-a", bo)
+        authenticate("sap-a", bo)
         complete(boCourse)
         val visible = vm.state.value
 
@@ -113,9 +113,9 @@ class QuickScheduleStudentLifecycleTest {
     }
 
     @Test fun latePortalExpiryDoesNotReplaceAnotherStudentsLoadingOrErrorState() {
-        vm.authenticated("sap-a", anna)
+        authenticate("sap-a", anna)
         dispatcher.scheduler.runCurrent()
-        vm.authenticated("sap-a", bo)
+        authenticate("sap-a", bo)
         dispatcher.scheduler.runCurrent()
         vm.selectIdentity("sap-a", anna.identity)
         vm.selectIdentity("sap-a", bo.identity)
@@ -135,7 +135,7 @@ class QuickScheduleStudentLifecycleTest {
     }
 
     @Test fun switchingSapAccountsIsolatesEvenTheSamePortalIdentity() {
-        vm.authenticated("sap-a", anna)
+        authenticate("sap-a", anna)
         complete(annaCourse)
         val settings = defaultQuickScheduleSettings.copy(hideTeacher = true)
         vm.saveSettings("sap-a", anna.identity, settings)
@@ -146,7 +146,7 @@ class QuickScheduleStudentLifecycleTest {
         CurrentAccount.set("sap-b")
         vm.onForeground("sap-b")
         assertTrue(vm.state.value.students.isEmpty())
-        vm.authenticated("sap-b", PortalSession(anna.identity, "separate-token"))
+        authenticate("sap-b", PortalSession(anna.identity, "separate-token"))
         assertNull(vm.state.value.settings)
         assertNull(vm.state.value.snapshot)
         complete(boCourse)
@@ -161,9 +161,9 @@ class QuickScheduleStudentLifecycleTest {
     }
 
     @Test fun switchingRechecksTheCurrentBeijingWeekAndStartsWithItsSavedCourses() {
-        store.saveSession("sap-a", anna)
-        store.saveWeek("sap-a", anna, thisWeek, listOf(annaCourse), now)
-        store.saveSession("sap-a", bo)
+        store.saveSession(store.beginLogin("sap-a"), anna)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", anna.identity)), thisWeek, listOf(annaCourse), now)
+        store.saveSession(store.beginLogin("sap-a"), bo)
         vm.onForeground("sap-a")
         complete(boCourse)
 
@@ -193,8 +193,8 @@ class QuickScheduleStudentLifecycleTest {
     @Test fun resumingChecksBeijingMidnightAndIgnoresSuccessForTheWeekBeingBrowsed() {
         val beforeMidnight = Instant.parse("2026-12-01T15:59:50Z")
         now = beforeMidnight
-        store.saveSession("sap-a", anna)
-        val savedThisWeek = store.saveWeek("sap-a", anna, thisWeek, listOf(annaCourse), beforeMidnight)
+        store.saveSession(store.beginLogin("sap-a"), anna)
+        val savedThisWeek = store.saveWeek("sap-a", requireNotNull(store.session("sap-a", anna.identity)), thisWeek, listOf(annaCourse), beforeMidnight)
         val nextWeek = thisWeek.next()
 
         vm.onForeground("sap-a")
@@ -234,8 +234,8 @@ class QuickScheduleStudentLifecycleTest {
 
     @Test fun returningOnMondayRequestsTheNewBeijingWeek() {
         now = Instant.parse("2026-12-06T15:59:50Z")
-        store.saveSession("sap-a", anna)
-        store.saveWeek("sap-a", anna, thisWeek, listOf(annaCourse), now)
+        store.saveSession(store.beginLogin("sap-a"), anna)
+        store.saveWeek("sap-a", requireNotNull(store.session("sap-a", anna.identity)), thisWeek, listOf(annaCourse), now)
         vm.onForeground("sap-a")
         dispatcher.scheduler.runCurrent()
         assertTrue(requests.isEmpty())
@@ -260,11 +260,100 @@ class QuickScheduleStudentLifecycleTest {
         assertEquals(PortalWeekSnapshot(emptyList(), now.toEpochMilli()), vm.state.value.snapshot)
         assertNull(vm.state.value.settings)
 
-        vm.authenticated("sap-a", bo)
+        authenticate("sap-a", bo)
         vm.selectIdentity("sap-a", anna.identity)
         assertEquals(PortalWeekSnapshot(emptyList(), now.toEpochMilli()), vm.state.value.snapshot)
         assertEquals(anna.token, store.session("sap-a")?.token)
         assertEquals(2, vm.state.value.students.size)
+    }
+
+    @Test fun expiredSessionKeepsTheWeekAndSettingsAndConfirmedReloginReusesThem() {
+        authenticate("sap-a", anna)
+        complete(annaCourse)
+        val previousWeek = vm.state.value.snapshot
+        val settings = defaultQuickScheduleSettings.copy(hideTeacher = true)
+        vm.saveSettings("sap-a", anna.identity, settings)
+        vm.refreshDisplayedWeek("sap-a")
+        dispatcher.scheduler.runCurrent()
+        requests.last().result.completeExceptionally(PortalRequestException("学校门户登录已失效", sessionExpired = true))
+        dispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.state.value.needsLogin)
+        assertEquals(previousWeek, vm.state.value.snapshot)
+        assertEquals(settings, vm.state.value.settings)
+        assertNull(openStore().session("sap-a", anna.identity))
+
+        vm.close()
+        vm.onForeground("sap-a")
+        assertTrue(vm.state.value.needsLogin)
+        assertEquals(previousWeek, vm.state.value.snapshot)
+        authenticate("sap-a", PortalSession(anna.identity, "renewed-token"))
+        assertFalse(vm.state.value.needsLogin)
+        assertEquals(previousWeek, vm.state.value.snapshot)
+        assertEquals(settings, vm.state.value.settings)
+        assertEquals(listOf(anna.identity), vm.state.value.students.map { it.id })
+
+        authenticate("sap-a", PortalSession("local:unconfirmed", "unconfirmed-token", anna.label))
+        assertEquals(listOf(anna.identity, "local:unconfirmed"), vm.state.value.students.map { it.id })
+        assertNull(vm.state.value.settings)
+        assertNull(vm.state.value.snapshot)
+        assertEquals(previousWeek, store.snapshot("sap-a", thisWeek, anna.identity))
+    }
+
+    @Test fun removingTheSelectedStudentShowsTheNextStudentAndIgnoresTheOldResponse() {
+        authenticate("sap-a", bo)
+        complete(boCourse)
+        authenticate("sap-a", anna)
+        complete(annaCourse)
+        vm.refreshDisplayedWeek("sap-a")
+        dispatcher.scheduler.runCurrent()
+        val pending = requests.last()
+
+        assertTrue(vm.removeIdentity("sap-a", anna.identity))
+        assertEquals(bo.identity, vm.state.value.identity)
+        assertEquals(listOf(boCourse), vm.state.value.snapshot?.courses)
+        pending.result.complete(listOf(annaCourse))
+        dispatcher.scheduler.runCurrent()
+
+        assertNull(openStore().snapshot("sap-a", thisWeek, anna.identity))
+        assertEquals(bo.token, openStore().session("sap-a")?.token)
+        assertEquals(listOf(bo.identity), vm.state.value.students.map { it.id })
+        assertTrue(vm.removeIdentity("sap-a", bo.identity))
+        assertTrue(vm.state.value.needsLogin)
+        assertNull(vm.state.value.snapshot)
+    }
+
+    @Test fun returningToTheSameSapAccountKeepsWeeksOfflineAndRejectsAPendingSchoolLogin() {
+        authenticate("sap-a", anna)
+        complete(annaCourse)
+        val cached = vm.state.value.snapshot
+        val pendingLogin = vm.beginLogin("sap-a")
+        vm.refreshDisplayedWeek("sap-a")
+        dispatcher.scheduler.runCurrent()
+        val pendingFetch = requests.last()
+
+        store.clearTokens("sap-a")
+        CurrentAccount.set(null)
+        vm.close()
+        CurrentAccount.set("sap-b")
+        vm.onForeground("sap-b")
+        assertTrue(vm.state.value.students.isEmpty())
+        assertNull(vm.state.value.snapshot)
+
+        CurrentAccount.set("sap-a")
+        vm.onForeground("sap-a")
+        assertFalse(vm.authenticated(pendingLogin, anna))
+        pendingFetch.result.complete(listOf(boCourse))
+        dispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.state.value.needsLogin)
+        assertEquals(cached, vm.state.value.snapshot)
+        assertEquals(cached, store.snapshot("sap-a", thisWeek))
+        assertNull(store.session("sap-a"))
+    }
+
+    private fun authenticate(owner: String, session: PortalSession) {
+        assertTrue(vm.authenticated(vm.beginLogin(owner), session))
     }
 
     private fun complete(course: PortalCourse) {

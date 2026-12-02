@@ -33,19 +33,19 @@ class QuickScheduleReminderTest {
 
     @Test
     fun sundayPlansMondayOnlyAfterThatStudentsNextWeekIsCached() {
-        store.saveSession(owner, studentA)
-        store.saveWeek(owner, studentA, currentWeek, listOf(course("2026-12-06", "周日选修", "19:05")), sunday)
+        store.saveSession(store.beginLogin(owner), studentA)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), currentWeek, listOf(course("2026-12-06", "周日选修", "19:05")), sunday)
         assertEquals(listOf("周日选修"), plan().map { it.name })
 
-        store.saveWeek(owner, studentA, nextWeek, listOf(course("2026-12-07", "周一早课", "08:10")), sunday)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), nextWeek, listOf(course("2026-12-07", "周一早课", "08:10")), sunday)
         val monday = plan().last()
         assertEquals("周一早课", monday.name)
         assertEquals("08:10", monday.startText)
         assertEquals(Instant.parse("2026-12-06T23:55:00Z").toEpochMilli(), monday.triggerAtMillis)
 
-        store.saveSession(owner, studentB)
+        store.saveSession(store.beginLogin(owner), studentB)
         assertEquals(emptyList<ScheduledReminder>(), plan())
-        store.saveWeek(owner, studentB, nextWeek, listOf(course("2026-12-07", "学生 B 的课", "08:00")), sunday)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentB.identity)), nextWeek, listOf(course("2026-12-07", "学生 B 的课", "08:00")), sunday)
         assertEquals(listOf("学生 B 的课"), plan().map { it.name })
 
         store.selectIdentity(owner, studentA.identity)
@@ -56,9 +56,9 @@ class QuickScheduleReminderTest {
     fun changesToPortalAndCustomCoursesUseTheStudentsPeriodTimes() {
         val changed = course("2026-12-06", "原课名", "08:00", "1-2")
         val hidden = course("2026-12-07", "隐藏课程", "10:00")
-        store.saveSession(owner, studentA)
-        store.saveWeek(owner, studentA, currentWeek, listOf(changed), sunday)
-        store.saveWeek(owner, studentA, nextWeek, listOf(hidden), sunday)
+        store.saveSession(store.beginLogin(owner), studentA)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), currentWeek, listOf(changed), sunday)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), nextWeek, listOf(hidden), sunday)
         store.hideCourse(owner, nextWeek, hidden)
         store.saveOverride(
             owner, currentWeek, changed,
@@ -93,8 +93,8 @@ class QuickScheduleReminderTest {
     @Test
     fun renamingAPortalCourseKeepsTheExplicitTimesOnUnchangedNodes() {
         val course = course("2026-12-06", "原课名", "19:10", "9-10")
-        store.saveSession(owner, studentA)
-        store.saveWeek(owner, studentA, currentWeek, listOf(course), sunday)
+        store.saveSession(store.beginLogin(owner), studentA)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), currentWeek, listOf(course), sunday)
         store.saveOverride(
             owner, currentWeek, course,
             PortalCourseEdit("改名", day = 7, startNode = 9, endNode = 10),
@@ -106,8 +106,8 @@ class QuickScheduleReminderTest {
 
     @Test
     fun midweekSemesterStartIncludesCustomCoursesLaterThatWeek() {
-        store.saveSession(owner, studentA)
-        store.saveWeek(owner, studentA, currentWeek, emptyList(), sunday)
+        store.saveSession(store.beginLogin(owner), studentA)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), currentWeek, emptyList(), sunday)
         store.saveTermSettings(owner, "2026-2027-1", QuickTermSettings("2026-12-02"))
         store.upsertCustomCourse(
             owner, CustomCourse(
@@ -122,11 +122,11 @@ class QuickScheduleReminderTest {
     @Test
     fun queuedReminderIsInvalidatedByEditingButSurvivesAnUnchangedRefresh() {
         val course = course("2026-12-06", "周日选修", "19:05")
-        store.saveSession(owner, studentA)
-        store.saveWeek(owner, studentA, currentWeek, listOf(course), sunday)
+        store.saveSession(store.beginLogin(owner), studentA)
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), currentWeek, listOf(course), sunday)
         val scheduled = requireNotNull(makePlan(lead = 15))
 
-        store.saveWeek(owner, studentA, currentWeek, listOf(course), sunday.plusSeconds(10))
+        store.saveWeek(owner, requireNotNull(store.session(owner, studentA.identity)), currentWeek, listOf(course), sunday.plusSeconds(10))
         assertTrue(store.matchesReminderSchedule(owner, scheduled.identity, scheduled.revision))
 
         store.hideCourse(owner, currentWeek, course)
