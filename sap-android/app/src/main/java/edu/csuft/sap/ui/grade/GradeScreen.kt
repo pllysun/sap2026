@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,13 +41,13 @@ import edu.csuft.sap.ui.exam.ExamContent
 
 /** 成绩入口：顶部二级 tab 在「成绩」与「考试安排」间切换。 */
 @Composable
-fun GradeScreen(modifier: Modifier = Modifier) {
+internal fun GradeScreen(modifier: Modifier = Modifier, gradesOnly: Boolean = false) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ScreenHeader("成绩")
-        Segmented(tab, listOf("成绩", "考试", "评教")) { tab = it }
+        if (!gradesOnly) Segmented(tab, listOf("成绩", "考试", "评教")) { tab = it }
         Box(Modifier.weight(1f)) {
-            when (tab) {
+            when (if (gradesOnly) 0 else tab) {
                 0 -> GradesContent()
                 1 -> ExamContent()
                 else -> EvalContent()
@@ -83,6 +84,10 @@ private fun Segmented(selected: Int, labels: List<String>, onSelect: (Int) -> Un
 
 @Composable
 private fun GradesContent(vm: GradeViewModel = viewModel()) {
+    DisposableEffect(vm) {
+        vm.open()
+        onDispose(vm::close)
+    }
     val state by vm.state.collectAsState()
     var sub by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {

@@ -39,29 +39,41 @@ class GradeViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+    private val pageOpen = MutableStateFlow(false)
     private var syncJob: Job? = null
 
     init {
         viewModelScope.launch {
-            combine(acc.active, acc.contextVersion, CurrentAccount.uid,
-                snapshotFlow { MemberState.isJw to ConnectivityState.online }) { _, _, _, _ -> Unit }
+            combine(acc.active, acc.contextVersion, CurrentAccount.uid, pageOpen,
+                snapshotFlow { MemberState.canUseAcademicServices && MemberState.canShowGrades }) {
+                    _, _, _, _, _ -> Unit
+                }
                 .collect { loadCache() }
         }
         // 教务短信验证通过后自动重试同步
         viewModelScope.launch { JwMfaState.passedTick.drop(1).collect { sync() } }
     }
 
+    fun open() { pageOpen.value = true }
+
+    fun close() {
+        pageOpen.value = false
+        syncJob?.cancel()
+        syncJob = null
+        _state.value = UiState()
+    }
+
     /** 切账号/进页面：只读缓存。无缓存（首次）才自动同步一次。 */
     private fun loadCache() {
         syncJob?.cancel()
         syncJob = null
+        if (!pageOpen.value) return
         val account = acc.activeAccount
-        if (account == null || AccountManager.isLocalOrClass(account) || !MemberState.isJw) {
-            _state.value = UiState(noAccount = true,
-                error = if (MemberState.isJw) "请先在「我的」里绑定教务账号" else null)
+        if (!canRead(account)) {
+            _state.value = UiState(noAccount = true)
             return
         }
-        val c = cache.grades(account)
+        val c = cache.grades(checkNotNull(account))
         _state.value = UiState(
             grades = c?.items ?: emptyList(),
             syncedAt = c?.syncedAt?.takeIf { it > 0 },
@@ -72,14 +84,13 @@ class GradeViewModel : ViewModel() {
     /** 手动同步：拉教务成绩并回写缓存；失败保留旧缓存只提示错误。 */
     fun sync() {
         val account = acc.activeAccount ?: return
-        if (!canSyncGrades(account, MemberState.isJw, ConnectivityState.online)) return
+        if (!canRead(account)) return
         if (_state.value.syncing) return
         val owner = CurrentAccount.key
         _state.value = _state.value.copy(syncing = true, error = null)
         syncJob = viewModelScope.launch {
             val r = jw.grades(account)
-            if (owner != CurrentAccount.key || account != acc.activeAccount ||
-                !canSyncGrades(account, MemberState.isJw, ConnectivityState.online)) return@launch
+            if (owner != CurrentAccount.key || account != acc.activeAccount || !canRead(account)) return@launch
             _state.value = when (r) {
                 is Outcome.Success -> {
                     val at = cache.saveGrades(account, r.data)
@@ -89,6 +100,10 @@ class GradeViewModel : ViewModel() {
             }
         }
     }
+
+    private fun canRead(account: String?): Boolean =
+        pageOpen.value && MemberState.canShowGrades &&
+            canSyncGrades(account, MemberState.canUseAcademicServices, ConnectivityState.online)
 }
 
 /** Activity 保留的成绩页不能把班级/Web 缓存槽当成教务学号发起同步。 */
