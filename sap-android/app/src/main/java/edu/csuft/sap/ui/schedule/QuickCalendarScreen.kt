@@ -95,7 +95,7 @@ internal fun QuickCalendarScreen(
 
     val current by vm.calendarState.collectAsState()
     val state = current.takeIf { it.owner == owner } ?: QuickScheduleDateView.State(date = date, month = month)
-    var showLogin by remember(owner) { mutableStateOf(false) }
+    var loginMethod by remember(owner) { mutableStateOf<QuickPortalLoginMethod?>(null) }
     var detail by remember(owner, state.identity, date) { mutableStateOf<CalendarCourseSelection?>(null) }
     var editing by remember(owner, state.identity, date) { mutableStateOf<CalendarCourseSelection?>(null) }
     val colors = MaterialTheme.colorScheme
@@ -211,17 +211,21 @@ internal fun QuickCalendarScreen(
                                 color = colors.onSurfaceVariant,
                             )
                         }
-                        if (!monthView) {
-                            state.error?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        when {
+                            state.needsLogin && state.identity != null -> {
+                                QuickPortalReloginCard { loginMethod = QuickPortalLoginMethod.Sms }
                             }
-                            if (state.needsLogin) {
-                                OutlinedButton(onClick = { showLogin = true }) { Text("登录学校门户") }
-                            } else if (state.error != null) {
+                            !monthView && state.needsLogin -> {
+                                OutlinedButton(onClick = { loginMethod = QuickPortalLoginMethod.Password }) {
+                                    Text("登录学校门户")
+                                }
+                            }
+                            !monthView && state.error != null -> {
+                                Text(state.error, style = MaterialTheme.typography.bodySmall, color = colors.error)
                                 OutlinedButton(onClick = { vm.retryCalendarDate(owner) }) { Text("重试") }
                             }
-                            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
+                        if (!monthView && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -436,11 +440,11 @@ internal fun QuickCalendarScreen(
             )
         }
     }
-    if (showLogin) {
+    loginMethod?.let { initialMethod ->
         val attempt = remember(owner) { vm.beginLogin(owner) }
-        QuickPortalLoginDialog(owner, onDismiss = { showLogin = false }) { session ->
+        QuickPortalLoginDialog(owner, onDismiss = { loginMethod = null }, initialMethod = initialMethod) { session ->
             vm.authenticatedCalendar(attempt, session)
-            showLogin = false
+            loginMethod = null
         }
     }
 }
