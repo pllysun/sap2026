@@ -1,7 +1,11 @@
 package edu.csuft.sap.ui.eval
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import edu.csuft.sap.data.account.AccountManager
+import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.remote.dto.EvalAnswerRequest
 import edu.csuft.sap.data.remote.dto.EvalFormDto
@@ -52,13 +56,17 @@ class EvalViewModel : ViewModel() {
     init {
         // active 学号相同但会员登录账号切换时，也必须重新取该会员账号自己的缓存。
         viewModelScope.launch {
-            combine(acc.active, acc.contextVersion) { _, _ -> Unit }.collect { loadCache() }
+            combine(acc.active, acc.contextVersion, CurrentAccount.uid,
+                snapshotFlow { MemberState.canUseAcademicServices && MemberState.canShowGrades }) {
+                    _, _, _, _ -> Unit
+                }
+                .collect { loadCache() }
         }
     }
 
     /** 仅读取当前会员账号 + 教务账号下的评教缓存，绝不因进入页面请求学校平台。 */
     private fun loadCache() {
-        val account = acc.activeAccount
+        val account = currentAccount()
         if (account == null) {
             _state.value = UiState(noAccount = true, error = "请先在「我的」里绑定教务账号")
             return
@@ -68,21 +76,20 @@ class EvalViewModel : ViewModel() {
             ?.takeIf { selected -> catalog.rounds.any { it.id == selected } }
             ?: catalog?.rounds?.firstOrNull()?.id
         val c = cache.eval(account, selectedRoundId)
+        _state.value = UiState(rounds = catalog?.rounds.orEmpty(), selectedRoundId = selectedRoundId)
         if (c?.overview != null) {
-            applyOverview(c.overview, c.syncedAt.takeIf { it > 0 }, selectedRoundId, catalog?.rounds.orEmpty())
-        } else {
-            _state.value = UiState(rounds = catalog?.rounds.orEmpty(), selectedRoundId = selectedRoundId)
+            applyOverview(c.overview, c.syncedAt.takeIf { it > 0 }, selectedRoundId)
         }
     }
 
     /** 切换评教学年/轮次时只读对应缓存，用户点击同步后才会拉取该轮次。 */
     fun selectRound(roundId: Long) {
         if (roundId == _state.value.selectedRoundId) return
-        val account = acc.activeAccount ?: return
+        val account = currentAccount() ?: return
         cache.selectEvalRound(account, roundId)
         val c = cache.eval(account, roundId)
         if (c?.overview != null) {
-            applyOverview(c.overview, c.syncedAt.takeIf { it > 0 }, roundId, _state.value.rounds)
+            applyOverview(c.overview, c.syncedAt.takeIf { it > 0 }, roundId)
         } else {
             _state.value = UiState(rounds = _state.value.rounds, selectedRoundId = roundId)
         }
@@ -90,12 +97,15 @@ class EvalViewModel : ViewModel() {
 
     /** 手动同步评教列表。 */
     fun sync() {
-        val account = acc.activeAccount ?: return
+        val account = currentAccount() ?: return
+        val owner = CurrentAccount.key
         val requestedRoundId = _state.value.selectedRoundId
         if (_state.value.syncing) return
         _state.value = _state.value.copy(syncing = true, error = null)
         viewModelScope.launch {
-            when (val r = jw.evalList(account, requestedRoundId?.toString())) {
+            val r = jw.evalList(account, requestedRoundId?.toString())
+            if (!isCurrent(owner, account)) return@launch
+            when (r) {
                 is Outcome.Success -> {
                     // 成功但没有任务同样写入缓存，下一次进入仍显示「暂无评教」。
                     val selectedRoundId = r.data.taskId ?: requestedRoundId
@@ -110,13 +120,16 @@ class EvalViewModel : ViewModel() {
 
     /** 打开一门课程的新平台原始评价量表。 */
     fun openForm(task: EvalTaskDto) {
-        val account = acc.activeAccount ?: return
+        val account = currentAccount() ?: return
+        val owner = CurrentAccount.key
         val taskId = task.taskId ?: _state.value.taskId ?: return
         val courseId = task.courseId ?: return
         if (_state.value.formLoading || _state.value.manualSubmitting) return
         _state.value = _state.value.copy(formLoading = true, manualError = null, error = null)
         viewModelScope.launch {
-            when (val r = jw.evalForm(account, taskId, courseId)) {
+            val r = jw.evalForm(account, taskId, courseId)
+            if (!isCurrent(owner, account)) return@launch
+            when (r) {
                 is Outcome.Success -> _state.value = _state.value.copy(formLoading = false, form = r.data)
                 is Outcome.Error -> _state.value = _state.value.copy(formLoading = false, error = r.message)
             }
@@ -130,14 +143,17 @@ class EvalViewModel : ViewModel() {
 
     /** 提交单门课程的自定义答案。 */
     fun submitManual(answers: List<EvalAnswerRequest>) {
-        val account = acc.activeAccount ?: return
+        val account = currentAccount() ?: return
+        val owner = CurrentAccount.key
         val form = _state.value.form ?: return
         val taskId = form.taskId ?: return
         val courseId = form.courseId ?: return
         if (_state.value.manualSubmitting) return
         _state.value = _state.value.copy(manualSubmitting = true, manualError = null)
         viewModelScope.launch {
-            when (val r = jw.evalSubmit(account, taskId, courseId, answers)) {
+            val r = jw.evalSubmit(account, taskId, courseId, answers)
+            if (!isCurrent(owner, account)) return@launch
+            when (r) {
                 is Outcome.Success -> {
                     if (r.data.success || r.data.pending) {
                         // 已成功或源站已进入“评价中”时都关闭表单，避免用户重复提交同一课程。
@@ -167,11 +183,15 @@ class EvalViewModel : ViewModel() {
 
     /** 一键最高合法分（提交后不可撤销），完成后刷新列表并弹结果。 */
     fun autoEvaluate() {
-        val account = acc.activeAccount ?: return
+        val account = currentAccount() ?: return
+        val owner = CurrentAccount.key
+        val taskId = _state.value.taskId
         if (_state.value.submitting || _state.value.pending.none { it.status == 0 }) return
         _state.value = _state.value.copy(submitting = true, error = null)
         viewModelScope.launch {
-            when (val r = jw.evalAuto(account, _state.value.taskId, null)) {
+            val r = jw.evalAuto(account, taskId, null)
+            if (!isCurrent(owner, account)) return@launch
+            when (r) {
                 is Outcome.Success -> {
                     _state.value = _state.value.copy(submitting = false, results = r.data)
                     sync() // 刷新：已评列表更新
@@ -188,14 +208,20 @@ class EvalViewModel : ViewModel() {
         _state.value = _state.value.copy(results = null)
     }
 
+    private fun currentAccount(): String? = acc.activeAccount?.takeIf {
+        MemberState.canUseAcademicServices && MemberState.canShowGrades && !AccountManager.isLocalOrClass(it)
+    }
+
+    private fun isCurrent(owner: String, account: String): Boolean =
+        owner == CurrentAccount.key && account == currentAccount()
+
     private fun applyOverview(
         o: EvalOverviewDto,
         at: Long?,
         selectedRoundId: Long? = o.taskId ?: _state.value.selectedRoundId,
-        fallbackRounds: List<EvalRoundDto> = _state.value.rounds,
     ) {
         _state.value = _state.value.copy(
-            rounds = o.rounds.ifEmpty { fallbackRounds },
+            rounds = o.rounds.ifEmpty { _state.value.rounds },
             selectedRoundId = selectedRoundId,
             taskId = o.taskId,
             restrictHighest = o.restrictHighest,
