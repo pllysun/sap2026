@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
@@ -31,6 +34,9 @@ import edu.csuft.sap.data.schedule.PortalCourse
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.data.schedule.ScheduleSettings
+import edu.csuft.sap.share.ScheduleShareContent
+import edu.csuft.sap.share.ScheduleShareRenderer
+import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.Instant
 import java.time.LocalDate
@@ -47,22 +53,29 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     var detail by remember(owner) { mutableStateOf<List<PortalCourse>>(emptyList()) }
     LaunchedEffect(owner) { vm.open(owner) }
 
+    val shareCtx = LocalContext.current
     val week = state.week
-    val dates = remember(week) { (0L..6L).map(week.monday::plusDays) }
     val snapshot = state.snapshot
-    val courses = remember(snapshot) { snapshot?.courses.orEmpty() }
-    val placed = remember(courses) {
-        courses.mapNotNull { course -> course.displayCourse()?.let { it to course } }
-    }
-    val unslotted = remember(courses, placed) { courses - placed.map { it.second }.toSet() }
-    val settings = remember(placed) {
-        ScheduleSettings(showWeekend = true, periodsPerDay = maxOf(10, placed.maxOfOrNull { it.first.endNode } ?: 0))
-    }
-    val days = remember { (1..7).toList() }
+    val display = remember(week, snapshot) { quickWeekDisplay(week, snapshot) }
+    val shareContent = remember(week, snapshot) { quickScheduleShareContent(state) }
+    val dates = display.dates
+    val courses = display.courses
+    val placed = display.placed
+    val unslotted = display.unslotted
+    val settings = display.settings
+    val days = display.days
     Column(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("快速课表", style = MaterialTheme.typography.headlineSmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { shareContent?.let { ScheduleShareRenderer.renderAndShare(shareCtx, it) } },
+                    enabled = shareContent != null,
+                ) {
+                    Icon(AppIcons.Share, "分享课表", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("快速课表", style = MaterialTheme.typography.headlineSmall)
+            }
             WeekNavigation(
                 title = weekPositionLabel(week, currentWeek),
                 dateRange = "${week.monday} 至 ${week.sunday}",
@@ -112,7 +125,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 }
                 unslotted.forEach { course ->
                     TextButton(onClick = { detail = listOf(course) }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                        Text(listOf(course.date, course.timeLabel(), course.name).filter(String::isNotBlank).joinToString(" · "))
+                        Text(course.summaryLabel())
                     }
                 }
             }
@@ -178,6 +191,47 @@ private fun weekPositionLabel(week: PortalWeek, current: PortalWeek): String {
     }
 }
 
+private data class QuickWeekDisplay(
+    val dates: List<LocalDate>,
+    val days: List<Int>,
+    val courses: List<PortalCourse>,
+    val placed: List<Pair<DisplayCourse, PortalCourse>>,
+    val unslotted: List<PortalCourse>,
+    val settings: ScheduleSettings,
+)
+
+private fun quickWeekDisplay(week: PortalWeek, snapshot: edu.csuft.sap.data.schedule.PortalWeekSnapshot?): QuickWeekDisplay {
+    val courses = snapshot?.courses.orEmpty()
+    val placed = courses.mapNotNull { course -> course.displayCourse()?.let { it to course } }
+    val unslotted = courses - placed.map { it.second }.toSet()
+    val periodCount = maxOf(10, placed.maxOfOrNull { it.first.endNode } ?: 0)
+    return QuickWeekDisplay(
+        dates = (0L..6L).map(week.monday::plusDays),
+        days = (1..7).toList(),
+        courses = courses,
+        placed = placed,
+        unslotted = unslotted,
+        settings = ScheduleSettings(showWeekend = true, periodsPerDay = periodCount),
+    )
+}
+
+internal fun quickScheduleShareContent(state: QuickScheduleWeeks.State): ScheduleShareContent? {
+    val snapshot = state.snapshot ?: return null
+    val week = state.week
+    val display = quickWeekDisplay(week, snapshot)
+    return ScheduleShareContent(
+        title = "快速课表",
+        subtitle = "${week.monday} 至 ${week.sunday}",
+        fileKey = week.monday.toString(),
+        days = display.days,
+        weekDates = display.dates,
+        periodCount = display.settings.dailyPeriods,
+        courses = display.placed.map { it.first },
+        settings = display.settings,
+        notes = display.unslotted.map { it.summaryLabel() },
+    )
+}
+
 private val successfulTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)
 private val sectionRange = Regex("""^\s*(\d+)\s*(?:[-~至—－]\s*(\d+))?\s*节?\s*$""")
 private fun PortalCourse.displayCourse(): DisplayCourse? {
@@ -195,3 +249,6 @@ private fun time(value: String): String = runCatching { LocalTime.parse(value).t
 
 private fun PortalCourse.timeLabel() =
     listOf(startTime, endTime).filter(String::isNotBlank).map(::time).distinct().joinToString("–").ifBlank { sections }
+
+private fun PortalCourse.summaryLabel() =
+    listOf(date, timeLabel(), name).filter(String::isNotBlank).joinToString(" · ")
