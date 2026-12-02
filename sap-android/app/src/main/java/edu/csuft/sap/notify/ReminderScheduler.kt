@@ -84,7 +84,7 @@ object ReminderScheduler {
         } else {
             identity = null
             revision = -1
-            val data = WidgetRepository.load(context)
+            val data = WidgetRepository.loadLegacySchedule(context)
             if (!data.bound) return
             planReminders(now, lead) { date ->
                 WidgetRepository.coursesOn(data, date).map { ReminderCourse(it.name, it.location, WidgetRepository.courseTime(it)) }

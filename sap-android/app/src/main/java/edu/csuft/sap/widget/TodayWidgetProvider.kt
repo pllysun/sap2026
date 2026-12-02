@@ -37,10 +37,12 @@ class TodayWidgetProvider : AppWidgetProvider() {
         val data = WidgetRepository.load(context)
         val views = RemoteViews(context.packageName, R.layout.widget_today)
 
-        val title = if (!data.bound) "软协课表 · 未登录"
-        else "今日 · " + (data.currentWeek?.let { "第${it}周" } ?: "未设周次")
-        views.setTextViewText(R.id.today_title, title)
-        views.setTextViewText(R.id.widget_empty, if (!data.bound) "请在 App 登录" else "今日无课")
+        val state = scheduleWidgetState(data, ScheduleWidgetMode.TODAY)
+        views.setTextViewText(R.id.today_title, state.title)
+        views.setTextViewText(
+            R.id.widget_empty,
+            if (data.quickSchedule != null) state.emptyText else if (!data.bound) "请在 App 登录" else "今日无课",
+        )
 
         val svc = Intent(context, ScheduleWidgetService::class.java).apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)

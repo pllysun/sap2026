@@ -2,17 +2,24 @@ package edu.csuft.sap.widget
 
 import android.content.Context
 import com.google.gson.Gson
+import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.data.schedule.CourseTime
 import edu.csuft.sap.data.schedule.Periods
+import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.ProfileKind
 import edu.csuft.sap.data.schedule.ScheduleRoot
 import edu.csuft.sap.data.schedule.ScheduleStore
 import edu.csuft.sap.data.schedule.WeekUtil
 import edu.csuft.sap.data.schedule.nodeRanges
 import edu.csuft.sap.data.schedule.visibleBase
+import edu.csuft.sap.di.Graph
 import edu.csuft.sap.ui.theme.colorIndexOf
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 
 /** 小组件用的精简课程（无 Compose）。node 为节 1-12。 */
 data class WidgetCourse(
@@ -38,6 +45,7 @@ data class WidgetData(
     val courses: List<WidgetCourse>,
     val semesterStart: String? = null,
     val totalWeeks: Int = 20,
+    val quickSchedule: QuickWidgetSchedule? = null,
 )
 
 /**
@@ -57,7 +65,18 @@ object WidgetRepository {
     private val gson = Gson()
 
     fun load(context: Context): WidgetData {
-        Periods.load(context) // 小组件进程也载入自定义节次时间
+        val owner = CurrentAccount.key
+        if (MemberState.isQuickScheduleSelected(context, owner)) {
+            val cache = runCatching { Graph.quickScheduleStore.cachedSchedule(owner) }.getOrNull()
+            val quick = QuickWidgetSchedule(cache, Graph.academicCalendarRepository.cached(), Periods.current)
+            val today = Instant.now().atZone(PORTAL_ZONE).toLocalDate()
+            return WidgetData(true, "快速课表", quick.teachingWeek(today), emptyList(), quickSchedule = quick)
+        }
+        return loadLegacySchedule(context)
+    }
+
+    internal fun loadLegacySchedule(context: Context): WidgetData {
+        Periods.load(context)
         val account = context.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE)
             .getString(ACCOUNT_KEY, null)
             ?: return WidgetData(false, "", null, emptyList())
@@ -121,8 +140,22 @@ object WidgetRepository {
         return WidgetData(true, profile.name, currentWeek, out, profile.settings.semesterStartDate, profile.settings.totalWeeks.coerceAtLeast(1))
     }
 
-    /** 指定日期（按该日所在周生效）的课，按节次升序。 */
-    fun coursesOn(data: WidgetData, date: LocalDate): List<WidgetCourse> {
+    internal fun dateTime(data: WidgetData, instant: Instant = Instant.now()): LocalDateTime =
+        LocalDateTime.ofInstant(instant, if (data.quickSchedule != null) PORTAL_ZONE else ZoneId.systemDefault())
+
+    internal fun teachingWeek(data: WidgetData, date: LocalDate): Int? =
+        if (data.quickSchedule != null) data.quickSchedule.teachingWeek(date)
+        else WeekUtil.currentWeek(data.semesterStart, date)
+
+    internal fun isDateSynced(data: WidgetData, date: LocalDate): Boolean =
+        data.quickSchedule?.isSynced(date) ?: true
+
+    /** 指定日期（按该日所在周生效）的课。 */
+    fun coursesOn(data: WidgetData, date: LocalDate): List<WidgetCourse> =
+        coursesOn(data, date, dateTime(data).toLocalDate())
+
+    internal fun coursesOn(data: WidgetData, date: LocalDate, today: LocalDate): List<WidgetCourse> {
+        data.quickSchedule?.let { return it.coursesOn(date, today) }
         val dow = date.dayOfWeek.value // 1=周一 … 7=周日
         // 没有开学日期或日期仍在开学日前，无法确认课程周次；此时必须返回空，
         // 否则“每周课”会被误当成本周课程，提醒会提前触发。
@@ -133,12 +166,8 @@ object WidgetRepository {
             .sortedBy { it.startNode }
     }
 
-    /** 今日（本周生效）的课，按节次升序。 */
-    fun todayCourses(data: WidgetData): List<WidgetCourse> = coursesOn(data, LocalDate.now())
-
     /** 今日正在上的课，否则下一节；都没有返回 null。 */
-    fun nextClass(data: WidgetData, now: LocalTime = LocalTime.now()): WidgetCourse? {
-        val list = todayCourses(data)
+    internal fun nextClass(list: List<WidgetCourse>, now: LocalTime): WidgetCourse? {
         list.firstOrNull { c ->
             val s = startTime(c); val e = endTime(c)
             s != null && e != null && !now.isBefore(s) && now.isBefore(e)

@@ -10,8 +10,10 @@ import android.os.Bundle
 import android.widget.RemoteViews
 import edu.csuft.sap.MainActivity
 import edu.csuft.sap.R
+import edu.csuft.sap.data.schedule.WeekUtil
 import edu.csuft.sap.data.schedule.calendarMonthCells
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -21,9 +23,13 @@ enum class SummaryWidgetKind { FOCUS, WEEK, MONTH }
 abstract class SummaryWidgetProvider(private val kind: SummaryWidgetKind) : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val data = WidgetRepository.load(context)
+        val now = WidgetRepository.dateTime(data)
         ids.forEach { id ->
-            val views = summaryWidgetViews(context, kind, data, heightDp = manager.getAppWidgetOptions(id)
-                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0))
+            val views = summaryWidgetViews(
+                context, kind, data, now.toLocalDate(),
+                heightDp = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0),
+                now = now.toLocalTime(),
+            )
             val open = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 this.data = Uri.parse("sapwidget://summary/${kind.name}/$id")
@@ -42,8 +48,14 @@ class FocusWidgetProvider : SummaryWidgetProvider(SummaryWidgetKind.FOCUS)
 class WeekOverviewWidgetProvider : SummaryWidgetProvider(SummaryWidgetKind.WEEK)
 class MonthWidgetProvider : SummaryWidgetProvider(SummaryWidgetKind.MONTH)
 
-internal fun summaryWidgetViews(context: Context, kind: SummaryWidgetKind, data: WidgetData,
-                                today: LocalDate = LocalDate.now(), heightDp: Int = 0): RemoteViews {
+internal fun summaryWidgetViews(
+    context: Context,
+    kind: SummaryWidgetKind,
+    data: WidgetData,
+    today: LocalDate,
+    heightDp: Int = 0,
+    now: LocalTime = WidgetRepository.dateTime(data).toLocalTime(),
+): RemoteViews {
     val views = RemoteViews(context.packageName, when (kind) {
         SummaryWidgetKind.FOCUS -> R.layout.widget_focus
         SummaryWidgetKind.WEEK -> R.layout.widget_week_overview
@@ -51,7 +63,10 @@ internal fun summaryWidgetViews(context: Context, kind: SummaryWidgetKind, data:
     })
     val palette = WidgetPalette(context)
     views.setInt(R.id.summary_root, "setBackgroundResource", R.drawable.widget_bg)
-    if (kind == SummaryWidgetKind.MONTH) views.setViewVisibility(R.id.summary_footer, android.view.View.GONE)
+    val quick = data.quickSchedule != null
+    if (kind == SummaryWidgetKind.MONTH && !quick) {
+        views.setViewVisibility(R.id.summary_footer, android.view.View.GONE)
+    }
     if (kind != SummaryWidgetKind.MONTH) {
         views.setTextColor(R.id.summary_number, palette.ink)
         views.setInt(R.id.summary_root, "setGravity", android.view.Gravity.CENTER_VERTICAL)
@@ -64,51 +79,65 @@ internal fun summaryWidgetViews(context: Context, kind: SummaryWidgetKind, data:
             }
         }
     }
-    val known = data.bound && edu.csuft.sap.data.schedule.WeekUtil.parseDate(data.semesterStart) != null
-    fun courses(date: LocalDate) = groupedWidgetCourses(WidgetRepository.coursesOn(data, date))
-    val day = courses(today)
+    val known = data.bound && (quick || WeekUtil.parseDate(data.semesterStart) != null)
+    val syncedToday = WidgetRepository.isDateSynced(data, today)
+    fun courses(date: LocalDate) = groupedWidgetCourses(WidgetRepository.coursesOn(data, date, today))
+    val teachingWeek = WidgetRepository.teachingWeek(data, today)?.let { "第${it}周" }
     views.setTextViewText(R.id.summary_title, when(kind) {
-        SummaryWidgetKind.FOCUS -> today.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA))
-        SummaryWidgetKind.WEEK -> "本周课量 · ${data.currentWeek?.let { "第${it}周" } ?: "课表"}"
+        SummaryWidgetKind.FOCUS -> listOfNotNull(
+            today.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)),
+            teachingWeek.takeIf { quick },
+        ).joinToString(" · ")
+        SummaryWidgetKind.WEEK -> "本周课量 · ${teachingWeek ?: "课表"}"
         SummaryWidgetKind.MONTH -> "${today.year}年${today.monthValue}月"
     })
-    views.setTextViewText(R.id.summary_footer, if (known) "软协课表 · ${data.profileName}" else
-        if (!data.bound) "请打开 App 选择课表" else "请先设置开学日期")
+    val footer = when {
+        quick && kind == SummaryWidgetKind.MONTH -> "— 尚未同步 · 休 无课"
+        known -> "软协课表 · ${data.profileName}"
+        !data.bound -> "请打开 App 选择课表"
+        else -> "请先设置开学日期"
+    }
+    views.setTextViewText(R.id.summary_footer, footer)
     when (kind) {
         SummaryWidgetKind.FOCUS -> {
-            val next = WidgetRepository.nextClass(data)?.let { raw ->
-                day.firstOrNull { it.name == raw.name && it.startNode == raw.startNode && it.endNode == raw.endNode }
-            }
-            views.setTextViewText(R.id.summary_number, if (!known) "—" else "${day.size}")
-            views.setTextViewText(R.id.summary_caption, if (known) "项课程 · ${widgetPeriodCount(day)} 节" else "今日课程")
-            views.setTextViewText(R.id.summary_name, next?.name ?: if (known) {
-                if (day.isEmpty()) "今日无课" else "今日课程已结束"
-            } else "等待课表")
+            val day = courses(today)
+            val next = WidgetRepository.nextClass(day, now)
+            val available = known && syncedToday
+            views.setTextViewText(R.id.summary_number, if (available) "${day.size}" else "—")
+            views.setTextViewText(R.id.summary_caption, if (available) "项课程 · ${widgetPeriodCount(day)} 节" else "今日课程")
+            views.setTextViewText(R.id.summary_name, next?.name ?: when {
+                !syncedToday -> "尚未同步"
+                !known -> "等待课表"
+                day.isEmpty() -> "今日无课"
+                else -> "今日课程已结束"
+            })
             views.setTextViewText(R.id.summary_detail, next?.let {
                 "${WidgetRepository.startTime(it) ?: "—"}–${WidgetRepository.endTime(it) ?: "—"} · ${it.location.ifBlank { "教室待定" }}"
-            } ?: if (known) "打开 App 查看日历" else "支持三种课表模式")
+            } ?: "打开 App 查看日历")
         }
         SummaryWidgetKind.WEEK -> {
             val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
             val days = (0..6).map { monday.plusDays(it.toLong()) }
             val lists = days.map(::courses)
-            views.setTextViewText(R.id.summary_number, if (known) "${lists.sumOf { it.size }}" else "—")
-            views.setTextViewText(R.id.summary_caption, "项课程 · 本周")
+            val available = known && syncedToday
+            views.setTextViewText(R.id.summary_number, if (available) "${lists.sumOf { it.size }}" else "—")
+            views.setTextViewText(R.id.summary_caption, if (syncedToday) "项课程 · 本周" else "本周尚未同步")
             views.removeAllViews(R.id.summary_rows)
             views.addView(R.id.summary_rows, summaryRow(context, days.mapIndexed { i, date ->
                 Triple(listOf("一", "二", "三", "四", "五", "六", "日")[i],
-                    if (!known) "—" else lists[i].size.takeIf { it > 0 }?.let { "${it}课" } ?: "休", date == today)
+                    if (!available) "—" else lists[i].size.takeIf { it > 0 }?.let { "${it}课" } ?: "休", date == today)
             }))
         }
         SummaryWidgetKind.MONTH -> {
             views.removeAllViews(R.id.summary_rows)
             views.addView(R.id.summary_rows, summaryRow(context, listOf("一", "二", "三", "四", "五", "六", "日").map { Triple(it, "", false) }))
             val weeks = calendarMonthCells(YearMonth.from(today)).chunked(7)
-            val rowHeight = ((heightDp.takeIf { it > 0 } ?: 320) - 96).div(weeks.size).coerceAtLeast(30)
+            val chromeHeight = if (quick) 116 else 96
+            val rowHeight = ((heightDp.takeIf { it > 0 } ?: 320) - chromeHeight).div(weeks.size).coerceAtLeast(30)
             weeks.forEach { week ->
                 views.addView(R.id.summary_rows, summaryRow(context, week.map { date ->
                     val count = date?.let { courses(it).size } ?: 0
-                    Triple(date?.dayOfMonth?.toString() ?: "", if (date == null) "" else if (!known) "—"
+                    Triple(date?.dayOfMonth?.toString() ?: "", if (date == null) "" else if (!known || !WidgetRepository.isDateSynced(data, date)) "—"
                         else if (count == 0) "休" else "${count}课", date == today)
                 }, rowHeight))
             }

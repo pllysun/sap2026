@@ -32,6 +32,7 @@ import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.notify.ReminderScheduler
 import edu.csuft.sap.ui.theme.ThemeState
 import edu.csuft.sap.update.UpdateRepository
+import edu.csuft.sap.widget.ScheduleWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,7 +112,10 @@ object Graph {
             reminderHandler.post(rescheduleReminders)
         }
         quickScheduleStore = QuickScheduleStore.encrypted(appContext) { owner ->
-            if (ReminderScheduler.activeQuickOwner() == owner) requestReminderReschedule()
+            if (owner == CurrentAccount.key && MemberState.isQuickScheduleSelected(appContext, owner)) {
+                ScheduleWidgetProvider.notifyChanged(appContext)
+                requestReminderReschedule()
+            }
         }
         quickScheduleClient = QuickScheduleClient(
             OkHttpClient.Builder()
@@ -135,7 +139,10 @@ object Graph {
         mcpKeyRepository = McpKeyRepository(api)
         classScheduleRepository = ClassScheduleRepository(api, context)
         academicCalendarRepository = edu.csuft.sap.data.repository.AcademicCalendarRepository(appContext, probeApi) {
-            if (ReminderScheduler.activeQuickOwner() != null) requestReminderReschedule()
+            if (MemberState.isQuickScheduleSelected(appContext, CurrentAccount.key)) {
+                ScheduleWidgetProvider.notifyChanged(appContext)
+                requestReminderReschedule()
+            }
         }
         feedbackRepository = FeedbackRepository(api)
         announcementRepository = AnnouncementRepository(context.applicationContext, api)

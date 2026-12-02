@@ -5,6 +5,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.repository.JwRepository
+import edu.csuft.sap.widget.ScheduleWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,8 +30,8 @@ data class BoundAccount(
  */
 class AccountManager(context: Context, private val jw: JwRepository) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("sap_account", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("sap_account", Context.MODE_PRIVATE)
     private val gson = Gson()
 
     // 激活学号选择 + 上次教务号按「当前会员账号」隔离：key 带 CurrentAccount.key 后缀，
@@ -78,6 +79,7 @@ class AccountManager(context: Context, private val jw: JwRepository) {
         _active.value = prefs.getString(keyActive(), null)
         mirrorActive(_active.value)
         _contextVersion.value += 1
+        ScheduleWidgetProvider.notifyChanged(appContext)
     }
 
     /**
@@ -186,6 +188,7 @@ class AccountManager(context: Context, private val jw: JwRepository) {
             if (account != null && isClass(account) && account != DEFAULT_CLASS_ACCOUNT) putString(keyLastClass(), account)
         }.apply()
         mirrorActive(account) // 同步无后缀镜像，供小组件 / 上课提醒读取当前激活账号
+        ScheduleWidgetProvider.notifyChanged(appContext)
     }
 
     /** 先落服务端，成功后再更新本地镜像，避免 UI 显示“已保存”但重启/换设备后丢失。 */
