@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -284,7 +285,6 @@ private fun JwAccountsScreen(modifier: Modifier, vm: ProfileViewModel, onBack: (
     val state by vm.state.collectAsState()
     var showBind by remember { mutableStateOf(false) }
     var nicknameTarget by remember { mutableStateOf<BoundAccount?>(null) }
-    LaunchedEffect(state.bindSuccess) { if (state.bindSuccess) { showBind = false; vm.consumeBindResult() } }
 
     val bound = state.accounts.filter { !it.isLocal }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -324,17 +324,7 @@ private fun JwAccountsScreen(modifier: Modifier, vm: ProfileViewModel, onBack: (
     }
 
     if (showBind) {
-        BindDialog(
-            loading = state.bindLoading,
-            error = state.bindError,
-            captchaImage = state.captchaImage,
-            mfaPhone = state.mfaPhone,
-            onConfirm = vm::bind,
-            onSubmitCaptcha = vm::submitCaptcha,
-            onSubmitMfa = vm::submitMfa,
-            onResendMfa = vm::resendMfa,
-            onDismiss = { if (!state.bindLoading) { showBind = false; vm.consumeBindResult() } },
-        )
+        AcademicBindDialog(vm, onBound = { showBind = false }, onDismiss = { showBind = false })
     }
     nicknameTarget?.let { target ->
         NicknameDialog(
@@ -506,6 +496,34 @@ private fun AccountRow(
             }
         }
     }
+}
+
+@Composable
+internal fun AcademicBindDialog(vm: ProfileViewModel, onBound: () -> Unit, onDismiss: () -> Unit) {
+    val state by vm.state.collectAsState()
+    DisposableEffect(vm) { onDispose(vm::cancelBinding) }
+    LaunchedEffect(state.bindSuccess) {
+        if (state.bindSuccess) {
+            vm.consumeBindResult()
+            onBound()
+        }
+    }
+    BindDialog(
+        loading = state.bindLoading,
+        error = state.bindError,
+        captchaImage = state.captchaImage,
+        mfaPhone = state.mfaPhone,
+        onConfirm = vm::bind,
+        onSubmitCaptcha = vm::submitCaptcha,
+        onSubmitMfa = vm::submitMfa,
+        onResendMfa = vm::resendMfa,
+        onDismiss = {
+            if (!state.bindLoading) {
+                vm.consumeBindResult()
+                onDismiss()
+            }
+        },
+    )
 }
 
 @Composable
