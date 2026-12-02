@@ -14,15 +14,32 @@ import android.graphics.Typeface
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import edu.csuft.sap.data.schedule.DisplayCourse
+import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.ui.theme.scheduleCourseColor
 import java.io.File
 import java.io.FileOutputStream
+import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.roundToInt
 
 private val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+internal data class ShareDayHeader(val dayName: String, val dateText: String?)
+
+internal data class ScheduleShareContent(
+    val title: String,
+    val subtitle: String,
+    val fileKey: String,
+    val days: List<Int>,
+    val weekDates: List<LocalDate>? = null,
+    val periodCount: Int,
+    val courses: List<DisplayCourse>,
+    val settings: ScheduleSettings,
+    val notes: List<String> = emptyList(),
+    val periods: List<Period> = Periods.current,
+)
 
 /**
  * 把当前周课表渲染成一张图片并分享（用 Android Canvas 直接画整周网格，不依赖屏幕捕获）。
@@ -40,7 +57,25 @@ object ScheduleShareRenderer {
         courses: List<DisplayCourse>,
         settings: ScheduleSettings,
     ) {
-        val file = render(context, title, week, days, periodCount, courses, settings) ?: return
+        renderAndShare(
+            context,
+            ScheduleShareContent(
+                title = title,
+                subtitle = "第 $week 周",
+                fileKey = week.toString(),
+                days = days,
+                periodCount = periodCount,
+                courses = courses,
+                settings = settings,
+            ),
+        )
+    }
+
+    internal fun renderAndShare(
+        context: Context,
+        content: ScheduleShareContent,
+    ) {
+        val file = render(context, content) ?: return
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -56,24 +91,29 @@ object ScheduleShareRenderer {
 
     private fun render(
         context: Context,
-        title: String,
-        week: Int,
-        days: List<Int>,
-        periodCount: Int,
-        courses: List<DisplayCourse>,
-        settings: ScheduleSettings,
+        content: ScheduleShareContent,
     ): File? {
-        val count = periodCount.coerceIn(8, 16)
+        val settings = content.settings
+        val days = content.days
+        val count = content.periodCount.coerceIn(8, 16)
         val pad = 32f
         val timeCol = settings.sidebarWidthDp * 2.3f
         val headerH = 150f
-        val dayHeadH = settings.headerHeightDp * 1.75f
+        val headerLabels = shareDayHeaderLabels(days, content.weekDates)
+        val hasDates = headerLabels.any { it.dateText != null }
+        val dayHeadH = maxOf(
+            settings.headerHeightDp * 1.75f,
+            if (hasDates) 92f * settings.cardScale else 0f,
+        )
         val rowH = settings.rowHeightDp * 2.35f
         val w = 1120f
         val gridW = w - pad * 2 - timeCol
         val colW = gridW / days.size
         val gridTop = pad + headerH + dayHeadH
-        val h = gridTop + rowH * count + pad
+        val gridBottom = gridTop + rowH * count
+        val noteLineH = 38f * settings.cardScale
+        val notesH = if (content.notes.isEmpty()) 0f else 24f + content.notes.size * noteLineH
+        val h = gridBottom + notesH + pad + 20f
 
         val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -82,16 +122,21 @@ object ScheduleShareRenderer {
         val tp = Paint(Paint.ANTI_ALIAS_FLAG)
         // 标题
         tp.color = Color.parseColor("#FF1F2329"); tp.textSize = 52f * settings.cardScale; tp.typeface = Typeface.DEFAULT_BOLD
-        c.drawText(title, pad, pad + 56f, tp)
+        c.drawText(content.title, pad, pad + 56f, tp)
         tp.color = Color.parseColor("#FF888F99"); tp.textSize = 34f * settings.cardScale; tp.typeface = Typeface.DEFAULT
-        c.drawText("第 $week 周", pad, pad + 104f, tp)
+        c.drawText(content.subtitle, pad, pad + 104f, tp)
 
-        // 星期表头
-        tp.textSize = 30f * settings.cardScale
-        for ((i, day) in days.withIndex()) {
+        // 星期与日期表头
+        val dayNameY = pad + headerH + if (hasDates) 38f * settings.cardScale else 44f
+        val dayDateY = pad + headerH + 74f * settings.cardScale
+        for ((i, label) in headerLabels.withIndex()) {
             val cx = pad + timeCol + colW * i + colW / 2
-            tp.color = Color.parseColor("#FF1F2329"); tp.textAlign = Paint.Align.CENTER
-            c.drawText(dayNames.getOrElse(day - 1) { "" }, cx, pad + headerH + 44f, tp)
+            tp.color = Color.parseColor("#FF1F2329"); tp.textSize = 30f * settings.cardScale; tp.textAlign = Paint.Align.CENTER
+            c.drawText(label.dayName, cx, dayNameY, tp)
+            label.dateText?.let { dateText ->
+                tp.color = Color.parseColor("#FF888F99"); tp.textSize = 23f * settings.cardScale
+                c.drawText(dateText, cx, dayDateY, tp)
+            }
         }
         tp.textAlign = Paint.Align.LEFT
 
@@ -102,7 +147,7 @@ object ScheduleShareRenderer {
             tp.typeface = Typeface.DEFAULT_BOLD
             c.drawText("$node", pad + timeCol / 2, top + 44f, tp)
             tp.typeface = Typeface.DEFAULT; tp.textSize = 22f * settings.cardScale; tp.color = Color.parseColor("#FFA0A6AE")
-            Periods.period(node)?.let {
+            Periods.period(node, content.periods)?.let {
                 c.drawText(it.start, pad + timeCol / 2, top + 76f, tp)
                 c.drawText(it.end, pad + timeCol / 2, top + 102f, tp)
             }
@@ -117,13 +162,13 @@ object ScheduleShareRenderer {
         }
         for (i in 0..days.size) {
             val x = pad + timeCol + colW * i
-            c.drawLine(x, gridTop, x, gridTop + rowH * count, line)
+            c.drawLine(x, gridTop, x, gridBottom, line)
         }
 
         // 课卡
         val rect = Paint(Paint.ANTI_ALIAS_FLAG)
         for ((idx, day) in days.withIndex()) {
-            for (course in courses.filter { it.day == day }) {
+            for (course in content.courses.filter { it.day == day }) {
                 val s = course.startNode.coerceIn(1, count)
                 val e = course.endNode.coerceIn(s, count)
                 val spacing = settings.outerSpacingDp * 2f
@@ -142,6 +187,19 @@ object ScheduleShareRenderer {
             }
         }
 
+        // 未映射到节次的课程备注
+        if (content.notes.isNotEmpty()) {
+            tp.color = Color.parseColor("#FF646A73")
+            tp.textSize = 26f * settings.cardScale
+            tp.typeface = Typeface.DEFAULT
+            tp.textAlign = Paint.Align.LEFT
+            val maxW = (w - pad * 2).coerceAtLeast(1f)
+            content.notes.forEachIndexed { idx, note ->
+                val y = gridBottom + 20f + (idx + 1) * noteLineH - 8f
+                c.drawText(ellipsize(note, tp, maxW), pad, y, tp)
+            }
+        }
+
         // 页脚
         tp.color = Color.parseColor("#FFB0B4BC"); tp.textSize = 26f; tp.textAlign = Paint.Align.RIGHT
         c.drawText("软协课表", w - pad, h - 12f, tp)
@@ -151,7 +209,7 @@ object ScheduleShareRenderer {
             removeExpiredShareImages(dir)
             // 分享面板会按 content URI 缓存缩略图。复用固定的 schedule.png 时，即使文件内容
             // 已覆盖，部分系统仍会展示上一次分享的周次；每次使用唯一文件名可强制刷新预览。
-            val f = newShareImageFile(dir, week)
+            val f = newShareImageFile(dir, content.fileKey)
             FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             f
         } catch (_: Exception) {
@@ -275,11 +333,26 @@ object ScheduleShareRenderer {
 
 private const val SHARE_IMAGE_RETENTION_MS = 24L * 60L * 60L * 1000L
 
+internal fun shareDayHeaderLabels(
+    days: List<Int>,
+    weekDates: List<LocalDate>?,
+): List<ShareDayHeader> = days.map { day ->
+    val name = dayNames.getOrElse(day - 1) { "" }
+    val date = weekDates?.getOrNull(day - 1)?.let { "${it.monthValue}/${it.dayOfMonth.toString().padStart(2, '0')}" }
+    ShareDayHeader(dayName = name, dateText = date)
+}
+
 internal fun newShareImageFile(
     directory: File,
     week: Int,
     nonce: String = UUID.randomUUID().toString(),
-): File = File(directory, "schedule-week-$week-$nonce.png")
+): File = newShareImageFile(directory, week.toString(), nonce)
+
+internal fun newShareImageFile(
+    directory: File,
+    key: String,
+    nonce: String = UUID.randomUUID().toString(),
+): File = File(directory, "schedule-week-$key-$nonce.png")
 
 /** 保留近期文件，避免用户连续分享时过早撤销仍在使用的 URI，同时清理长期缓存。 */
 internal fun removeExpiredShareImages(

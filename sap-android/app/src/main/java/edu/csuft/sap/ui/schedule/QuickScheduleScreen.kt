@@ -19,6 +19,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -51,9 +53,11 @@ import edu.csuft.sap.data.schedule.QuickCalendarDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleCalendar
 import edu.csuft.sap.data.schedule.QuickScheduleCopy
 import edu.csuft.sap.data.schedule.QuickScheduleWeekCourses
+import edu.csuft.sap.data.schedule.QuickScheduleWeekDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.data.schedule.QuickTermSettings
 import edu.csuft.sap.data.schedule.ResolvedPortalCourse
+import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.courseTime
 import edu.csuft.sap.data.schedule.dateIn
 import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
@@ -61,6 +65,8 @@ import edu.csuft.sap.data.schedule.displayPeriodCount
 import edu.csuft.sap.data.schedule.resolveTiming
 import edu.csuft.sap.data.schedule.withDisplaySettings
 import edu.csuft.sap.di.Graph
+import edu.csuft.sap.share.ScheduleShareContent
+import edu.csuft.sap.share.ScheduleShareRenderer
 import edu.csuft.sap.ui.common.OptionSheet
 import edu.csuft.sap.ui.common.TermSelector
 import edu.csuft.sap.ui.icons.AppIcons
@@ -71,7 +77,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-private data class QuickCourseEntry(
+internal data class QuickCourseEntry(
     val key: String,
     val resolved: ResolvedPortalCourse,
     val display: DisplayCourse,
@@ -131,44 +137,29 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
 
     val week = state.week
     val calendar = state.calendar
-    val dates = remember(week) { (0L..6L).map(week.monday::plusDays) }
     val snapshot = state.snapshot
     val resolved = remember(snapshot, state.overrides) { state.resolved }
-    val periods = state.periodTimes ?: Periods.current
-    val portalEntries = remember(resolved, week, periods) {
-        resolved.visible.mapIndexed { index, item ->
-            val stableKey = item.override?.id ?: "base:${item.base.hashCode()}:$index"
-            item.toQuickCourseEntry(stableKey, week, periods)
-        }
+    val legacySettings = scheduleRoot.displaySettings?.let(defaultQuickScheduleSettings::withDisplaySettings)
+        ?.copy(showWeekend = true)
+    val baseSettings = state.settings ?: legacySettings ?: defaultQuickScheduleSettings
+    val fallbackPeriods = Periods.current
+    val presentation = remember(state, baseSettings, fallbackPeriods) {
+        quickWeekPresentation(state, baseSettings, fallbackPeriods)
     }
-    val portalByKey = remember(portalEntries) { portalEntries.associateBy { it.key } }
-    val baseSettings = remember(state.settings, scheduleRoot.displaySettings, calendar.totalWeeks) {
-        val legacy = scheduleRoot.displaySettings?.let(defaultQuickScheduleSettings::withDisplaySettings)
-            ?.copy(showWeekend = true)
-        (state.settings ?: legacy ?: defaultQuickScheduleSettings).copy(totalWeeks = calendar.totalWeeks)
-    }
-    val customWeekDisplay = remember(week, state.customCourses, state.semesterStartDate, baseSettings, currentWeek) {
-        QuickScheduleWeekCourses.build(
-            week = week,
-            portalCourses = emptyList(),
-            customCourses = state.customCourses,
-            semesterStartDate = state.semesterStartDate,
-            totalWeeks = baseSettings.totalWeeks,
-            showNonWeek = baseSettings.showNonWeek,
-            anchorWeek = currentWeek,
-        )
-    }
-    val placedPortal = remember(portalEntries) { portalEntries.filter { it.slotted } }
-    val unslottedPortal = remember(portalEntries) { portalEntries.filterNot { it.slotted } }
-    val placed = remember(placedPortal, customWeekDisplay.placed) {
-        placedPortal.map { it.display } + customWeekDisplay.placed
-    }
+    val periods = presentation.periods
+    val dates = presentation.dates
+    val portalByKey = remember(presentation.portalEntries) { presentation.portalEntries.associateBy { it.key } }
+    val placedPortal = presentation.placedPortal
+    val unslottedPortal = presentation.unslottedPortal
+    val placed = presentation.placed
+    val customWeekDisplay = presentation.customWeekDisplay
+    val settings = presentation.settings
+    val periodCount = settings.dailyPeriods
+    val days = settings.displayDays()
+    val shareContext = LocalContext.current
     LaunchedEffect(showOverridesDialog, resolved.modified.isEmpty()) {
         if (showOverridesDialog && resolved.modified.isEmpty()) showOverridesDialog = false
     }
-    val periodCount = remember(baseSettings.dailyPeriods, placed) { baseSettings.displayPeriodCount(placed) }
-    val settings = remember(baseSettings, periodCount) { baseSettings.copy(periodsPerDay = periodCount) }
-    val days = settings.displayDays()
     if (showPeriodTimes && identity != null) {
         val initial = Periods.tableFor(periodCount, periods)
         PeriodTimesScreen(
@@ -207,6 +198,14 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            quickScheduleShareContent(state, presentation)?.let {
+                                ScheduleShareRenderer.renderAndShare(shareContext, it)
+                            }
+                        },
+                        enabled = snapshot != null,
+                    ) { Icon(AppIcons.Share, "分享课表") }
                     Text("快速课表", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { showReminders = true }) { Text("提醒") }
@@ -801,6 +800,70 @@ private fun weekPositionLabel(week: PortalWeek, current: PortalWeek): String {
         1 -> "下一周"
         else -> if (offset < 0) "${-offset} 周前" else "$offset 周后"
     }
+}
+
+internal data class QuickWeekPresentation(
+    val periods: List<Period>,
+    val dates: List<LocalDate>,
+    val customWeekDisplay: QuickScheduleWeekDisplay,
+    val portalEntries: List<QuickCourseEntry>,
+    val settings: ScheduleSettings,
+) {
+    val placedPortal = portalEntries.filter { it.slotted }
+    val unslottedPortal = portalEntries.filterNot { it.slotted }
+    val placed = placedPortal.map { it.display } + customWeekDisplay.placed
+}
+
+internal fun quickWeekPresentation(
+    state: QuickScheduleWeeks.State,
+    baseSettings: ScheduleSettings = state.settings ?: defaultQuickScheduleSettings,
+    fallbackPeriods: List<Period> = Periods.current,
+): QuickWeekPresentation {
+    val week = state.week
+    val periods = state.periodTimes ?: fallbackPeriods
+    val portal = state.resolved.visible.mapIndexed { index, item ->
+        val key = item.override?.id ?: "base:${item.base.hashCode()}:$index"
+        item.toQuickCourseEntry(key, week, periods)
+    }
+    val custom = QuickScheduleWeekCourses.build(
+        week = week,
+        portalCourses = emptyList(),
+        customCourses = state.customCourses,
+        semesterStartDate = state.semesterStartDate,
+        totalWeeks = state.calendar.totalWeeks,
+        showNonWeek = baseSettings.showNonWeek,
+        anchorWeek = PortalWeek.onDate(state.today),
+    )
+    val periodCount = baseSettings.displayPeriodCount(portal.filter { it.slotted }.map { it.display } + custom.placed)
+    return QuickWeekPresentation(
+        periods, (0L..6L).map(week.monday::plusDays), custom, portal,
+        baseSettings.copy(periodsPerDay = periodCount, totalWeeks = state.calendar.totalWeeks),
+    )
+}
+
+internal fun quickScheduleShareContent(
+    state: QuickScheduleWeeks.State,
+    display: QuickWeekPresentation = quickWeekPresentation(state),
+): ScheduleShareContent? {
+    if (state.snapshot == null) return null
+    val week = state.week
+    val days = display.settings.displayDays()
+    return ScheduleShareContent(
+        title = "快速课表",
+        subtitle = "${week.monday} 至 ${week.sunday}",
+        fileKey = week.monday.toString(),
+        days = days,
+        weekDates = display.dates,
+        periodCount = display.settings.dailyPeriods,
+        courses = display.placed.filter { it.day in days },
+        settings = display.settings,
+        periods = display.periods,
+        notes = display.unslottedPortal.filter { it.display.day in days }.map { entry ->
+            val item = entry.display
+            listOfNotNull(item.weeksLabel, item.effectiveTiming(display.periods).label(), item.name)
+                .filter(String::isNotBlank).joinToString(" · ")
+        },
+    )
 }
 
 internal val quickUpdatedTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)

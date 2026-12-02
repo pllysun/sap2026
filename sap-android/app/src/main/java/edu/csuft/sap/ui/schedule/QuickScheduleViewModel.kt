@@ -43,8 +43,9 @@ internal class QuickScheduleViewModel(
         refreshCalendar = { Graph.academicCalendarRepository.dates() },
     )
 
+    private val store = storeProvider()
     private val weeks = QuickScheduleWeeks(
-        store = storeProvider(),
+        store = store,
         portal = QuickPortal { session, week -> fetchWeek(session, week) },
         scope = viewModelScope,
         now = now,

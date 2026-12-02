@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -391,7 +390,13 @@ internal fun QuickCalendarScreen(
     }
 
     detail?.let { course ->
-        CourseDetailSheet(courses = listOf(course), onDismiss = { detail = null })
+        CourseDetailSheet(
+            courses = listOf(course),
+            onEdit = {},
+            onDismiss = { detail = null },
+            sourceBadge = { if (!it.isCustom) "校园门户" else null },
+            canEdit = { false },
+        )
     }
     if (showLogin) {
         val attempt = remember(owner) { vm.beginLogin(owner) }
