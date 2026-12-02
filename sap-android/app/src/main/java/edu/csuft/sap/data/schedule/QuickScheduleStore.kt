@@ -12,6 +12,7 @@ internal data class PortalWeekSnapshot(val courses: List<PortalCourse>, val upda
 
 internal data class QuickScheduleCache(
     val identity: String,
+    val reminderRevision: Long,
     val weeks: Map<String, PortalWeekSnapshot>,
     val overrides: Map<String, List<PortalCourseOverride>>,
     val customCourses: List<CustomCourse>,
@@ -33,16 +34,26 @@ internal class QuickScheduleStore(
     fun selectedIdentity(owner: String): String? = account(owner).selectedIdentity
 
     @Synchronized
-    fun identities(owner: String): List<PortalIdentity> =
-        account(owner).identities.entries.mapIndexed { index, (id, saved) ->
-            PortalIdentity(id, saved.label?.takeIf(String::isNotBlank) ?: "学生账号 ${index + 1}")
+    fun identities(owner: String): List<PortalIdentity> {
+        val identities = account(owner).identities
+        val labels = identities.values.groupingBy { it.label }.eachCount()
+        return identities.entries.mapIndexed { index, (id, saved) ->
+            val label = saved.label?.takeIf(String::isNotBlank)
+            PortalIdentity(id, when {
+                label == null -> "学生账号 ${index + 1}"
+                labels.getValue(label) > 1 -> "$label（${index + 1}）"
+                else -> label
+            })
         }
+    }
 
     @Synchronized
     fun selectIdentity(owner: String, identity: String): Boolean {
         val account = account(owner)
         if (identity !in account.identities) return false
-        if (account.selectedIdentity != identity) save(owner, account.copy(selectedIdentity = identity))
+        if (account.selectedIdentity != identity) {
+            save(owner, account.copy(selectedIdentity = identity), scheduleChanged = true)
+        }
         return true
     }
 
@@ -67,17 +78,19 @@ internal class QuickScheduleStore(
         val identity = account.selectedIdentity ?: return null
         val saved = account.identities[identity] ?: return null
         return QuickScheduleCache(
-            identity, saved.weeks, saved.overrides.orEmpty(), saved.customCourses.orEmpty(),
+            identity, account.reminderRevision, saved.weeks, saved.overrides.orEmpty(), saved.customCourses.orEmpty(),
             saved.termSettings.orEmpty(), saved.periodTimes,
         )
     }
 
     @Synchronized
-    fun settings(owner: String, identity: String): ScheduleSettings =
-        savedSettings(owner, identity) ?: defaultQuickScheduleSettings
+    fun matchesReminderSchedule(owner: String, identity: String, revision: Long): Boolean {
+        val account = account(owner)
+        return account.selectedIdentity == identity && account.reminderRevision == revision
+    }
 
     @Synchronized
-    fun savedSettings(owner: String, identity: String): ScheduleSettings? =
+    fun settings(owner: String, identity: String): ScheduleSettings? =
         account(owner).identities[identity]?.settings
 
     @Synchronized
@@ -95,7 +108,11 @@ internal class QuickScheduleStore(
     fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) {
         val account = account(owner)
         val saved = account.identities[identity] ?: return
-        save(owner, account.copy(identities = account.identities + (identity to saved.copy(periodTimes = periods))))
+        if (saved.periodTimes == periods) return
+        save(
+            owner, account.copy(identities = account.identities + (identity to saved.copy(periodTimes = periods))),
+            scheduleChanged = identity == account.selectedIdentity,
+        )
     }
 
     @Synchronized
@@ -112,9 +129,10 @@ internal class QuickScheduleStore(
         val updated = identity.termSettings.orEmpty() + (termKey to settings.copy(
             totalWeeks = settings.effectiveTotalWeeks,
         ))
+        if (updated == identity.termSettings) return
         save(owner, account.copy(
             identities = account.identities + (identityKey to identity.copy(termSettings = updated)),
-        ))
+        ), scheduleChanged = true)
     }
 
     @Synchronized
@@ -183,7 +201,11 @@ internal class QuickScheduleStore(
         val identities = if (isRevoked(owner)) account.identities.withoutTokens() else account.identities
         val identity = identities[identityKey] ?: if (createIdentityIfMissing) SavedIdentity() else return null
         val updated = transform(identity.customCourses.orEmpty())
-        save(owner, account.copy(identities = identities + (identityKey to identity.copy(customCourses = updated))))
+        if (updated != identity.customCourses.orEmpty()) {
+            save(owner, account.copy(
+                identities = identities + (identityKey to identity.copy(customCourses = updated)),
+            ), scheduleChanged = true)
+        }
         return updated
     }
 
@@ -199,7 +221,7 @@ internal class QuickScheduleStore(
                 token = session.token,
                 label = session.label ?: identity.label,
             )),
-        ))
+        ), scheduleChanged = stored.selectedIdentity != session.identity)
         if (wasRevoked) setRevoked(owner, false)
     }
 
@@ -216,9 +238,11 @@ internal class QuickScheduleStore(
         val identity = account.identities[session.identity] ?: return null
         if (identity.token != session.token) return null
         val snapshot = PortalWeekSnapshot(courses, updatedAt.toEpochMilli())
+        val weekKey = week.monday.toString()
+        val changed = account.selectedIdentity == session.identity && identity.weeks[weekKey]?.courses != courses
         save(owner, account.copy(identities = account.identities + (session.identity to identity.copy(
-            weeks = identity.weeks + (week.monday.toString() to snapshot),
-        ))))
+            weeks = identity.weeks + (weekKey to snapshot),
+        ))), scheduleChanged = changed)
         return snapshot
     }
 
@@ -256,7 +280,7 @@ internal class QuickScheduleStore(
         if (nextOverrides != allOverrides) {
             save(owner, account.copy(identities = account.identities + (identityId to identity.copy(
                 overrides = nextOverrides,
-            ))))
+            ))), scheduleChanged = true)
         }
         return updated
     }
@@ -264,15 +288,17 @@ internal class QuickScheduleStore(
     private fun account(owner: String): SavedAccount =
         read(owner)?.let { runCatching { gson.fromJson(it, SavedAccount::class.java) }.getOrNull() } ?: SavedAccount()
 
-    private fun save(owner: String, account: SavedAccount) {
-        write(owner, gson.toJson(account))
-        onScheduleChanged(owner)
+    private fun save(owner: String, account: SavedAccount, scheduleChanged: Boolean = false) {
+        val saved = if (scheduleChanged) account.copy(reminderRevision = account.reminderRevision + 1) else account
+        write(owner, gson.toJson(saved))
+        if (scheduleChanged) onScheduleChanged(owner)
     }
 
     private fun Map<String, SavedIdentity>.withoutTokens() = mapValues { (_, identity) -> identity.copy(token = null) }
 
     private data class SavedAccount(
         val selectedIdentity: String? = null,
+        val reminderRevision: Long = 0,
         val identities: Map<String, SavedIdentity> = emptyMap(),
     )
 

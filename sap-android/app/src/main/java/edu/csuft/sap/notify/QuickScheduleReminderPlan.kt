@@ -26,7 +26,11 @@ internal data class ScheduledReminder(
     val leadMinutes: Int,
 )
 
-internal data class QuickScheduleReminderPlan(val identity: String, val reminders: List<ScheduledReminder>)
+internal data class QuickScheduleReminderPlan(
+    val identity: String,
+    val revision: Long,
+    val reminders: List<ScheduledReminder>,
+)
 
 internal fun planQuickScheduleReminders(
     store: QuickScheduleStore,
@@ -63,7 +67,7 @@ internal fun planQuickScheduleReminders(
             .map { ReminderCourse(it.name, it.location, it.effectiveTiming(periods)) }
         (portal + custom).sortedBy { it.time.start }
     }
-    return QuickScheduleReminderPlan(schedule.identity, reminders)
+    return QuickScheduleReminderPlan(schedule.identity, schedule.reminderRevision, reminders)
 }
 
 internal fun planReminders(

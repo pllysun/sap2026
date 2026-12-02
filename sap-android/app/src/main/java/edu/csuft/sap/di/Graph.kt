@@ -1,12 +1,17 @@
 package edu.csuft.sap.di
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import androidx.compose.runtime.snapshotFlow
 import com.google.gson.JsonObject
 import edu.csuft.sap.BuildConfig
 import edu.csuft.sap.data.account.AccountManager
+import edu.csuft.sap.data.account.AppMode
 import edu.csuft.sap.data.account.CurrentAccount
 import edu.csuft.sap.data.account.MemberState
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import edu.csuft.sap.data.local.JwCacheStore
@@ -99,10 +104,14 @@ object Graph {
         val api = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token })
         probeApi = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token },
             connectTimeoutSec = 3, readTimeoutSec = 3)
+        val reminderHandler = Handler(Looper.getMainLooper())
+        val rescheduleReminders = Runnable { ReminderScheduler.reschedule(appContext) }
+        fun requestReminderReschedule() {
+            reminderHandler.removeCallbacks(rescheduleReminders)
+            reminderHandler.post(rescheduleReminders)
+        }
         quickScheduleStore = QuickScheduleStore.encrypted(appContext) { owner ->
-            appScope.launch(Dispatchers.Main) {
-                if (ReminderScheduler.activeQuickOwner() == owner) ReminderScheduler.reschedule(appContext)
-            }
+            if (ReminderScheduler.activeQuickOwner() == owner) requestReminderReschedule()
         }
         quickScheduleClient = QuickScheduleClient(
             OkHttpClient.Builder()
@@ -126,7 +135,7 @@ object Graph {
         mcpKeyRepository = McpKeyRepository(api)
         classScheduleRepository = ClassScheduleRepository(api, context)
         academicCalendarRepository = edu.csuft.sap.data.repository.AcademicCalendarRepository(appContext, probeApi) {
-            if (ReminderScheduler.activeQuickOwner() != null) ReminderScheduler.reschedule(appContext)
+            if (ReminderScheduler.activeQuickOwner() != null) requestReminderReschedule()
         }
         feedbackRepository = FeedbackRepository(api)
         announcementRepository = AnnouncementRepository(context.applicationContext, api)
@@ -143,7 +152,13 @@ object Graph {
         ThemeState.load(context.applicationContext) // 载入自定义辅色（主题色）
         MemberState.load(context.applicationContext) // 恢复本账号模式；全新账号默认班级课表
         appScope.launch(Dispatchers.Main.immediate) {
-            CurrentAccount.uid.drop(1).collect { ReminderScheduler.reschedule(appContext) }
+            var previousMode = MemberState.mode
+            combine(CurrentAccount.uid, snapshotFlow { MemberState.mode }) { owner, mode -> owner to mode }
+                .drop(1)
+                .collect { (_, mode) ->
+                    if (mode == AppMode.QUICK || previousMode == AppMode.QUICK) requestReminderReschedule()
+                    previousMode = mode
+                }
         }
     }
 }

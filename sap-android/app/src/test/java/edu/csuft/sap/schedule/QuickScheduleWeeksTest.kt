@@ -206,7 +206,9 @@ class QuickScheduleWeeksTest {
         assertEquals(listOf(thisWeek, nextWeek), portal.requests)
     }
 
-    @Test fun loggingInRefreshesTheWeekTheStudentIsBrowsing() = runTest {
+    @Test fun renewingTheSameStudentsSessionRefreshesTheWeekTheyAreBrowsing() = runTest {
+        store.saveSession("sap", session)
+        store.expireSession("sap", session)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -221,6 +223,19 @@ class QuickScheduleWeeksTest {
         assertEquals(nextWeek, weeks.state.value.week)
         assertEquals(listOf(nextWeek), portal.requests)
         assertFalse(weeks.state.value.needsLogin)
+    }
+
+    @Test fun firstLoginRequestsTheCurrentWeek() = runTest {
+        val portal = RecordingPortal()
+        val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
+
+        weeks.show("sap", nextWeek)
+        runCurrent()
+        weeks.authenticated("sap", session)
+        runCurrent()
+
+        assertEquals(thisWeek, weeks.state.value.week)
+        assertEquals(listOf(thisWeek), portal.requests)
     }
 
     @Test fun aMalformedWeekResponseKeepsTheCachedCoursesAndTheirSuccessTime() = runTest {

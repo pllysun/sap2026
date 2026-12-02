@@ -12,6 +12,8 @@ import edu.csuft.sap.data.schedule.QuickTermSettings
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuickScheduleReminderTest {
@@ -88,14 +90,60 @@ class QuickScheduleReminderTest {
         assertEquals(listOf("编辑后课程", "隐藏课程"), plan().map { it.name })
     }
 
-    private fun plan(lead: Int = 15) = planQuickScheduleReminders(
+    @Test
+    fun renamingAPortalCourseKeepsTheExplicitTimesOnUnchangedNodes() {
+        val course = course("2026-12-06", "原课名", "19:10", "9-10")
+        store.saveSession(owner, studentA)
+        store.saveWeek(owner, studentA, currentWeek, listOf(course), sunday)
+        store.saveOverride(
+            owner, currentWeek, course,
+            PortalCourseEdit("改名", day = 7, startNode = 9, endNode = 10),
+        )
+
+        assertEquals("19:10", plan().single().startText)
+        assertEquals(Instant.parse("2026-12-06T10:55:00Z").toEpochMilli(), plan().single().triggerAtMillis)
+    }
+
+    @Test
+    fun midweekSemesterStartIncludesCustomCoursesLaterThatWeek() {
+        store.saveSession(owner, studentA)
+        store.saveWeek(owner, studentA, currentWeek, emptyList(), sunday)
+        store.saveTermSettings(owner, "2026-2027-1", QuickTermSettings("2026-12-02"))
+        store.upsertCustomCourse(
+            owner, CustomCourse(
+                id = "custom", name = "第一周选修", teacher = "", location = "", day = 7,
+                startNode = 9, endNode = 10, weeks = listOf(1),
+            ),
+        )
+
+        assertEquals("第一周选修", plan().single().name)
+    }
+
+    @Test
+    fun queuedReminderIsInvalidatedByEditingButSurvivesAnUnchangedRefresh() {
+        val course = course("2026-12-06", "周日选修", "19:05")
+        store.saveSession(owner, studentA)
+        store.saveWeek(owner, studentA, currentWeek, listOf(course), sunday)
+        val scheduled = requireNotNull(makePlan(lead = 15))
+
+        store.saveWeek(owner, studentA, currentWeek, listOf(course), sunday.plusSeconds(10))
+        assertTrue(store.matchesReminderSchedule(owner, scheduled.identity, scheduled.revision))
+
+        store.hideCourse(owner, currentWeek, course)
+        assertFalse(store.matchesReminderSchedule(owner, scheduled.identity, scheduled.revision))
+        assertTrue(plan().isEmpty())
+    }
+
+    private fun plan(lead: Int = 15) = makePlan(lead)?.reminders.orEmpty()
+
+    private fun makePlan(lead: Int) = planQuickScheduleReminders(
         store = store,
         owner = owner,
         now = sunday.atZone(PORTAL_ZONE),
         leadMinutes = lead,
         sharedCalendar = emptyMap(),
         fallbackPeriods = Periods.DEFAULT,
-    )?.reminders.orEmpty()
+    )
 
     private fun course(date: String, name: String, start: String, sections: String = "") =
         PortalCourse(date, name, "", "教学楼", start, "20:40", sections)

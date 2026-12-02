@@ -50,6 +50,7 @@ object ReminderScheduler {
 
     private const val EXTRA_QUICK_OWNER = "quick_owner"
     private const val EXTRA_QUICK_IDENTITY = "quick_identity"
+    private const val EXTRA_QUICK_REVISION = "quick_revision"
 
     @Synchronized
     fun reschedule(context: Context) {
@@ -70,6 +71,7 @@ object ReminderScheduler {
 
         val lead = ReminderPrefs.leadMinutes(context)
         val identity: String?
+        val revision: Long
         val reminders = if (owner != null) {
             val plan = runCatching {
                 planQuickScheduleReminders(
@@ -77,9 +79,11 @@ object ReminderScheduler {
                 )
             }.getOrNull() ?: return
             identity = plan.identity
+            revision = plan.revision
             plan.reminders
         } else {
             identity = null
+            revision = -1
             val data = WidgetRepository.load(context)
             if (!data.bound) return
             planReminders(now, lead) { date ->
@@ -91,6 +95,7 @@ object ReminderScheduler {
             val intent = reminderIntent(context).apply {
                 putExtra(EXTRA_QUICK_OWNER, owner)
                 putExtra(EXTRA_QUICK_IDENTITY, identity)
+                putExtra(EXTRA_QUICK_REVISION, revision)
                 putExtra("name", reminder.name)
                 putExtra("location", reminder.location)
                 putExtra("start", reminder.startText)
@@ -104,14 +109,18 @@ object ReminderScheduler {
     }
 
     internal fun activeQuickOwner(): String? =
-        CurrentAccount.uid.value?.takeIf { it != "_" && MemberState.mode == AppMode.QUICK }
+        CurrentAccount.uid.value?.takeIf { it.isNotBlank() && it != "_" && MemberState.mode == AppMode.QUICK }
 
-    internal fun isCurrentReminder(intent: Intent): Boolean {
+    internal fun isCurrentReminder(context: Context, intent: Intent): Boolean {
         val owner = activeQuickOwner()
         if (intent.getStringExtra(EXTRA_QUICK_OWNER) != owner) return false
         if (owner == null) return true
         val identity = intent.getStringExtra(EXTRA_QUICK_IDENTITY) ?: return false
-        return runCatching { Graph.quickScheduleStore.selectedIdentity(owner) == identity }.getOrDefault(false)
+        if (intent.getIntExtra("lead", -1) != ReminderPrefs.leadMinutes(context)) return false
+        val revision = intent.getLongExtra(EXTRA_QUICK_REVISION, -1)
+        return runCatching {
+            Graph.quickScheduleStore.matchesReminderSchedule(owner, identity, revision)
+        }.getOrDefault(false)
     }
 
     private fun scheduleRearm(context: Context, am: AlarmManager, now: ZonedDateTime) {

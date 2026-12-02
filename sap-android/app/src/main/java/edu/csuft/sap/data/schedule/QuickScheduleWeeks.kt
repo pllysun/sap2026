@@ -229,7 +229,7 @@ internal class QuickScheduleWeeks(
             offline = !isOnline(),
             calendar = calendar,
             students = store.identities(owner),
-            settings = identity?.let { store.savedSettings(owner, it) },
+            settings = identity?.let { store.settings(owner, it) },
             periodTimes = identity?.let { store.periodTimes(owner, it) },
         )
         if (session == null || _state.value.offline) return

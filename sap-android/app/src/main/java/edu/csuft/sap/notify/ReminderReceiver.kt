@@ -21,7 +21,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ReminderScheduler.ACTION_SHOW -> {
-                if (!ReminderScheduler.isCurrentReminder(intent)) return
+                if (!ReminderScheduler.isCurrentReminder(context, intent)) return
                 val info = ReminderContent(
                     name = intent.getStringExtra("name") ?: "上课提醒",
                     location = intent.getStringExtra("location").orEmpty(),
