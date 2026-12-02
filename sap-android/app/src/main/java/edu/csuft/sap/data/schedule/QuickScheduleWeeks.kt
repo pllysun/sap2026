@@ -122,8 +122,9 @@ internal class QuickScheduleWeeks(
         }
     }
 
-    fun retry(owner: String) {
-        display(owner, displayedWeek(owner))
+    fun refreshDisplayedWeek(owner: String) {
+        if (!isCurrentOwner(owner) || _state.value.owner != owner) return
+        display(owner, _state.value.week)
         if (sharedCalendar.isEmpty()) syncSharedCalendar(owner)
     }
 

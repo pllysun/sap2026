@@ -71,7 +71,7 @@ internal class QuickScheduleViewModel(
     fun updateTermSettings(owner: String, manualStartDate: String?, totalWeeks: Int) =
         weeks.updateTermSettings(owner, manualStartDate, totalWeeks)
 
-    fun retry(owner: String) = weeks.retry(owner)
+    fun refreshDisplayedWeek(owner: String) = weeks.refreshDisplayedWeek(owner)
 
     fun authenticated(owner: String, session: PortalSession) = weeks.authenticated(owner, session)
 
