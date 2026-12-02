@@ -39,9 +39,10 @@ internal data class PortalWeek(val monday: LocalDate) {
     fun next() = PortalWeek(monday.plusWeeks(1))
 
     companion object {
-        fun containing(now: Instant) = PortalWeek(
-            now.atZone(PORTAL_ZONE).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
-        )
+        fun containing(now: Instant) = onDate(now.atZone(PORTAL_ZONE).toLocalDate())
+
+        fun onDate(date: LocalDate) =
+            PortalWeek(date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)))
     }
 }
 

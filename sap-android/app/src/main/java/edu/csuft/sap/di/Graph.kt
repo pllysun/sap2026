@@ -26,6 +26,7 @@ import edu.csuft.sap.data.schedule.QuickScheduleClient
 import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.ui.theme.ThemeState
 import edu.csuft.sap.update.UpdateRepository
+import edu.csuft.sap.widget.ScheduleWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,7 +99,11 @@ object Graph {
         val api = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token })
         probeApi = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token },
             connectTimeoutSec = 3, readTimeoutSec = 3)
-        quickScheduleStore = QuickScheduleStore.encrypted(appContext)
+        quickScheduleStore = QuickScheduleStore.encrypted(appContext) { owner ->
+            if (owner == CurrentAccount.key && MemberState.isQuickScheduleSelected(appContext, owner)) {
+                ScheduleWidgetProvider.notifyChanged(appContext)
+            }
+        }
         quickScheduleClient = QuickScheduleClient(
             OkHttpClient.Builder()
                 .followRedirects(false)
@@ -120,7 +125,11 @@ object Graph {
         jwRepository = JwRepository(api)
         mcpKeyRepository = McpKeyRepository(api)
         classScheduleRepository = ClassScheduleRepository(api, context)
-        academicCalendarRepository = edu.csuft.sap.data.repository.AcademicCalendarRepository(context, probeApi)
+        academicCalendarRepository = edu.csuft.sap.data.repository.AcademicCalendarRepository(context, probeApi) {
+            if (MemberState.isQuickScheduleSelected(appContext, CurrentAccount.key)) {
+                ScheduleWidgetProvider.notifyChanged(appContext)
+            }
+        }
         feedbackRepository = FeedbackRepository(api)
         announcementRepository = AnnouncementRepository(context.applicationContext, api)
         accountManager = AccountManager(context.applicationContext, jwRepository)

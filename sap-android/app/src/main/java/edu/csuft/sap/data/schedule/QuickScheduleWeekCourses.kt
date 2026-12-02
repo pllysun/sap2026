@@ -31,8 +31,7 @@ internal object QuickScheduleWeekCourses {
         val parsed = calendarDates.values.mapNotNull { iso -> WeekUtil.parseDate(iso)?.let { iso to it } }
         if (parsed.isEmpty()) return null
         val active = parsed.filter { (_, start) ->
-            val weekNum = weekNumber(start, week.monday)
-            weekNum != null && weekNum in 1..maxWeeks
+            QuickScheduleCalendar.teachingWeekOf(start, week) in 1..maxWeeks
         }.maxByOrNull { (_, start) -> start }
         if (active != null) return active.first
         return parsed.minByOrNull { (_, start) -> kotlin.math.abs(ChronoUnit.DAYS.between(start, week.monday)) }?.first
@@ -51,7 +50,7 @@ internal object QuickScheduleWeekCourses {
         val startDate = WeekUtil.parseDate(semesterStartDate)
         val hasCalendar = startDate != null
         val teachingWeek = if (startDate != null) {
-            weekNumber(startDate, week.monday)?.takeIf { it in 1..maxWeeks }
+            QuickScheduleCalendar.teachingWeekOf(startDate, week).takeIf { it in 1..maxWeeks }
         } else {
             anchorWeek?.let { anchor ->
                 (ChronoUnit.WEEKS.between(anchor.monday, week.monday).toInt() + 1).takeIf { it in 1..maxWeeks }
@@ -113,11 +112,6 @@ internal object QuickScheduleWeekCourses {
             .distinct()
             .joinToString("–")
             .ifBlank { course.sections }
-
-    private fun weekNumber(start: LocalDate, target: LocalDate): Int? {
-        val days = ChronoUnit.DAYS.between(start, target)
-        return if (days < 0) null else (days / 7).toInt() + 1
-    }
 
     private fun isCustomCourseActive(
         course: DisplayCourse,

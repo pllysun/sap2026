@@ -6,9 +6,7 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import androidx.compose.ui.graphics.toArgb
 import edu.csuft.sap.R
-import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.ui.theme.paletteColor
-import java.time.LocalDate
 
 private val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -29,7 +27,7 @@ class ScheduleWidgetFactory(
     override fun onDataSetChanged() {
         val data = WidgetRepository.load(context)
         mode = ScheduleWidgetProvider.mode(context, widgetId)
-        items = scheduleWidgetState(data, mode, LocalDate.now()).courses
+        items = scheduleWidgetState(data, mode).courses
     }
 
     override fun onDestroy() {
@@ -41,12 +39,14 @@ class ScheduleWidgetFactory(
     override fun getViewAt(position: Int): RemoteViews {
         val c = items[position]
         val rv = RemoteViews(context.packageName, R.layout.widget_item)
-        if (mode != ScheduleWidgetMode.WEEK) {
-            rv.setTextViewText(R.id.item_t1, "${c.startNode}-${c.endNode}")
-            rv.setTextViewText(R.id.item_t2, WidgetRepository.startTimeLabel(c))
-        } else {
+        val nodes = if (c.startNode > 0) "${c.startNode}-${c.endNode}" else ""
+        val start = WidgetRepository.startTimeLabel(c)
+        if (mode == ScheduleWidgetMode.WEEK) {
             rv.setTextViewText(R.id.item_t1, dayNames.getOrElse(c.day - 1) { "" })
-            rv.setTextViewText(R.id.item_t2, "${c.startNode}-${c.endNode}")
+            rv.setTextViewText(R.id.item_t2, if (c.timing == null) nodes else start.ifBlank { nodes })
+        } else {
+            rv.setTextViewText(R.id.item_t1, nodes.ifBlank { start })
+            rv.setTextViewText(R.id.item_t2, if (nodes.isNotBlank()) start else "")
         }
         rv.setTextViewText(R.id.item_name, c.name)
         val sub = listOfNotNull(

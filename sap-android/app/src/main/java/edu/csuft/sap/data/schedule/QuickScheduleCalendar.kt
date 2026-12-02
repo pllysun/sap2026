@@ -139,7 +139,7 @@ internal object QuickScheduleCalendar {
     private fun effectiveTotalWeeks(personal: QuickTermSettings?): Int =
         personal?.effectiveTotalWeeks ?: QuickTermSettings.DEFAULT_TOTAL_WEEKS
 
-    private fun teachingWeekOf(startDate: LocalDate, week: PortalWeek): Int =
+    fun teachingWeekOf(startDate: LocalDate, week: PortalWeek): Int =
         ChronoUnit.WEEKS.between(mondayOf(startDate), week.monday).toInt() + 1
 
     private fun weekContaining(date: LocalDate): PortalWeek = PortalWeek(mondayOf(date))

@@ -1,5 +1,6 @@
 package edu.csuft.sap.widget
 
+import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.WeekUtil
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -29,7 +30,7 @@ data class ScheduleWidgetState(
 fun scheduleWidgetState(
     data: WidgetData,
     mode: ScheduleWidgetMode,
-    today: LocalDate = LocalDate.now(),
+    today: LocalDate = WidgetRepository.dateTime(data).toLocalDate(),
 ): ScheduleWidgetState {
     // 明日落在周末时直接预告周一；周五、周六、周日均指向下周一。
     val tomorrow = today.plusDays(1)
@@ -46,20 +47,22 @@ fun scheduleWidgetState(
         ScheduleWidgetTab(ScheduleWidgetMode.WEEK, "本周"),
     )
     val label = tabs.first { it.mode == mode }.label
-    val week = WeekUtil.currentWeek(data.semesterStart, date)
+    val week = WidgetRepository.teachingWeek(data, date)
     val weekLabel = week?.let { "第${it}周" } ?: "未设周次"
     val courses = if (!data.bound) {
         emptyList()
     } else if (mode == ScheduleWidgetMode.WEEK) {
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        (0..6).flatMap { WidgetRepository.coursesOn(data, monday.plusDays(it.toLong())) }
-            .sortedWith(compareBy({ it.day }, { it.startNode }))
+        val week = PortalWeek.onDate(today)
+        data.quickSchedule?.coursesIn(week, today)
+            ?: (0L..6).flatMap { WidgetRepository.coursesOn(data, week.monday.plusDays(it), today) }
     } else {
-        WidgetRepository.coursesOn(data, date)
+        WidgetRepository.coursesOn(data, date, today)
     }
     val start = WeekUtil.parseDate(data.semesterStart)
     val emptyText = when {
         !data.bound || data.profileName.isBlank() -> "请在 App 选择或导入课表"
+        !WidgetRepository.isDateSynced(data, date) -> "尚未同步，请打开 App 更新"
+        data.quickSchedule != null -> "${label}无课"
         start == null -> "请在 App 设置开学日期"
         date.isBefore(start) -> "当前学期尚未开始"
         (lastSemesterCourseDate(data) ?: start.minusDays(1)).isBefore(date) -> "当前学期课程已结束"
@@ -68,7 +71,11 @@ fun scheduleWidgetState(
     return ScheduleWidgetState(
         mode = mode,
         date = date,
-        title = if (data.bound) "$label · $weekLabel" else "软协课表 · 未登录",
+        title = when {
+            !data.bound -> "软协课表 · 未登录"
+            data.quickSchedule != null -> "$label ${date.monthValue}/${date.dayOfMonth} · $weekLabel"
+            else -> "$label · $weekLabel"
+        },
         emptyText = emptyText,
         courses = groupedWidgetCourses(courses),
         tabs = tabs.filter { it.mode != mode },

@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.widget.RemoteViews
 import edu.csuft.sap.MainActivity
 import edu.csuft.sap.R
-import java.time.LocalDate
 
 /**
  * 桌面课表小组件（经典 AppWidgetProvider + RemoteViews，最大兼容国产 ROM）。
@@ -68,7 +67,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
     private fun updateWidget(context: Context, mgr: AppWidgetManager, id: Int) {
         val data = WidgetRepository.load(context)
-        val state = scheduleWidgetState(data, mode(context, id), LocalDate.now())
+        val state = scheduleWidgetState(data, mode(context, id))
         val width = mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 240)
         val layout = if (width < 240) R.layout.widget_schedule_compact else R.layout.widget_schedule
         val views = RemoteViews(context.packageName, layout)

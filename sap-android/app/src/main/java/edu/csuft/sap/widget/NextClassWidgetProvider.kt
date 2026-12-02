@@ -10,9 +10,7 @@ import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import edu.csuft.sap.MainActivity
 import edu.csuft.sap.R
-import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.ui.theme.paletteColor
-import java.time.LocalTime
 
 /**
  * 「下一节课」小组件（1×1 ↔ 2×1，可缩放）：显示今日正在上 / 下一节课。
@@ -34,24 +32,26 @@ class NextClassWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.next_info, "请在 App 选择或导入课表")
             views.setInt(R.id.next_bar, "setBackgroundColor", GRAY)
         } else {
-            val c = WidgetRepository.nextClass(data)?.let { raw ->
-                groupedWidgetCourses(WidgetRepository.todayCourses(data)).firstOrNull {
-                    it.name == raw.name && it.startNode == raw.startNode && it.endNode == raw.endNode
-                }
-            }
+            val now = WidgetRepository.dateTime(data)
+            val today = now.toLocalDate()
+            val courses = groupedWidgetCourses(WidgetRepository.coursesOn(data, today, today))
+            val c = WidgetRepository.nextClass(courses, now.toLocalTime())
             if (c == null) {
                 views.setTextViewText(R.id.next_label, "今日")
                 views.setTextViewText(
                     R.id.next_name,
-                    if (WidgetRepository.todayCourses(data).isEmpty()) "今日无课" else "今日课程已结束",
+                    when {
+                        !WidgetRepository.isDateSynced(data, today) -> "尚未同步"
+                        courses.isEmpty() -> "今日无课"
+                        else -> "今日课程已结束"
+                    },
                 )
                 views.setTextViewText(R.id.next_info, data.profileName)
                 views.setInt(R.id.next_bar, "setBackgroundColor", GRAY)
             } else {
-                val now = LocalTime.now()
                 val s = WidgetRepository.startTime(c)
                 val e = WidgetRepository.endTime(c)
-                val ongoing = s != null && e != null && !now.isBefore(s) && now.isBefore(e)
+                val ongoing = s != null && e != null && !now.toLocalTime().isBefore(s) && now.toLocalTime().isBefore(e)
                 views.setTextViewText(R.id.next_label, if (ongoing) "正在上课" else "下一节")
                 views.setTextViewText(R.id.next_name, c.name)
                 val time = WidgetRepository.timeRangeLabel(c)

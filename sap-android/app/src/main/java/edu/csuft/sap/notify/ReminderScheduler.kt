@@ -53,7 +53,7 @@ object ReminderScheduler {
 
         if (!ReminderPrefs.anyEnabled(context)) return
 
-        val data = WidgetRepository.load(context)
+        val data = WidgetRepository.loadLegacySchedule(context)
         if (!data.bound) return
         val lead = ReminderPrefs.leadMinutes(context).toLong()
         val now = LocalDateTime.now()

@@ -13,7 +13,11 @@ import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
 /** 公共校历独立于账号及课表来源缓存；离线也能补齐日期。 */
-class AcademicCalendarRepository(context: Context, private val api: ApiService) {
+class AcademicCalendarRepository(
+    context: Context,
+    private val api: ApiService,
+    private val onDatesChanged: () -> Unit = {},
+) {
     private val prefs = context.getSharedPreferences("academic_calendar", Context.MODE_PRIVATE)
     private val gson = Gson()
     private val lock = Mutex()
@@ -31,7 +35,10 @@ class AcademicCalendarRepository(context: Context, private val api: ApiService) 
                 val dates = result.data.filter { row ->
                     row.term.matches(Regex("\\d{4}-\\d{4}-[12]")) && runCatching { LocalDate.parse(row.semesterStartDate) }.isSuccess
                 }.associate { it.term to it.semesterStartDate }
-                prefs.edit().putString("dates", gson.toJson(dates)).apply()
+                if (dates != cached()) {
+                    prefs.edit().putString("dates", gson.toJson(dates)).apply()
+                    onDatesChanged()
+                }
             }
             is Outcome.Error -> Unit // 不因联网失败清掉已缓存校历。
         }

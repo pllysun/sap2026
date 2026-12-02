@@ -18,9 +18,15 @@ internal fun ResolvedPortalCourse.dateIn(week: PortalWeek): LocalDate? =
     override?.edit?.let { week.monday.plusDays((it.day - 1).coerceIn(0, 6).toLong()) }
         ?: runCatching { LocalDate.parse(base.date.trim()) }.getOrNull()
 
-internal fun ResolvedPortalCourse.courseTime(periods: List<Period>): CourseTime =
-    override?.edit?.let { CourseTime.fromPeriods(it.startNode, it.endNode, periods) }
-        ?: base.resolveTiming(periods).time
+internal fun ResolvedPortalCourse.courseTime(periods: List<Period>): CourseTime {
+    val original = base.resolveTiming(periods)
+    val edit = override?.edit ?: return original.time
+    val edited = CourseTime.fromPeriods(edit.startNode, edit.endNode, periods)
+    return CourseTime(
+        if (original.nodes?.first == edit.startNode) original.time.start else edited.start,
+        if (original.nodes?.last == edit.endNode) original.time.end else edited.end,
+    )
+}
 
 internal data class PortalCourseTiming(val nodes: IntRange?, val time: CourseTime)
 

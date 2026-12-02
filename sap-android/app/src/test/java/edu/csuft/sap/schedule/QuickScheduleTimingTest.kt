@@ -123,7 +123,7 @@ class QuickScheduleTimingTest {
         val widgetCourse = WidgetCourse(2, 1, 2, "数据结构", "张老师", "一教101", listOf(1), 0, timing = resolved.time)
 
         assertEquals(resolved.time, display.effectiveTiming(Periods.DEFAULT))
-        assertEquals("1周 ｜ 第1-2节（08:12–09:35）", secondLine(display))
+        assertEquals("1周 ｜ 第1–2节（08:12–09:35）", secondLine(display))
         assertEquals("08:12", WidgetRepository.startTimeLabel(widgetCourse))
         assertEquals("08:12-09:35", WidgetRepository.timeRangeLabel(widgetCourse))
     }

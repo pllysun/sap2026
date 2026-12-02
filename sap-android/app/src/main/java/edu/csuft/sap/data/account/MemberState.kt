@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import edu.csuft.sap.widget.ScheduleWidgetProvider
 
 /** App 使用模式：教务课表、网页登录课表、班级公共课表、快速课表。 */
 enum class AppMode { JW, WEB, CLASS, QUICK }
@@ -158,6 +159,10 @@ object MemberState {
 
     private fun modeKey(member: String = CurrentAccount.key) = "${KEY_MODE}_$member"
 
+    internal fun isQuickScheduleSelected(context: Context, owner: String): Boolean =
+        owner != "_" && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(modeKey(owner), null) == AppMode.QUICK.name
+
     /** 由角色列表判定会员（含成员/管理/会长/超管，即任一角色码 ≤ 3）。 */
     fun setAccess(roles: List<Int>, level: Int) {
         this.roleCodes = roles
@@ -183,9 +188,11 @@ object MemberState {
     fun setMode(context: Context, m: AppMode) {
         pendingAcademicOwner = null
         pendingQuickOwner = null
+        val changed = mode != m
         mode = m
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(modeKey(), m.name).apply()
+        if (changed) ScheduleWidgetProvider.notifyChanged(context)
     }
 
     /** 设置教务模式底栏是否显示「成绩」（持久化）。 */
