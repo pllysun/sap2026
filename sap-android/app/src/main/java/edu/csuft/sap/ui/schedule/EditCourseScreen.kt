@@ -87,6 +87,7 @@ fun EditCourseScreen(
     deleteCopy: EditCourseDeleteCopy = EditCourseDeleteCopy(),
     restoreLabel: String = "恢复默认",
     onRestore: (() -> Unit)? = null,
+    fixedTimeLabel: String? = null,
 ) {
     var name by remember { mutableStateOf(initial?.name ?: prefillName ?: "") }
     var teacher by remember { mutableStateOf(initial?.teacher ?: prefillTeacher ?: "") }
@@ -164,16 +165,20 @@ fun EditCourseScreen(
             FieldRow("老师", teacher, { teacher = it }, placeholder = "非必填",
                 placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            SectionLabel("上课时间", "周${dayLabels[day - 1].drop(1)} 第$startNode-$endNode 节")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                dayLabels.forEachIndexed { i, d -> Chip(d, day == i + 1) { day = i + 1 } }
+            if (fixedTimeLabel != null) {
+                SectionLabel("上课时间", fixedTimeLabel)
+            } else {
+                SectionLabel("上课时间", "周${dayLabels[day - 1].drop(1)} 第$startNode-$endNode 节")
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dayLabels.forEachIndexed { i, d -> Chip(d, day == i + 1) { day = i + 1 } }
+                }
+                // 编辑旧课时若其节号超出当前每日节数设置，仍允许显示到原节号
+                val nodeMax = maxOf(maxNodes.coerceIn(8, 16), startNode, endNode)
+                SubLabel("开始节")
+                NodeRow(startNode, nodeMax = nodeMax) { n -> startNode = n; if (endNode < n) endNode = n }
+                SubLabel("结束节")
+                NodeRow(endNode, nodeMax = nodeMax, minNode = startNode) { n -> if (n >= startNode) endNode = n }
             }
-            // 编辑旧课时若其节号超出当前每日节数设置，仍允许显示到原节号
-            val nodeMax = maxOf(maxNodes.coerceIn(8, 16), startNode, endNode)
-            SubLabel("开始节")
-            NodeRow(startNode, nodeMax = nodeMax) { n -> startNode = n; if (endNode < n) endNode = n }
-            SubLabel("结束节")
-            NodeRow(endNode, nodeMax = nodeMax, minNode = startNode) { n -> if (n >= startNode) endNode = n }
 
             if (showWeekPicker) {
                 SectionLabel("上课周数", if (weeks.isEmpty()) "未选择" else "已选 ${weeks.size} 周")

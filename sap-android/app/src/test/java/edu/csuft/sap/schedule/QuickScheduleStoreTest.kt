@@ -224,7 +224,51 @@ class QuickScheduleStoreTest {
         saved["sap"] = """{"selectedIdentity":"student-1","identities":{"student-1":{"token":"t","weeks":{}}}}"""
         val store = open()
         assertEquals(emptyList<CustomCourse>(), store.customCourses("sap"))
+        assertEquals(emptyList<QuickScheduleCopy>(), store.copies("sap", "student-1"))
         val added = CustomCourse(id = "c1", name = "补课", day = 1, startNode = 1, endNode = 2, weeks = listOf(1))
         assertEquals(listOf(added), store.upsertCustomCourse("sap", added))
+    }
+
+    @Test fun savedCopiesAreIsolatedEditableAndNeverRewrittenByPortalRefresh() {
+        val store = open()
+        val owner = "sap-a"
+        val session = PortalSession("student-1", "token-1")
+        store.saveSession(owner, session)
+        store.saveWeek(owner, session, week, listOf(course), updated)
+        val draft = store.prepareCopy(owner, session.identity, QuickCalendarDisplay(), week, week)!!
+        val monday = week.monday.toString()
+        val original = draft.weeks.single().courses.single().course
+
+        // A refresh while the confirmation dialog is open does not change its preview.
+        val refreshed = course.copy(location = "明理楼999")
+        store.saveWeek(owner, session, week, listOf(refreshed), updated.plusSeconds(60))
+        assertEquals(listOf(draft), store.saveCopy(owner, session.identity, draft))
+        assertEquals(listOf(draft), open().copies(owner, session.identity))
+
+        val edited = original.copy(location = "自习室")
+        assertNull(store.updateCopyCourse(owner, session.identity, draft.id, "2026-12-07", edited.id, edited))
+        open().updateCopyCourse(owner, session.identity, draft.id, monday, edited.id, edited)
+        val extra = CustomCourse(id = "x", name = "补课", day = 5, startNode = 3, endNode = 4)
+        open().updateCopyCourse(owner, session.identity, draft.id, monday, extra.id, extra)
+        val saved = open().copies(owner, session.identity).single()
+        assertEquals(listOf(edited, extra), saved.weeks.single().courses.map { it.course })
+        assertEquals("08:00–09:40", saved.weeks.single().courses.first().portalTime)
+        open().updateCopyCourse(owner, session.identity, draft.id, monday, extra.id, null)
+        assertEquals(listOf(edited), open().copies(owner, session.identity).single().weeks.single().courses.map { it.course })
+        assertEquals(listOf(refreshed), open().snapshot(owner, week)?.courses)
+
+        open().saveSession("sap-b", PortalSession(session.identity, "different-owner"))
+        assertEquals(emptyList<QuickScheduleCopy>(), open().copies("sap-b", session.identity))
+        open().saveSession(owner, PortalSession("student-2", "token-2"))
+        assertEquals(emptyList<QuickScheduleCopy>(), open().copies(owner, "student-2"))
+        assertEquals(emptyList<QuickScheduleCopy>(), open().copies(owner, session.identity))
+        assertNull(open().saveCopy(owner, session.identity, draft.copy(id = "stale")))
+        assertNull(open().updateCopyCourse(owner, session.identity, draft.id, monday, edited.id, null))
+        open().saveSession(owner, PortalSession(session.identity, "token-1b"))
+        assertEquals(1, open().copies(owner, session.identity).size)
+
+        open().clearTokens(owner)
+        assertNull(open().session(owner))
+        assertEquals(1, open().copies(owner, session.identity).size)
     }
 }

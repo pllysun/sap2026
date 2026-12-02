@@ -33,6 +33,7 @@ internal data class QuickCalendarDisplay(
     val totalWeeks: Int = QuickTermSettings.DEFAULT_TOTAL_WEEKS,
     val teachingWeek: Int? = null,
     val currentTeachingWeek: Int? = null,
+    val nextTermStart: LocalDate? = null,
 ) {
     val hasCalendar: Boolean get() = startDate != null
     val inTermRange: Boolean get() = teachingWeek != null && teachingWeek in 1..totalWeeks
@@ -58,6 +59,13 @@ internal object QuickScheduleCalendar {
         val sharedStart = activeTerm?.let { WeekUtil.parseDate(sharedCalendar[it]) }
         val startDate = manualStart ?: sharedStart
         val totalWeeks = effectiveTotalWeeks(personal)
+        val nextTermStart = startDate?.let { start ->
+            termKeys.asSequence().filter { it != activeTerm }
+                .mapNotNull { effectiveStartDate(it, sharedCalendar, personalSettings) }
+                .map(::mondayOf)
+                .filter { it.isAfter(mondayOf(start)) }
+                .minOrNull()
+        }
 
         val teachingWeek = startDate?.let { teachingWeekOf(it, week) }
         val currentTeachingWeek = startDate?.let { teachingWeekOf(it, weekContaining(today)) }
@@ -77,6 +85,7 @@ internal object QuickScheduleCalendar {
             totalWeeks = totalWeeks,
             teachingWeek = teachingWeek,
             currentTeachingWeek = currentTeachingWeek,
+            nextTermStart = nextTermStart,
         )
     }
 
