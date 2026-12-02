@@ -1,6 +1,6 @@
 # SAP Android —— 软协课表 App
 
-中南林业软件协会 App：会员登录（永久免密）+ 课表 / 成绩 / 考试，数据来自 `sap-backend` 的 `/api/jw/*` 教务接口。
+中南林业软件协会 App：会员登录（永久免密）+ 课表 / 成绩 / 考试。教务课表、成绩和考试使用 `sap-backend` 的 `/api/jw/*` 教务接口。
 
 AI、人工与 GitHub Actions 的测试打包、正式构建和在线发布统一遵循仓库根目录 [`APP_BUILD_RELEASE.md`](../APP_BUILD_RELEASE.md)。测试包自动递增构建号但不发布；正式流程会再次递增、全新构建，并把同一份更新日志写入 App 与升级平台。
 
@@ -25,7 +25,8 @@ AI、人工与 GitHub Actions 的测试打包、正式构建和在线发布统�
 - **会员登录**：`POST /api/auth/app/login` 取**永不过期** token，存入加密本地存储。
 - **免密**：启动时若本地有 token，调 `GET /api/auth/info` 校验；通过则直接进主页。
 - **绑定教务**：「我的 → 绑定教务账号」，输入学校统一身份账号密码（`POST /api/jw/bind`，后端校验并 AES 加密存储）。
-- **课表**：`GET /api/jw/schedule?term=`，按学期切换；网格展示。
+- **教务课表**：`GET /api/jw/schedule?term=`，按学期切换；网格展示。
+- **快速课表**：手机直连学校校园门户，按学生账号和周缓存。周课表右上角的「课表设置」集中管理学生账号、学期、固定副本、个性化、课表时间和提醒。
 - **成绩**：`GET /api/jw/grades`，汇总学分/绩点 + 按学期分组。
 - **考试**：`GET /api/jw/exams?term=`，按学期查看（当前学期考试期才有数据）。
 

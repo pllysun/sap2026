@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -139,24 +140,15 @@ fun ScheduleSettingsScreen(
 
     val currentName = profiles.firstOrNull { it.id == activeProfileId }?.name ?: "未选择"
 
-    Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
-            Text("课表设置", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        }
+    ScheduleSettingsPage(onBack) {
 
         // 教务账号多账号切换：仅教务模式，且只列真实教务账号（不含本地网页/班级缓存源）
         val jwAccounts = accounts.filter { !it.isLocal }
         if (MemberState.isJw && jwAccounts.isNotEmpty()) {
-            SectionHeader("教务账号")
-            Card {
+            ScheduleSettingsHeader("教务账号")
+            ScheduleSettingsCard {
                 jwAccounts.forEachIndexed { i, a ->
-                    if (i > 0) RowDivider()
+                    if (i > 0) ScheduleSettingsDivider()
                     SelectableRow(
                         title = a.nickname?.takeIf { it.isNotBlank() } ?: a.account,
                         subtitle = if (a.nickname.isNullOrBlank()) null else a.account,
@@ -167,42 +159,42 @@ fun ScheduleSettingsScreen(
             }
         }
 
-        SectionHeader("课表")
-        Card {
+        ScheduleSettingsHeader("课表")
+        ScheduleSettingsCard {
             if (MemberState.isClass) {
                 ClassScheduleRow(currentName, onClassPicker)
-                RowDivider()
+                ScheduleSettingsDivider()
                 if (profiles.size > 1) {
-                    NavRow("切换已下载学期", currentName) { showSwitcher = true }
-                    RowDivider()
+                    ScheduleSettingsNavRow("切换已下载学期", currentName) { showSwitcher = true }
+                    ScheduleSettingsDivider()
                 }
-                ActionRow("清除当前班级缓存", "仅删除本机缓存，之后仍可重新选择", onDelete)
+                ScheduleSettingsActionRow("清除当前班级缓存", "仅删除本机缓存，之后仍可重新选择", onDelete)
             } else {
             // 已有课表始终可切换与管理；新增副本只在完整能力下开放。
             if (profiles.isNotEmpty()) {
-                NavRow("切换课表", currentName) { showSwitcher = true }
-                RowDivider()
+                ScheduleSettingsNavRow("切换课表", currentName) { showSwitcher = true }
+                ScheduleSettingsDivider()
                 if (MemberState.hasFullAppFeatures) {
-                    ActionRow("另存为新课表", "把当前课表（含自建课）冻结成独立课表", onSaveAs)
-                    RowDivider()
+                    ScheduleSettingsActionRow("另存为新课表", "把当前课表（含自建课）冻结成独立课表", onSaveAs)
+                    ScheduleSettingsDivider()
                 }
-                ActionRow("重命名当前课表", null, onRename)
-                RowDivider()
+                ScheduleSettingsActionRow("重命名当前课表", null, onRename)
+                ScheduleSettingsDivider()
             }
             // 重新扫描：仅教务模式（走后端代抓）
             if (MemberState.isJw) {
-                ActionRow("重新扫描学期", "重新拉取各学期教务课表", { showRescanConfirm = true })
-                RowDivider()
+                ScheduleSettingsActionRow("重新扫描学期", "重新拉取各学期教务课表", { showRescanConfirm = true })
+                ScheduleSettingsDivider()
             }
-            ActionRow(
+            ScheduleSettingsActionRow(
                 "删除当前课表",
                 null,
                 onDelete,
             )
             // 网页导入：仅 Web 模式（教务模式不显示）
             if (MemberState.isWeb) {
-                RowDivider()
-                ActionRow(
+                ScheduleSettingsDivider()
+                ScheduleSettingsActionRow(
                     "网页登录导入课表",
                     "在网页登录教务并更新课表内容",
                     onWebImport,
@@ -211,41 +203,39 @@ fun ScheduleSettingsScreen(
             }
         }
 
-        SectionHeader("显示设置")
-        Card {
-            SettingRow("开始上课时间", "课表开始的第一天，不是开学时间",
+        ScheduleSettingsHeader("显示设置")
+        ScheduleSettingsCard {
+            ScheduleSettingsValueRow("开始上课时间", "课表开始的第一天，不是开学时间",
                 value = settings.semesterStartDate ?: "未设置", onClick = { showDate = true })
-            RowDivider()
+            ScheduleSettingsDivider()
             val curWeek = WeekUtil.currentWeek(settings.semesterStartDate)
-            SettingRow("当前的周数", "开学到现在几周，便于确定单双周",
+            ScheduleSettingsValueRow("当前的周数", "开学到现在几周，便于确定单双周",
                 value = curWeek?.let { "第 $it 周" } ?: "假期中", onClick = null)
-            RowDivider()
-            SettingRow("本学期总周数", "请选择本学期总共多少周",
+            ScheduleSettingsDivider()
+            ScheduleSettingsValueRow("本学期总周数", "请选择本学期总共多少周",
                 value = "${settings.totalWeeks}", onClick = { showWeeks = true })
-            RowDivider()
-            SettingRow("默认每日节数", if (periodCount > settings.dailyPeriods)
+            ScheduleSettingsDivider()
+            ScheduleSettingsValueRow("默认每日节数", if (periodCount > settings.dailyPeriods)
                 "当前课表有晚课，已自动显示至第 $periodCount 节" else "按课程自动扩展，可设 8-16 节",
                 value = "${settings.dailyPeriods} 节", onClick = { showPeriods = true })
-            RowDivider()
-            SettingRow("课表时间设置", "自定义每节的起止时间，提醒/课表按新时间生效",
+            ScheduleSettingsDivider()
+            ScheduleSettingsValueRow("课表时间设置", "自定义每节的起止时间，提醒/课表按新时间生效",
                 value = Periods.tableFor(periodCount).let { "${it.first().start}–${it.last().end}" },
                 onClick = { showPeriodTimes = true })
-            RowDivider()
-            NavRow("个性化", "课表外观与布局") { showPersonalization = true }
-            RowDivider()
+            ScheduleSettingsDivider()
+            ScheduleSettingsNavRow("个性化", "课表外观与布局") { showPersonalization = true }
+            ScheduleSettingsDivider()
             SwitchRow("点课显示其他周课程", "点某节课时，一并列出该时段在其他周的不同课程（方便对照修改）；关闭则只看本周",
                 checked = settings.showOtherWeekInDetail, onChange = { onSave(settings.copy(showOtherWeekInDetail = it)) })
-            RowDivider()
+            ScheduleSettingsDivider()
             SwitchRow("设置每周起始日", "周日也可以作为一周的起始啦",
                 checked = settings.weekStartSunday, onChange = { onSave(settings.copy(weekStartSunday = it)) })
-            RowDivider()
+            ScheduleSettingsDivider()
             SwitchRow("显示当前时间线", "在课表上画一条标示当前时刻的红线",
                 checked = settings.showNowLine, onChange = { onSave(settings.copy(showNowLine = it)) })
         }
 
         ScheduleReminderSettings()
-
-        Spacer(Modifier.height(24.dp))
     }
 
     if (showDate) {
@@ -275,7 +265,7 @@ fun ScheduleSettingsScreen(
 }
 
 @Composable
-internal fun ScheduleReminderSettings() {
+internal fun ScheduleReminderSettings(showLeadWhenOff: Boolean = false) {
     val context = LocalContext.current
     var showLead by remember { mutableStateOf(false) }
     var reminderOn by remember { mutableStateOf(ReminderPrefs.enabled(context)) }
@@ -292,8 +282,8 @@ internal fun ScheduleReminderSettings() {
         }
     }
 
-    SectionHeader("提醒")
-    Card {
+    ScheduleSettingsHeader("提醒")
+    ScheduleSettingsCard {
         SwitchRow(
             "上课提醒（通知）", "课前在通知栏提醒；国产手机请关闭对本应用的电池优化以保证准时",
             checked = reminderOn,
@@ -310,7 +300,7 @@ internal fun ScheduleReminderSettings() {
                 ReminderScheduler.reschedule(context)
             },
         )
-        RowDivider()
+        ScheduleSettingsDivider()
         SwitchRow(
             "上课弹窗提醒", "课前弹出悬浮窗，盖在其它应用上层（类似微信来消息的弹窗）；需授予「显示在其它应用上层」权限",
             checked = popupOn,
@@ -336,12 +326,14 @@ internal fun ScheduleReminderSettings() {
                 }
             },
         )
-        if (reminderOn || popupOn) {
-            RowDivider()
-            SettingRow("提前提醒", "课程开始前多少分钟提醒",
+        if (reminderOn || popupOn || showLeadWhenOff) {
+            ScheduleSettingsDivider()
+            ScheduleSettingsValueRow("提前提醒", "课程开始前多少分钟提醒",
                 value = "$lead 分钟", onClick = { showLead = true })
-            RowDivider()
-            ActionRow("确保准时收到（权限设置）", "杀后台 / 锁屏也能准时提醒：开启通知、精确闹钟、忽略电池优化、自启动") {
+        }
+        if (reminderOn || popupOn) {
+            ScheduleSettingsDivider()
+            ScheduleSettingsActionRow("确保准时收到（权限设置）", "杀后台 / 锁屏也能准时提醒：开启通知、精确闹钟、忽略电池优化、自启动") {
                 showPermDialog = true
             }
         }
@@ -357,13 +349,32 @@ internal fun ScheduleReminderSettings() {
 // ---------- 通用卡片/行 ----------
 
 @Composable
-private fun SectionHeader(title: String) {
+internal fun ScheduleSettingsPage(
+    onBack: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).verticalScroll(scrollState)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
+            Text("课表设置", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        }
+        content()
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+internal fun ScheduleSettingsHeader(title: String) {
     Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp))
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun ScheduleSettingsCard(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp)
             .clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface),
@@ -371,7 +382,7 @@ private fun Card(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun RowDivider() {
+internal fun ScheduleSettingsDivider() {
     Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp)
         .background(MaterialTheme.colorScheme.outlineVariant))
 }
@@ -399,7 +410,7 @@ private fun SelectableRow(title: String, subtitle: String?, selected: Boolean, o
 
 /** 导航行：右侧显示当前值 + ›。用于「切换课表」。 */
 @Composable
-private fun NavRow(title: String, value: String, onClick: () -> Unit) {
+internal fun ScheduleSettingsNavRow(title: String, value: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -414,7 +425,7 @@ private fun NavRow(title: String, value: String, onClick: () -> Unit) {
 
 /** 可点击操作行（无右值）。 */
 @Composable
-private fun ActionRow(title: String, subtitle: String?, onClick: () -> Unit) {
+internal fun ScheduleSettingsActionRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -453,7 +464,7 @@ private fun ClassScheduleRow(currentName: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String, value: String, onClick: (() -> Unit)?) {
+internal fun ScheduleSettingsValueRow(title: String, subtitle: String, value: String, onClick: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)

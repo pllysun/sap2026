@@ -1,6 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,7 +23,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,11 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import edu.csuft.sap.data.remote.dto.TermDto
 import edu.csuft.sap.data.schedule.CustomCourse
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
@@ -48,15 +45,12 @@ import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
 import edu.csuft.sap.data.schedule.PortalCourseEdit
-import edu.csuft.sap.data.schedule.PortalIdentity
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickCalendarDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleCalendar
-import edu.csuft.sap.data.schedule.QuickScheduleCopy
 import edu.csuft.sap.data.schedule.QuickScheduleWeekCourses
 import edu.csuft.sap.data.schedule.QuickScheduleWeekDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
-import edu.csuft.sap.data.schedule.QuickTermSettings
 import edu.csuft.sap.data.schedule.ResolvedPortalCourse
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.courseTime
@@ -69,12 +63,10 @@ import edu.csuft.sap.di.Graph
 import edu.csuft.sap.share.ScheduleShareContent
 import edu.csuft.sap.share.ScheduleShareRenderer
 import edu.csuft.sap.ui.common.OptionSheet
-import edu.csuft.sap.ui.common.TermSelector
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
@@ -91,7 +83,6 @@ private data class QuickEditTarget(
     val startNode: Int? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modifier: Modifier = Modifier) {
     val current by vm.state.collectAsState()
@@ -100,24 +91,13 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     }
     val currentWeek = PortalWeek.onDate(state.today)
     var showLogin by remember(owner) { mutableStateOf(false) }
-    var showReminders by remember(owner) { mutableStateOf(false) }
-    var showStudents by remember(owner) { mutableStateOf(false) }
-    var removingStudent by remember(owner) { mutableStateOf<PortalIdentity?>(null) }
-    var removalFailed by remember(owner) { mutableStateOf(false) }
-    var showPeriodTimes by remember(owner, state.identity) { mutableStateOf(false) }
-    var showAppearance by remember(owner, state.identity) { mutableStateOf(false) }
+    var showSettings by remember(owner) { mutableStateOf(false) }
     var showWeekPicker by remember(owner) { mutableStateOf(false) }
-    var showTermSettings by remember(owner) { mutableStateOf(false) }
-    var showStartDatePicker by remember(owner) { mutableStateOf(false) }
-    var showTotalWeeksPicker by remember(owner) { mutableStateOf(false) }
     var detail by remember(owner, state.identity, state.week) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
     var editingPortal by remember(owner, state.identity, state.week) { mutableStateOf<QuickCourseEntry?>(null) }
     var editingCustom by remember(owner, state.identity) { mutableStateOf<QuickEditTarget?>(null) }
     var showOverridesDialog by remember(owner, state.identity) { mutableStateOf(false) }
-    var copyDraft by remember(owner, state.identity) { mutableStateOf<QuickScheduleCopy?>(null) }
-    var showCopies by remember(owner, state.identity) { mutableStateOf(false) }
     var activeCopyId by remember(owner, state.identity) { mutableStateOf<String?>(null) }
-    var copyMessage by remember(owner, state.identity) { mutableStateOf<String?>(null) }
 
     val scheduleRoot by Graph.scheduleStore.root.collectAsState()
     val identity = state.identity
@@ -161,101 +141,42 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     LaunchedEffect(showOverridesDialog, resolved.modified.isEmpty()) {
         if (showOverridesDialog && resolved.modified.isEmpty()) showOverridesDialog = false
     }
-    if (showPeriodTimes && identity != null) {
-        val initial = Periods.tableFor(periodCount, periods)
-        PeriodTimesScreen(
-            initial = initial,
-            onSave = { edited ->
-                if (edited != initial) vm.savePeriodTimes(owner, identity, edited + periods.drop(edited.size))
-            },
-            onReset = { vm.savePeriodTimes(owner, identity, Periods.FULL_TEMPLATE) },
-            onBack = { showPeriodTimes = false },
-            saveOnSystemBack = true,
-        )
-        return
-    }
-    if (showAppearance && identity != null) {
-        BackHandler { showAppearance = false }
-        SchedulePersonalizationScreen(
-            settings = settings,
-            courses = placed,
-            selectedWeek = customWeekDisplay.editorWeek,
-            onSave = { vm.saveSettings(owner, identity, it) },
-            fixedWeekStart = week.monday,
-            onEditPeriodTimes = { showPeriodTimes = true },
-            periods = periods,
-            onBack = { showAppearance = false },
-        )
-        return
-    }
-    val termDtos = remember(calendar.terms) {
-        calendar.terms.map { TermDto(value = it.value, label = it.label, current = it.current) }
-    }
-
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            QuickScheduleTopBar(
+                title = weekHeaderTitle(week, currentWeek, calendar),
+                dateRange = "${week.monday} 至 ${week.sunday}",
+                canPickWeek = calendar.hasCalendar,
+                canShare = snapshot != null,
+                onShare = {
+                    quickScheduleShareContent(state, presentation)?.let {
+                        ScheduleShareRenderer.renderAndShare(shareContext, it)
+                    }
+                },
+                onPickWeek = { showWeekPicker = true },
+                onPrevious = { vm.show(owner, week.previous()) },
+                onNext = { vm.show(owner, week.next()) },
+                onSettings = { showSettings = true },
+            )
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
+                val updated = snapshot?.let { quickUpdatedTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            quickScheduleShareContent(state, presentation)?.let {
-                                ScheduleShareRenderer.renderAndShare(shareContext, it)
-                            }
-                        },
-                        enabled = snapshot != null,
-                    ) { Icon(AppIcons.Share, "分享课表") }
-                    Text("快速课表", style = MaterialTheme.typography.headlineSmall)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { showReminders = true }) { Text("提醒") }
-                    if (state.hasIdentity) {
-                        TextButton(onClick = { showTermSettings = true }) { Text("学期设置") }
+                    Column(Modifier.weight(1f)) {
+                        Text("来源：学校校园门户，周次按北京时间", style = MaterialTheme.typography.bodySmall)
+                        Text("最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
                     }
-                }
-                if (identity != null) {
-                    val student = state.students.firstOrNull { it.id == identity }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { showStudents = true }, modifier = Modifier.weight(1f)) {
-                            Text(student?.label ?: "学生账号", maxLines = 1)
+                    if (week != currentWeek) {
+                        TextButton(onClick = { vm.goToCurrentWeek(owner) }) { Text("回到本周") }
+                    }
+                    if (!state.needsLogin && state.owner == owner) {
+                        IconButton(onClick = { vm.refreshDisplayedWeek(owner) }) {
+                            Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton(onClick = { showAppearance = true }) { Text("个性化") }
-                        TextButton(onClick = { showPeriodTimes = true }) { Text("节次时间") }
                     }
                 }
-                if (termDtos.isNotEmpty()) {
-                    TermSelector(
-                        terms = termDtos,
-                        selected = calendar.selectedTerm,
-                        onSelect = { vm.selectTerm(owner, it) },
-                    )
-                }
-                if (identity != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = {
-                            runCatching { vm.prepareCopy(owner) }.onSuccess { draft ->
-                                if (draft != null) copyDraft = draft
-                                else copyMessage = if (calendar.hasCalendar) {
-                                    "当前学期没有已缓存的周"
-                                } else {
-                                    "当前显示周尚未缓存"
-                                }
-                            }.onFailure { copyMessage = "无法读取课表缓存，请重试" }
-                        }) { Text("另存为") }
-                        TextButton(onClick = { showCopies = true }) { Text("课表副本") }
-                    }
-                }
-                WeekNavigation(
-                    title = weekHeaderTitle(week, currentWeek, calendar),
-                    dateRange = "${week.monday} 至 ${week.sunday}",
-                    canPickWeek = calendar.hasCalendar,
-                    showCurrent = week != currentWeek,
-                    onPickWeek = { if (calendar.hasCalendar) showWeekPicker = true },
-                    onPrevious = { vm.show(owner, week.previous()) },
-                    onNext = { vm.show(owner, week.next()) },
-                    onCurrent = { vm.goToCurrentWeek(owner) },
-                )
                 if (!calendar.hasCalendar) {
                     Text(
                         "未设置开学日期，按实际日期显示",
@@ -263,9 +184,6 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text("来源：学校校园门户，周次按北京时间", style = MaterialTheme.typography.bodySmall)
-                val updated = snapshot?.let { quickUpdatedTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
-                Text("最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
                 if (state.offline) {
                     Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
                 }
@@ -299,8 +217,6 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                     OutlinedButton(onClick = { showLogin = true }) {
                         Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
                     }
-                } else if (state.owner == owner) {
-                    OutlinedButton(onClick = { vm.refreshDisplayedWeek(owner) }) { Text("刷新当前周") }
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -388,70 +304,6 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 vm.selectTeachingWeek(owner, w)
             },
             onDismiss = { showWeekPicker = false },
-        )
-    }
-    if (showTermSettings) {
-        AlertDialog(
-            onDismissRequest = { showTermSettings = false },
-            title = { Text(calendar.termLabel?.let { "$it · 学期设置" } ?: "学期设置") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val startDesc = when {
-                        calendar.isManualStartDate && calendar.startDate != null -> "${calendar.startDate}（手动设置）"
-                        calendar.startDate != null -> "${calendar.startDate}（共享校历）"
-                        else -> "未设置"
-                    }
-                    Text("开学日期：$startDesc", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            showTermSettings = false
-                            showStartDatePicker = true
-                        }) { Text("选择开学日") }
-                        if (calendar.isManualStartDate) {
-                            TextButton(onClick = {
-                                vm.updateTermSettings(owner, manualStartDate = null, totalWeeks = calendar.totalWeeks)
-                            }) { Text("恢复默认") }
-                        }
-                    }
-                    Text("本学期总周数：${calendar.totalWeeks} 周", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = {
-                        showTermSettings = false
-                        showTotalWeeksPicker = true
-                    }) { Text("修改总周数") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showTermSettings = false }) { Text("完成") } },
-        )
-    }
-    if (showStartDatePicker) {
-        val initialMillis = calendar.startDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-        DatePickerDialog(
-            onDismissRequest = { showStartDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { ms ->
-                        val date = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
-                        vm.updateTermSettings(owner, manualStartDate = date.toString(), totalWeeks = calendar.totalWeeks)
-                    }
-                    showStartDatePicker = false
-                }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { showStartDatePicker = false }) { Text("取消") } },
-        ) { DatePicker(state = pickerState) }
-    }
-    if (showTotalWeeksPicker) {
-        OptionSheet(
-            title = "本学期总周数",
-            options = (QuickTermSettings.MIN_TOTAL_WEEKS..QuickTermSettings.MAX_TOTAL_WEEKS).toList(),
-            selected = calendar.totalWeeks,
-            label = { "$it 周" },
-            onPick = { weeksCount ->
-                val manual = if (calendar.isManualStartDate) calendar.startDate?.toString() else null
-                vm.updateTermSettings(owner, manualStartDate = manual, totalWeeks = weeksCount)
-                showTotalWeeksPicker = false
-            },
-            onDismiss = { showTotalWeeksPicker = false },
         )
     }
     if (detail.isNotEmpty()) {
@@ -629,70 +481,18 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             },
         )
     }
-    if (showReminders) {
-        AlertDialog(
-            onDismissRequest = { showReminders = false },
-            title = { Text("课前提醒") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    ScheduleReminderSettings()
-                }
+    if (showSettings) {
+        QuickScheduleSettingsDialog(
+            owner = owner,
+            state = state,
+            presentation = presentation,
+            vm = vm,
+            onAddStudent = { showLogin = true },
+            onOpenCopy = { id ->
+                showSettings = false
+                activeCopyId = id
             },
-            confirmButton = { TextButton(onClick = { showReminders = false }) { Text("完成") } },
-        )
-    }
-    if (showStudents) {
-        AlertDialog(
-            onDismissRequest = { showStudents = false },
-            title = { Text("切换学生账号") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    state.students.forEach { student ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = {
-                                vm.selectIdentity(owner, student.id)
-                                showStudents = false
-                            }, modifier = Modifier.weight(1f)) {
-                                Text(if (student.id == identity) "${student.label}（当前）" else student.label)
-                            }
-                            TextButton(onClick = {
-                                showStudents = false
-                                removalFailed = false
-                                removingStudent = student
-                            }) { Text("移除") }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showStudents = false
-                    showLogin = true
-                }) { Text("添加学生账号") }
-            },
-            dismissButton = { TextButton(onClick = { showStudents = false }) { Text("取消") } },
-        )
-    }
-    removingStudent?.let { student ->
-        AlertDialog(
-            onDismissRequest = { removingStudent = null },
-            title = { Text("移除学生账号") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("移除「${student.label}」会清除其在本机的门户会话、快速课表缓存和个性化设置。")
-                    if (removalFailed) Text("移除失败，请重试。", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (runCatching { vm.removeIdentity(owner, student.id) }.getOrDefault(false)) {
-                        removingStudent = null
-                    } else {
-                        removalFailed = true
-                    }
-                }) { Text("确认移除", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { removingStudent = null }) { Text("取消") } },
+            onBack = { showSettings = false },
         )
     }
     if (showLogin) {
@@ -705,80 +505,57 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             showLogin = false
         }
     }
-    copyDraft?.let { draft ->
-        if (identity != null) NameDialog(
-            title = "另存为新课表",
-            hint = draft.coverageLabel,
-            initial = draft.name,
-            confirmText = "保存",
-            onConfirm = { name ->
-                val saved = runCatching { vm.saveCopy(owner, identity, draft.copy(name = name)) }.getOrDefault(false)
-                if (saved) {
-                    copyDraft = null
-                    activeCopyId = draft.id
-                } else {
-                    copyDraft = null
-                    copyMessage = "无法保存课表副本，请重试"
-                }
-            },
-            onDismiss = { copyDraft = null },
-        )
-    }
-    if (showCopies && state.copies.isNotEmpty()) {
-        OptionSheet(
-            title = "课表副本",
-            options = state.copies,
-            selected = null,
-            label = { it.name },
-            subLabel = { it.coverageLabel },
-            onPick = { activeCopyId = it.id },
-            onDismiss = { showCopies = false },
-        )
-    }
-    val message = copyMessage ?: "当前学生尚无课表副本".takeIf { showCopies && state.copies.isEmpty() }
-    if (message != null) {
-        val dismiss = {
-            copyMessage = null
-            showCopies = false
-        }
-        AlertDialog(
-            onDismissRequest = dismiss,
-            title = { Text("课表副本") },
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = dismiss) { Text("确定") } },
-        )
-    }
+
 }
 
 @Composable
-private fun WeekNavigation(
+private fun QuickScheduleTopBar(
     title: String,
     dateRange: String,
     canPickWeek: Boolean,
-    showCurrent: Boolean,
+    canShare: Boolean,
+    onShare: () -> Unit,
     onPickWeek: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onCurrent: () -> Unit,
+    onSettings: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onPrevious) { Text("上一周") }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable(enabled = canPickWeek, onClick = onPickWeek),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(dateRange, style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onNext) { Text("下一周") }
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onShare, enabled = canShare) {
+            Icon(AppIcons.Share, "分享课表")
         }
-        if (showCurrent) {
-            TextButton(onClick = onCurrent, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("回到本周")
+        IconButton(onClick = onPrevious) {
+            Icon(AppIcons.ChevronRight, "上一周", Modifier.rotate(180f), tint = iconColor)
+        }
+        Column(
+            Modifier.weight(1f).clickable(enabled = canPickWeek, onClick = onPickWeek),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                if (canPickWeek) Icon(AppIcons.DropDown, "选择周", tint = iconColor)
             }
+            Text(dateRange, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        }
+        IconButton(onClick = onNext) {
+            Icon(AppIcons.ChevronRight, "下一周", tint = iconColor)
+        }
+        IconButton(onClick = onSettings) {
+            Icon(AppIcons.Settings, "课表设置", tint = iconColor)
         }
     }
 }
