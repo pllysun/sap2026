@@ -30,14 +30,14 @@ internal fun changedPortalCourseIndices(previous: List<PortalCourse>, incoming: 
 
 // The portal can reuse a calendar identifier across multiple occurrences, including across refreshes.
 private fun PortalCourse.corroboratesOccurrence(other: PortalCourse): Boolean {
-    val title = name.trim()
-    if (title.isNotEmpty() && title == other.name.trim()) return true
+    val sameTitle = name.isNotBlank() && name.trim() == other.name.trim()
+    val sameTeacher = teacher.isNotBlank() && teacher.trim() == other.teacher.trim()
+    val sameRoom = location.isNotBlank() && location.trim() == other.location.trim()
+    if (sameTitle && (sameTeacher || sameRoom)) return true
+
     val slot = slotKey()
-    if (slot.isEmpty() || slot != other.slotKey() || date.trim() != other.date.trim()) return false
-    val instructor = teacher.trim()
-    val room = location.trim()
-    return (instructor.isNotEmpty() && instructor == other.teacher.trim()) ||
-        (room.isNotEmpty() && room == other.location.trim())
+    val sameOccurrenceSlot = slot.isNotEmpty() && slot == other.slotKey() && date.trim() == other.date.trim()
+    return sameOccurrenceSlot && (sameTitle || sameTeacher || sameRoom)
 }
 
 private fun PortalCourse.hasDifferentEventId(other: PortalCourse): Boolean {

@@ -102,6 +102,38 @@ class QuickScheduleStoreTest {
         assertTrue(requireNotNull(refreshed).changedCourseIndices.orEmpty().isEmpty())
     }
 
+    @Test fun aReusedIdAndTitleDoNotIdentifyAnotherOccurrenceWithoutCorroboratingDetails() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val original = course.copy(eventId = "calendar-id")
+        val replacement = original.copy(
+            date = "2026-12-04",
+            teacher = "另一位老师",
+            location = "明理楼202",
+            startTime = "14:00",
+            endTime = "15:40",
+            sections = "5-6",
+        )
+
+        store.saveWeek("sap", session, week, listOf(original), updated)
+        val refreshed = requireNotNull(store.saveWeek("sap", session, week, listOf(replacement), updated.plusSeconds(60)))
+        assertEquals(listOf(replacement), refreshed.courses)
+        assertTrue(refreshed.changedCourseIndices.orEmpty().isEmpty())
+    }
+
+    @Test fun marksAChangedTitleWhenTheOccurrenceSlotAndTeacherStillMatch() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val original = course.copy(eventId = "calendar-id")
+        val renamed = original.copy(name = "数据库系统")
+
+        store.saveWeek("sap", session, week, listOf(original), updated)
+        val refreshed = store.saveWeek("sap", session, week, listOf(renamed), updated.plusSeconds(60))
+        assertEquals(setOf(0), refreshed?.changedCourseIndices)
+    }
+
     @Test fun aUniqueIdMatchDoesNotMakeTheRemainingSlotMatchAmbiguous() {
         val store = open()
         store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
