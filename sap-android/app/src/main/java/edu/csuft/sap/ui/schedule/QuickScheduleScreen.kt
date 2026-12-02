@@ -93,7 +93,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
         QuickScheduleWeeks.State(week = PortalWeek.onDate(today), today = today)
     }
     val currentWeek = PortalWeek.onDate(state.today)
-    var showLogin by remember(owner) { mutableStateOf(false) }
+    var loginMethod by remember(owner) { mutableStateOf<QuickPortalLoginMethod?>(null) }
     var showSettings by remember(owner) { mutableStateOf(false) }
     var showWeekPicker by remember(owner) { mutableStateOf(false) }
     var detail by remember(owner, state.identity, state.week) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
@@ -183,7 +183,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                     }
                 },
                 onSettings = { if (isDisplayed) showSettings = true },
-                onLogin = { if (isDisplayed) showLogin = true },
+                onLogin = { method -> if (isDisplayed) loginMethod = method },
                 onShowOverrides = { if (isDisplayed) showOverridesDialog = true },
                 onRefresh = { if (isDisplayed) vm.refreshDisplayedWeek(owner) },
                 onCourseDetail = { if (isDisplayed) detail = it },
@@ -348,7 +348,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             state = state,
             presentation = presentation,
             vm = vm,
-            onAddStudent = { showLogin = true },
+            onAddStudent = { loginMethod = QuickPortalLoginMethod.Password },
             onOpenCopy = { id ->
                 showSettings = false
                 activeCopyId = id
@@ -356,14 +356,14 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             onBack = { showSettings = false },
         )
     }
-    if (showLogin) {
+    loginMethod?.let { initialMethod ->
         val attempt = remember(owner) { vm.beginLogin(owner) }
-        QuickPortalLoginDialog(owner, onDismiss = { showLogin = false }) { session ->
+        QuickPortalLoginDialog(owner, onDismiss = { loginMethod = null }, initialMethod = initialMethod) { session ->
             vm.authenticated(attempt, session)
             detail = emptyList()
             editingPortal = null
             editingCustom = null
-            showLogin = false
+            loginMethod = null
         }
     }
 
@@ -376,7 +376,7 @@ private fun QuickScheduleWeekPage(
     onWeekTitleClick: (() -> Unit)?,
     onShare: () -> Unit,
     onSettings: () -> Unit,
-    onLogin: () -> Unit,
+    onLogin: (QuickPortalLoginMethod) -> Unit,
     onShowOverrides: () -> Unit,
     onRefresh: () -> Unit,
     onCourseDetail: (List<DisplayCourse>) -> Unit,
@@ -433,10 +433,17 @@ private fun QuickScheduleWeekPage(
                         TextButton(onClick = onShowOverrides) { Text("查看/恢复") }
                     }
                 }
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                if (state.needsLogin) {
-                    OutlinedButton(onClick = onLogin) {
-                        Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
+                when {
+                    state.needsLogin && state.hasIdentity -> {
+                        QuickPortalReloginCard { onLogin(QuickPortalLoginMethod.Sms) }
+                    }
+                    state.needsLogin -> {
+                        OutlinedButton(onClick = { onLogin(QuickPortalLoginMethod.Password) }) {
+                            Text("登录学校门户")
+                        }
+                    }
+                    else -> state.error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
