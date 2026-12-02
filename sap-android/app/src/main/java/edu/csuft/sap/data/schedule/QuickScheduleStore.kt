@@ -9,7 +9,12 @@ import java.util.UUID
 
 internal val defaultQuickScheduleSettings = ScheduleSettings(showWeekend = true)
 
-internal data class PortalWeekSnapshot(val courses: List<PortalCourse>, val updatedAtMillis: Long)
+internal data class PortalWeekSnapshot(
+    val courses: List<PortalCourse>,
+    val updatedAtMillis: Long,
+    // Indices refer to courses in this snapshot. Null also covers caches saved by older versions.
+    val changedCourseIndices: Set<Int>? = null,
+)
 
 internal data class QuickScheduleCache(
     val identity: String,
@@ -327,9 +332,11 @@ internal class QuickScheduleStore(
         val account = account(owner)
         val identity = account.identities[session.identity] ?: return null
         if (!identity.matches(session)) return null
-        val snapshot = PortalWeekSnapshot(courses, updatedAt.toEpochMilli())
         val weekKey = week.monday.toString()
-        val changed = account.selectedIdentity == session.identity && identity.weeks[weekKey]?.courses != courses
+        val previous = identity.weeks[weekKey]?.courses
+        val changedIndices = changedPortalCourseIndices(previous.orEmpty(), courses).takeIf { it.isNotEmpty() }
+        val snapshot = PortalWeekSnapshot(courses, updatedAt.toEpochMilli(), changedIndices)
+        val changed = account.selectedIdentity == session.identity && previous != courses
         save(owner, account.copy(identities = account.identities + (session.identity to identity.copy(
             weeks = identity.weeks + (weekKey to snapshot),
         ))), scheduleChanged = changed)

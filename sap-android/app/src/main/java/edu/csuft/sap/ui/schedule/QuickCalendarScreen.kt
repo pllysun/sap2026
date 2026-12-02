@@ -44,16 +44,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.DisplayCourse
+import edu.csuft.sap.data.schedule.PortalWeek
+import edu.csuft.sap.data.schedule.ResolvedPortalCourse
 import edu.csuft.sap.data.schedule.QuickCalendarDayStatus
 import edu.csuft.sap.data.schedule.QuickScheduleDateView
 import edu.csuft.sap.data.schedule.calendarMonthCells
 import edu.csuft.sap.ui.icons.AppIcons
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+
+private data class CalendarCourseSelection(
+    val course: DisplayCourse,
+    val source: ResolvedPortalCourse?,
+    val week: PortalWeek,
+)
 
 @Composable
 internal fun QuickCalendarScreen(
@@ -89,7 +96,8 @@ internal fun QuickCalendarScreen(
     val current by vm.calendarState.collectAsState()
     val state = current.takeIf { it.owner == owner } ?: QuickScheduleDateView.State(date = date, month = month)
     var showLogin by remember(owner) { mutableStateOf(false) }
-    var detail by remember(owner, state.identity, date) { mutableStateOf<DisplayCourse?>(null) }
+    var detail by remember(owner, state.identity, date) { mutableStateOf<CalendarCourseSelection?>(null) }
+    var editing by remember(owner, state.identity, date) { mutableStateOf<CalendarCourseSelection?>(null) }
     val colors = MaterialTheme.colorScheme
     val swipeThreshold = with(LocalDensity.current) { 48.dp.toPx() }
     val monthIndex = remember(state.monthDays) { state.monthDays.associateBy { it.date } }
@@ -104,15 +112,12 @@ internal fun QuickCalendarScreen(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("日历", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "快速课表 · 学校校园门户",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+            Text(
+                "日历",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
             if (if (monthView) month != YearMonth.from(today) else date != today) {
                 TextButton(onClick = { goToday(); monthView = false }) { Text("回到今天") }
             }
@@ -189,44 +194,34 @@ internal fun QuickCalendarScreen(
                     }) { Icon(AppIcons.ChevronRight, "下一${if (monthView) "月" else "天"}") }
                 }
             }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (!monthView) {
-                        val updated = state.snapshot?.let { quickUpdatedTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
-                        Text(
-                            "该周最近成功更新：${updated ?: "尚未同步"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else {
-                        Text(
-                            "月历仅展示本机已缓存周，点击未同步日期时按周获取",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    if (state.offline) {
-                        Text(
-                            "当前离线，只能查看已缓存周",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        "课表来自学校校园门户。如有出入，请到学校教务系统核实课程安排。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.error,
-                    )
-                    if (!monthView) {
-                        state.error?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
+            if (monthView || state.offline || state.error != null || state.needsLogin || state.loading) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (monthView) {
+                            Text(
+                                "月历仅展示本机已缓存周，点击未同步日期时按周获取",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
-                        if (state.needsLogin) {
-                            OutlinedButton(onClick = { showLogin = true }) { Text("登录学校门户") }
-                        } else if (state.error != null) {
-                            OutlinedButton(onClick = { vm.retryCalendarDate(owner) }) { Text("重试") }
+                        if (state.offline) {
+                            Text(
+                                "当前离线，只能查看已缓存周",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
-                        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (!monthView) {
+                            state.error?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                            }
+                            if (state.needsLogin) {
+                                OutlinedButton(onClick = { showLogin = true }) { Text("登录学校门户") }
+                            } else if (state.error != null) {
+                                OutlinedButton(onClick = { vm.retryCalendarDate(owner) }) { Text("重试") }
+                            }
+                            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -337,7 +332,17 @@ internal fun QuickCalendarScreen(
                 }
                 state.dayCourses.isEmpty() -> item { QuickCalendarMessage("无课", "这一天没有课程安排") }
                 else -> items(state.dayCourses) { course ->
-                    Surface(onClick = { detail = course }, shape = RoundedCornerShape(20.dp), color = colors.surface) {
+                    Surface(
+                        onClick = {
+                            detail = CalendarCourseSelection(
+                                course = course,
+                                source = course.sourceId?.let(state.editablePortalCourses::get),
+                                week = PortalWeek.onDate(state.date),
+                            )
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        color = colors.surface,
+                    ) {
                         Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Column(Modifier.widthIn(min = 60.dp)) {
                                 Text(
@@ -389,14 +394,47 @@ internal fun QuickCalendarScreen(
         }
     }
 
-    detail?.let { course ->
+    detail?.let { selection ->
+        val source = selection.source
         CourseDetailSheet(
-            courses = listOf(course),
-            onEdit = {},
+            courses = listOf(selection.course),
+            onEdit = {
+                editing = selection
+                detail = null
+            },
             onDismiss = { detail = null },
-            sourceBadge = { if (!it.isCustom) "校园门户" else null },
-            canEdit = { false },
+            sourceBadge = { "已编辑".takeIf { source?.isEdited == true } },
+            canEdit = { source != null },
+            onHide = source?.let { item ->
+                {
+                    vm.hideCourse(owner, item.base, selection.week, state.identity)
+                    detail = null
+                }
+            },
+            onRestore = source?.takeIf { it.isEdited }?.let { item ->
+                {
+                    vm.restoreCourse(owner, item.base, selection.week, state.identity)
+                    detail = null
+                }
+            },
+            canRestore = { source?.isEdited == true },
+            restoreLabel = "恢复门户版本",
         )
+    }
+    editing?.let { selection ->
+        val source = selection.source
+        if (source != null) {
+            QuickPortalCourseEditor(
+                course = selection.course,
+                settings = state.settings,
+                onSave = { vm.editCourse(owner, source.base, it, selection.week, state.identity) },
+                onHide = { vm.hideCourse(owner, source.base, selection.week, state.identity) },
+                onRestore = if (source.isEdited) {
+                    { vm.restoreCourse(owner, source.base, selection.week, state.identity) }
+                } else null,
+                onDismiss = { editing = null },
+            )
+        }
     }
     if (showLogin) {
         val attempt = remember(owner) { vm.beginLogin(owner) }

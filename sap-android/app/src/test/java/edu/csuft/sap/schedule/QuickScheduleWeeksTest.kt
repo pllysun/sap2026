@@ -120,7 +120,7 @@ class QuickScheduleWeeksTest {
         runCurrent()
 
         assertEquals(nextWeek, weeks.state.value.week)
-        assertEquals(PortalWeekSnapshot(listOf(moved), clock.toEpochMilli()), weeks.state.value.snapshot)
+        assertEquals(PortalWeekSnapshot(listOf(moved), clock.toEpochMilli(), changedCourseIndices = setOf(0)), weeks.state.value.snapshot)
         assertEquals(weeks.state.value.snapshot, store.snapshot("sap", nextWeek))
         assertEquals(thisWeekBeforeRefresh, store.snapshot("sap", thisWeek))
     }
@@ -150,7 +150,7 @@ class QuickScheduleWeeksTest {
         val moved = course.copy(location = "明理楼202")
         portal.pending.last().complete(listOf(moved))
         runCurrent()
-        assertEquals(PortalWeekSnapshot(listOf(moved), clock.toEpochMilli()), weeks.state.value.snapshot)
+        assertEquals(PortalWeekSnapshot(listOf(moved), clock.toEpochMilli(), changedCourseIndices = setOf(0)), weeks.state.value.snapshot)
         assertFalse(weeks.state.value.loading)
 
         weeks.refreshDisplayedWeek("sap")
@@ -163,11 +163,14 @@ class QuickScheduleWeeksTest {
         assertFalse(weeks.state.value.loading)
     }
 
-    @Test fun aFailedManualRefreshKeepsTheCachedCoursesAndTheirSuccessTime() = runTest {
+    @Test fun aFailedManualRefreshKeepsTheCachedCoursesTheirSuccessTimeAndHighlights() = runTest {
         val cachedAt = Instant.parse("2026-12-01T01:00:00Z")
         store.saveSession(store.beginLogin("sap"), session)
         val nextCourse = course.copy(date = "2026-12-08")
-        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), nextWeek, listOf(nextCourse), cachedAt)
+        val moved = nextCourse.copy(location = "明理楼202")
+        val activeSession = requireNotNull(store.session("sap", session.identity))
+        store.saveWeek("sap", activeSession, nextWeek, listOf(nextCourse), cachedAt.minusSeconds(60))
+        store.saveWeek("sap", activeSession, nextWeek, listOf(moved), cachedAt)
         val portal = RecordingPortal()
         var online = false
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now }, isOnline = { online })
@@ -183,7 +186,7 @@ class QuickScheduleWeeksTest {
         portal.pending.single().completeExceptionally(java.io.IOException("network down"))
         runCurrent()
 
-        assertEquals(PortalWeekSnapshot(listOf(nextCourse), cachedAt.toEpochMilli()), weeks.state.value.snapshot)
+        assertEquals(PortalWeekSnapshot(listOf(moved), cachedAt.toEpochMilli(), changedCourseIndices = setOf(0)), weeks.state.value.snapshot)
         assertEquals(weeks.state.value.snapshot, store.snapshot("sap", nextWeek))
         assertEquals("获取该周课表失败，请检查网络后重试", weeks.state.value.error)
         assertFalse(weeks.state.value.loading)

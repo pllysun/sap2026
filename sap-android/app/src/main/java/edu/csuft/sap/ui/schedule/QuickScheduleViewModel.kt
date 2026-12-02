@@ -87,14 +87,27 @@ internal class QuickScheduleViewModel(
 
     fun removeIdentity(owner: String, identity: String) = weeks.removeIdentity(owner, identity)
 
-    fun editCourse(owner: String, target: PortalCourse, edit: PortalCourseEdit) =
-        weeks.editCourse(owner, target, edit)
+    fun editCourse(
+        owner: String,
+        target: PortalCourse,
+        edit: PortalCourseEdit,
+        week: PortalWeek = state.value.week,
+        identity: String? = state.value.identity,
+    ) = weeks.editCourse(owner, target, edit, week, identity)
 
-    fun hideCourse(owner: String, target: PortalCourse) =
-        weeks.hideCourse(owner, target)
+    fun hideCourse(
+        owner: String,
+        target: PortalCourse,
+        week: PortalWeek = state.value.week,
+        identity: String? = state.value.identity,
+    ) = weeks.hideCourse(owner, target, week, identity)
 
-    fun restoreCourse(owner: String, target: PortalCourse) =
-        weeks.restoreCourse(owner, target)
+    fun restoreCourse(
+        owner: String,
+        target: PortalCourse,
+        week: PortalWeek = state.value.week,
+        identity: String? = state.value.identity,
+    ) = weeks.restoreCourse(owner, target, week, identity)
 
     fun restoreWeek(owner: String) =
         weeks.restoreWeek(owner)

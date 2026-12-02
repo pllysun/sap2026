@@ -156,14 +156,14 @@ private data class ExactKey(
     val location: String,
 )
 
-private data class StableKey(
+internal data class PortalCourseStableKey(
     val date: String,
     val name: String,
     val slot: String,
     val teacher: String,
 )
 
-private fun PortalCourse.normalizedEventId(): String = eventId?.trim().orEmpty()
+internal fun PortalCourse.normalizedEventId(): String = eventId?.trim().orEmpty()
 private fun String?.norm(): String = this?.trim().orEmpty()
 
 internal fun PortalCourse.portalNodeRange(): Pair<Int, Int>? =
@@ -175,7 +175,7 @@ private fun normalizedClockTime(value: String?): String {
     return runCatching { LocalTime.parse(trimmed).toString().take(5) }.getOrDefault(trimmed)
 }
 
-private fun PortalCourse.slotKey(): String {
+internal fun PortalCourse.slotKey(): String {
     portalNodeRange()?.let { (start, end) -> return "nodes:$start-$end" }
     val start = normalizedClockTime(startTime)
     val end = normalizedClockTime(endTime)
@@ -192,10 +192,10 @@ private fun PortalCourse.exactKey() = ExactKey(
     location = location.norm(),
 )
 
-private fun PortalCourse.stableKey(): StableKey? {
+internal fun PortalCourse.stableKey(): PortalCourseStableKey? {
     val d = date.norm()
     val n = name.norm()
     val s = slotKey()
     if (d.isEmpty() || n.isEmpty() || s.isEmpty()) return null
-    return StableKey(date = d, name = n, slot = s, teacher = teacher.norm())
+    return PortalCourseStableKey(date = d, name = n, slot = s, teacher = teacher.norm())
 }

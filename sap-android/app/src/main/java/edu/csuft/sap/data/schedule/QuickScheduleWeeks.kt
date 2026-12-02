@@ -178,14 +178,27 @@ internal class QuickScheduleWeeks(
         if (sharedCalendar.isEmpty()) syncSharedCalendar(owner)
     }
 
-    fun editCourse(owner: String, target: PortalCourse, edit: PortalCourseEdit) =
-        updateOverrides(owner) { week -> store.saveOverride(owner, week, target, edit) }
+    fun editCourse(
+        owner: String,
+        target: PortalCourse,
+        edit: PortalCourseEdit,
+        week: PortalWeek = _state.value.week,
+        identity: String? = _state.value.identity,
+    ) = updateOverrides(owner, week, identity) { store.saveOverride(owner, it, target, edit) }
 
-    fun hideCourse(owner: String, target: PortalCourse) =
-        updateOverrides(owner) { week -> store.hideCourse(owner, week, target) }
+    fun hideCourse(
+        owner: String,
+        target: PortalCourse,
+        week: PortalWeek = _state.value.week,
+        identity: String? = _state.value.identity,
+    ) = updateOverrides(owner, week, identity) { store.hideCourse(owner, it, target) }
 
-    fun restoreCourse(owner: String, target: PortalCourse) =
-        updateOverrides(owner) { week -> store.restoreCourse(owner, week, target) }
+    fun restoreCourse(
+        owner: String,
+        target: PortalCourse,
+        week: PortalWeek = _state.value.week,
+        identity: String? = _state.value.identity,
+    ) = updateOverrides(owner, week, identity) { store.restoreCourse(owner, it, target) }
 
     fun restoreWeek(owner: String) =
         updateOverrides(owner) { week -> store.restoreWeek(owner, week) }
@@ -229,9 +242,22 @@ internal class QuickScheduleWeeks(
         return true
     }
 
-    private fun updateOverrides(owner: String, mutate: (PortalWeek) -> List<PortalCourseOverride>) {
-        if (!isCurrentOwner(owner) || _state.value.owner != owner) return
-        _state.value = _state.value.copy(overrides = mutate(_state.value.week))
+    private fun updateOverrides(
+        owner: String,
+        week: PortalWeek = _state.value.week,
+        identity: String? = _state.value.identity,
+        mutate: (PortalWeek) -> List<PortalCourseOverride>,
+    ) {
+        val current = _state.value
+        if (!isCurrentOwner(owner) || current.owner != owner || identity == null ||
+            store.selectedIdentity(owner) != identity
+        ) return
+        val overrides = mutate(week)
+        if (current.week == week && current.identity == identity) {
+            _state.value = current.copy(overrides = overrides)
+        } else {
+            _syncRevision.value++
+        }
     }
 
     private fun updateCustomCourses(owner: String, update: () -> List<CustomCourse>?) {

@@ -19,6 +19,101 @@ class QuickScheduleStoreTest {
     private val updated = Instant.parse("2026-12-01T02:30:00Z")
     private val course = PortalCourse("2026-12-01", "数据库", "陈老师", "明理楼101", "08:00", "09:40", "1-2")
 
+    @Test fun marksTheChangedOccurrenceUntilTheNextSuccessfulRefresh() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val original = course.copy(eventId = "same-class")
+        val moved = original.copy(date = "2026-12-02", location = "明理楼202", startTime = "10:00", endTime = "11:40", sections = "3-4")
+        val added = original.copy(eventId = "new-class", date = "2026-12-03")
+
+        val first = requireNotNull(store.saveWeek("sap", session, week, listOf(original), updated))
+        assertTrue(first.changedCourseIndices.orEmpty().isEmpty())
+        val changed = requireNotNull(store.saveWeek("sap", session, week, listOf(added, moved), updated.plusSeconds(30)))
+        assertEquals(setOf(1), changed.changedCourseIndices)
+        assertEquals(changed, open().snapshot("sap", week))
+
+        val sameAgain = requireNotNull(store.saveWeek("sap", session, week, listOf(moved, added), updated.plusSeconds(60)))
+        assertTrue(sameAgain.changedCourseIndices.orEmpty().isEmpty())
+        assertEquals(sameAgain, open().snapshot("sap", week))
+    }
+
+    @Test fun onlyMarksRoomChangesWithAnUnambiguousOccurrenceWhenEventIdsAreUnavailable() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val other = course.copy(location = "明理楼102")
+        val moved = course.copy(location = "明理楼202")
+
+        store.saveWeek("sap", session, week, listOf(course, other), updated)
+        val ambiguous = store.saveWeek("sap", session, week, listOf(moved, other), updated.plusSeconds(30))
+        assertTrue(requireNotNull(ambiguous).changedCourseIndices.orEmpty().isEmpty())
+
+        store.saveWeek("sap", session, week, listOf(course), updated.plusSeconds(60))
+        val unambiguous = store.saveWeek("sap", session, week, listOf(moved), updated.plusSeconds(90))
+        assertEquals(setOf(0), unambiguous?.changedCourseIndices)
+    }
+
+    @Test fun comparesSchoolClockAndSectionValuesWithoutTreatingTheirSpellingAsAChange() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val previous = course.copy(eventId = "stable-id")
+        val reformatted = previous.copy(startTime = "8:00:00", endTime = "09:40:00", sections = "第1～2节")
+
+        store.saveWeek("sap", session, week, listOf(previous), updated)
+        val sameTime = store.saveWeek("sap", session, week, listOf(reformatted), updated.plusSeconds(30))
+        assertTrue(requireNotNull(sameTime).changedCourseIndices.orEmpty().isEmpty())
+
+        val changedTime = store.saveWeek(
+            "sap", session, week, listOf(reformatted.copy(startTime = "08:10")), updated.plusSeconds(60),
+        )
+        assertEquals(setOf(0), changedTime?.changedCourseIndices)
+    }
+
+    @Test fun doesNotMarkAReplacementWithADifferentExplicitEventId() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val previous = course.copy(eventId = "old-id")
+        val replacement = previous.copy(eventId = "different-id", location = "明理楼202")
+
+        store.saveWeek("sap", session, week, listOf(previous), updated)
+        val newWeek = store.saveWeek("sap", session, week, listOf(replacement), updated.plusSeconds(30))
+        assertTrue(requireNotNull(newWeek).changedCourseIndices.orEmpty().isEmpty())
+        assertEquals(listOf(replacement), newWeek.courses)
+    }
+
+    @Test fun aReusedIdAloneDoesNotIdentifyAnUnrelatedNewCourse() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val original = course.copy(eventId = "calendar-id")
+        val unrelated = original.copy(
+            date = "2026-12-04",
+            name = "算法课",
+            teacher = "另一位老师",
+            location = "明理楼202",
+            sections = "5-6",
+        )
+
+        store.saveWeek("sap", session, week, listOf(original), updated)
+        val refreshed = store.saveWeek("sap", session, week, listOf(unrelated), updated.plusSeconds(60))
+        assertTrue(requireNotNull(refreshed).changedCourseIndices.orEmpty().isEmpty())
+    }
+
+    @Test fun aUniqueIdMatchDoesNotMakeTheRemainingSlotMatchAmbiguous() {
+        val store = open()
+        store.saveSession(store.beginLogin("sap"), PortalSession("student", "fixture-token"))
+        val session = requireNotNull(store.session("sap"))
+        val identified = course.copy(eventId = "reliable-id", location = "明理楼102")
+        val moved = course.copy(location = "明理楼202")
+
+        store.saveWeek("sap", session, week, listOf(identified, course), updated)
+        val refreshed = store.saveWeek("sap", session, week, listOf(moved, identified), updated.plusSeconds(60))
+        assertEquals(setOf(0), refreshed?.changedCourseIndices)
+    }
+
     @Test fun reopensTheSavedWeekOnlyForTheSameSapAccountAndPortalIdentity() {
         val store = open()
         val firstSession = PortalSession("student-1", "first-token")

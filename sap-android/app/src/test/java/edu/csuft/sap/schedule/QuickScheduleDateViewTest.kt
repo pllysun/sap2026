@@ -26,6 +26,38 @@ class QuickScheduleDateViewTest {
     private val novCourse = PortalCourse("2026-11-30", "高等数学", "李老师", "明理楼101", "08:00", "09:40", "1-2")
     private val decCourse = PortalCourse("2026-12-01", "数据库", "陈老师", "明理楼202", "10:00", "11:40", "3-4")
 
+    @Test fun editingACalendarCourseUsesItsDateWeekWithoutSwitchingTheWeekGrid() = runTest {
+        val activeSession = signInQuickSchedule(store, "sap", session)
+        val date = LocalDate.of(2026, 12, 9)
+        val dateWeek = PortalWeek.onDate(date)
+        val unslotted = decCourse.copy(date = date.toString(), startTime = "12:20", endTime = "12:45", sections = "")
+        store.saveWeek("sap", activeSession, crossMonthWeek, listOf(decCourse), now)
+        store.saveWeek("sap", activeSession, dateWeek, listOf(unslotted), now)
+        val weeks = QuickScheduleWeeks(store, RecordingPortal(), backgroundScope, now = { now }, isOnline = { false })
+        val calendar = QuickScheduleDateView(store, weeks, backgroundScope, now = { now }, isOnline = { false })
+        weeks.onForeground("sap")
+        calendar.selectDate("sap", date)
+        runCurrent()
+
+        val day = calendar.state.value
+        val displayed = day.dayCourses.single()
+        val editable = requireNotNull(day.editablePortalCourses[displayed.sourceId])
+        assertEquals(unslotted, editable.base)
+
+        weeks.editCourse(
+            "sap", editable.base,
+            PortalCourseEdit(name = unslotted.name, location = "新教室", day = 3, startNode = 3, endNode = 4),
+            dateWeek, day.identity,
+        )
+        runCurrent()
+
+        assertEquals(crossMonthWeek, weeks.state.value.week)
+        assertTrue(store.overrides("sap", crossMonthWeek).isEmpty())
+        assertEquals("新教室", calendar.state.value.dayCourses.single().location)
+        assertEquals(3, calendar.state.value.dayCourses.single().startNode)
+        assertTrue(store.overrides("sap", dateWeek).single().edit != null)
+    }
+
     @Test fun monthViewShowsCachedWeeksDistinguishesUnsyncedFromFreeAndDoesNotPrefetch() = runTest {
         val requestSession = signInQuickSchedule(store, "sap", session)
         store.saveWeek("sap", requestSession, crossMonthWeek, listOf(novCourse, decCourse), Instant.parse("2026-12-01T01:00:00Z"))

@@ -44,7 +44,6 @@ import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
-import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickCalendarDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleCalendar
@@ -65,9 +64,7 @@ import edu.csuft.sap.share.ScheduleShareRenderer
 import edu.csuft.sap.ui.common.OptionSheet
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.colorIndexOf
-import java.time.Instant
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 internal data class QuickCourseEntry(
@@ -75,6 +72,7 @@ internal data class QuickCourseEntry(
     val resolved: ResolvedPortalCourse,
     val display: DisplayCourse,
     val slotted: Boolean,
+    val changed: Boolean,
 )
 
 private data class QuickEditTarget(
@@ -131,7 +129,6 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     val dates = presentation.dates
     val portalByKey = remember(presentation.portalEntries) { presentation.portalEntries.associateBy { it.key } }
     val placedPortal = presentation.placedPortal
-    val unslottedPortal = presentation.unslottedPortal
     val placed = presentation.placed
     val customWeekDisplay = presentation.customWeekDisplay
     val settings = presentation.settings
@@ -158,69 +155,65 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 onNext = { vm.show(owner, week.next()) },
                 onSettings = { showSettings = true },
             )
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            if (week != currentWeek || !calendar.hasCalendar || state.offline ||
+                resolved.modified.isNotEmpty() || state.error != null || state.needsLogin || state.loading
             ) {
-                val updated = snapshot?.let { quickUpdatedTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("来源：学校校园门户，周次按北京时间", style = MaterialTheme.typography.bodySmall)
-                        Text("最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
-                    }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     if (week != currentWeek) {
-                        TextButton(onClick = { vm.goToCurrentWeek(owner) }) { Text("回到本周") }
+                        TextButton(
+                            onClick = { vm.goToCurrentWeek(owner) },
+                            modifier = Modifier.align(Alignment.End),
+                        ) { Text("回到本周") }
                     }
-                    if (!state.needsLogin && state.owner == owner) {
-                        IconButton(onClick = { vm.refreshDisplayedWeek(owner) }) {
-                            Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!calendar.hasCalendar) {
+                        Text(
+                            "未设置开学日期，按实际日期显示",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (state.offline) {
+                        Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (resolved.modified.isNotEmpty()) {
+                        val editedCount = resolved.visible.count { it.isEdited }
+                        val hiddenCount = resolved.hidden.size
+                        val summary = buildList {
+                            if (editedCount > 0) add("已编辑 $editedCount 节")
+                            if (hiddenCount > 0) add("已隐藏 $hiddenCount 节")
+                        }.joinToString(" · ")
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "本周门户课程：$summary",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            TextButton(onClick = { showOverridesDialog = true }) { Text("查看/恢复") }
                         }
                     }
-                }
-                if (!calendar.hasCalendar) {
-                    Text(
-                        "未设置开学日期，按实际日期显示",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (state.offline) {
-                    Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    "课表来自学校校园门户。如有出入，请到学校教务系统核实课程安排。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                if (resolved.modified.isNotEmpty()) {
-                    val editedCount = resolved.visible.count { it.isEdited }
-                    val hiddenCount = resolved.hidden.size
-                    val summary = buildList {
-                        if (editedCount > 0) add("已编辑 $editedCount 节")
-                        if (hiddenCount > 0) add("已隐藏 $hiddenCount 节")
-                    }.joinToString(" · ")
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            "本周门户课程：$summary",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        TextButton(onClick = { showOverridesDialog = true }) { Text("查看/恢复") }
+                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (state.needsLogin) {
+                        OutlinedButton(onClick = { showLogin = true }) {
+                            Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
+                        }
                     }
+                    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                if (state.needsLogin) {
-                    OutlinedButton(onClick = { showLogin = true }) {
-                        Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
-                    }
-                }
-                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            ScheduleWeekHeader(days, dates, settings, today = state.today)
+            ScheduleWeekHeader(days, dates, settings, today = state.today) {
+                if (!state.needsLogin && state.owner == owner) {
+                    IconButton(onClick = { vm.refreshDisplayedWeek(owner) }, modifier = Modifier.fillMaxSize()) {
+                        Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val statusMessage = when {
                     state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
@@ -243,6 +236,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                         settings = settings,
                         weekDates = dates,
                         periods = periods,
+                        highlightedCourseIds = presentation.highlightedCourseIds,
                         onCourseClick = { item ->
                             val portalMatches = placedPortal.filter { entry ->
                                 entry.display.day == item.day &&
@@ -263,16 +257,6 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                             editingCustom = QuickEditTarget(initial = null, day = day, startNode = node)
                         },
                     )
-                    unslottedPortal.filter { it.display.day in days }.forEach { entry ->
-                        val course = entry.resolved.base
-                        TextButton(onClick = { detail = listOf(entry.display) }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                            Text(
-                                listOf(course.date, entry.display.effectiveTiming(periods).label(), entry.display.name)
-                                    .filter(String::isNotBlank)
-                                    .joinToString(" · "),
-                            )
-                        }
-                    }
                     Spacer(Modifier.height(80.dp))
                 }
             }
@@ -345,74 +329,20 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             },
             canRestore = { course -> !course.isCustom && findPortalEntry(course)?.resolved?.isEdited == true },
             restoreLabel = "恢复门户版本",
+            isChanged = { it.sourceId in presentation.highlightedCourseIds },
         )
     }
     editingPortal?.let { target ->
-        Dialog(
-            onDismissRequest = { editingPortal = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                val display = target.display
-                val initial = CustomCourse(
-                    id = target.key,
-                    name = display.name,
-                    teacher = display.teacher,
-                    location = display.location,
-                    day = display.day.coerceIn(1, 7),
-                    startNode = display.startNode.coerceAtLeast(1),
-                    endNode = display.endNode.coerceAtLeast(display.startNode.coerceAtLeast(1)),
-                    weeks = listOf(1),
-                    colorIndex = display.colorIndex,
-                    customColor = display.customColor,
-                )
-                EditCourseScreen(
-                    initial = initial,
-                    prefillDay = initial.day,
-                    prefillStartNode = initial.startNode,
-                    maxWeeks = 1,
-                    visibleWeek = 1,
-                    maxNodes = settings.dailyPeriods,
-                    settings = settings,
-                    showWeekPicker = false,
-                    deleteCopy = EditCourseDeleteCopy(
-                        buttonLabel = "隐藏门户课程",
-                        dialogTitle = "隐藏门户课程？",
-                        dialogMessage = "将从当前周隐藏这节门户课程；门户刷新后若仍确认是同一次课将继续隐藏，可随时恢复门户版本。",
-                        confirmLabel = "隐藏",
-                    ),
-                    restoreLabel = "恢复门户版本",
-                    onRestore = if (target.resolved.isEdited) {
-                        {
-                            vm.restoreCourse(owner, target.resolved.base)
-                            editingPortal = null
-                        }
-                    } else null,
-                    onSave = { saved ->
-                        vm.editCourse(
-                            owner,
-                            target.resolved.base,
-                            PortalCourseEdit(
-                                name = saved.name,
-                                teacher = saved.teacher,
-                                location = saved.location,
-                                day = saved.day,
-                                startNode = saved.startNode,
-                                endNode = saved.endNode,
-                                colorIndex = saved.colorIndex,
-                                customColor = saved.customColor,
-                            ),
-                        )
-                        editingPortal = null
-                    },
-                    onDelete = {
-                        vm.hideCourse(owner, target.resolved.base)
-                        editingPortal = null
-                    },
-                    onBack = { editingPortal = null },
-                )
-            }
-        }
+        QuickPortalCourseEditor(
+            course = target.display,
+            settings = settings,
+            onSave = { vm.editCourse(owner, target.resolved.base, it) },
+            onHide = { vm.hideCourse(owner, target.resolved.base) },
+            onRestore = if (target.resolved.isEdited) {
+                { vm.restoreCourse(owner, target.resolved.base) }
+            } else null,
+            onDismiss = { editingPortal = null },
+        )
     }
     editingCustom?.let { target ->
         Dialog(
@@ -589,6 +519,7 @@ internal data class QuickWeekPresentation(
 ) {
     val placedPortal = portalEntries.filter { it.slotted }
     val unslottedPortal = portalEntries.filterNot { it.slotted }
+    val highlightedCourseIds = placedPortal.filter { it.changed }.mapTo(mutableSetOf()) { it.key }
     val placed = placedPortal.map { it.display } + customWeekDisplay.placed
 }
 
@@ -599,9 +530,11 @@ internal fun quickWeekPresentation(
 ): QuickWeekPresentation {
     val week = state.week
     val periods = state.periodTimes ?: fallbackPeriods
-    val portal = state.resolved.visible.mapIndexed { index, item ->
+    val changedIndices = state.snapshot?.changedCourseIndices.orEmpty()
+    val portal = state.resolved.items.mapIndexedNotNull { index, item ->
+        if (item.isHidden) return@mapIndexedNotNull null
         val key = item.override?.id ?: "base:${item.base.hashCode()}:$index"
-        item.toQuickCourseEntry(key, week, periods)
+        item.toQuickCourseEntry(key, week, periods, changed = index in changedIndices)
     }
     val custom = QuickScheduleWeekCourses.build(
         week = week,
@@ -644,12 +577,11 @@ internal fun quickScheduleShareContent(
     )
 }
 
-internal val quickUpdatedTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)
-
 private fun ResolvedPortalCourse.toQuickCourseEntry(
     key: String,
     week: PortalWeek,
     periods: List<Period>,
+    changed: Boolean,
 ): QuickCourseEntry {
     val edit = override?.edit
     if (edit != null) {
@@ -673,6 +605,7 @@ private fun ResolvedPortalCourse.toQuickCourseEntry(
                 timing = courseTime(periods),
             ),
             slotted = true,
+            changed = changed,
         )
     }
     val day = dateIn(week)?.dayOfWeek?.value ?: 1
@@ -696,5 +629,6 @@ private fun ResolvedPortalCourse.toQuickCourseEntry(
             timing = timing.time,
         ),
         slotted = range != null,
+        changed = changed,
     )
 }
