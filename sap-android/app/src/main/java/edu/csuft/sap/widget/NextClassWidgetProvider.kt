@@ -54,9 +54,9 @@ class NextClassWidgetProvider : AppWidgetProvider() {
                 val ongoing = s != null && e != null && !now.isBefore(s) && now.isBefore(e)
                 views.setTextViewText(R.id.next_label, if (ongoing) "正在上课" else "下一节")
                 views.setTextViewText(R.id.next_name, c.name)
-                val time = (Periods.period(c.startNode)?.start ?: "") + "-" + (Periods.period(c.endNode)?.end ?: "")
+                val time = WidgetRepository.timeRangeLabel(c)
                 val info = listOfNotNull(
-                    time.takeIf { it.length > 1 },
+                    time.takeIf { it.isNotBlank() },
                     c.location.takeIf { it.isNotBlank() }?.let { "@$it" },
                 ).joinToString("  ")
                 views.setTextViewText(R.id.next_info, info)

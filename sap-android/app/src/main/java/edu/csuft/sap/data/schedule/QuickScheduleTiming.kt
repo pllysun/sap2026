@@ -31,26 +31,39 @@ internal fun PortalCourse.resolveTiming(periods: List<Period> = Periods.current)
     }
     val startDefault = Periods.FULL_TEMPLATE.getOrNull((start ?: 0) - 1)
     val endDefault = Periods.FULL_TEMPLATE.getOrNull((end ?: 0) - 1)
-    val reversed = startDefault != null && endDefault != null && startDefault.node > endDefault.node
-    val nodes = if (!reversed && startDefault != null && endDefault != null) startDefault.node..endDefault.node else null
-    if (reversed) return PortalCourseTiming(null, CourseTime(portalStart, portalEnd))
+    val nodes = if (startDefault != null && endDefault != null && startDefault.node <= endDefault.node) {
+        startDefault.node..endDefault.node
+    } else {
+        null
+    }
+    if (nodes == null || startDefault == null || endDefault == null) {
+        return PortalCourseTiming(null, CourseTime(portalStart, portalEnd))
+    }
 
     return PortalCourseTiming(
         nodes,
         CourseTime(
-            startDefault?.customizedIn(periods)?.start?.let(::parseCourseClockTime)
-                ?: portalStart ?: startDefault?.start?.let(::parseCourseClockTime),
-            endDefault?.customizedIn(periods)?.end?.let(::parseCourseClockTime)
-                ?: portalEnd ?: endDefault?.end?.let(::parseCourseClockTime),
+            startDefault.customizedStartIn(periods)
+                ?: portalStart ?: parseCourseClockTime(startDefault.start),
+            endDefault.customizedEndIn(periods)
+                ?: portalEnd ?: parseCourseClockTime(endDefault.end),
         ),
     )
 }
 
-private fun Period.customizedIn(periods: List<Period>): Period? =
-    periods.firstOrNull { it.node == node }?.takeUnless {
-        parseCourseClockTime(it.start) == parseCourseClockTime(start) &&
-            parseCourseClockTime(it.end) == parseCourseClockTime(end)
-    }
+private fun Period.customizedStartIn(periods: List<Period>): LocalTime? {
+    val defaultStart = parseCourseClockTime(start)
+    return periods.firstOrNull { it.node == node }
+        ?.let { parseCourseClockTime(it.start) }
+        ?.takeUnless { it == defaultStart }
+}
+
+private fun Period.customizedEndIn(periods: List<Period>): LocalTime? {
+    val defaultEnd = parseCourseClockTime(end)
+    return periods.firstOrNull { it.node == node }
+        ?.let { parseCourseClockTime(it.end) }
+        ?.takeUnless { it == defaultEnd }
+}
 
 internal fun parseCourseClockTime(value: String): LocalTime? {
     val text = value.trim()

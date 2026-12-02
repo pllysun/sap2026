@@ -109,11 +109,9 @@ private fun CourseDetailItem(course: DisplayCourse, onEdit: (DisplayCourse) -> U
     }
 }
 
-private fun secondLine(c: DisplayCourse): String {
+internal fun secondLine(c: DisplayCourse): String {
     val weeks = c.weeksLabel?.takeIf { it.isNotBlank() } ?: WeekUtil.formatWeeks(c.weeks)
     val sec = "第${c.startNode}-${c.endNode}节"
-    val start = Periods.period(c.startNode)?.start
-    val end = Periods.period(c.endNode)?.end
-    val time = if (start != null && end != null) "（$start-$end）" else ""
+    val time = c.effectiveTiming().label().takeIf { it.isNotBlank() }?.let { "（$it）" } ?: ""
     return listOf(weeks, "$sec$time").filter { it.isNotBlank() }.joinToString(" ｜ ")
 }

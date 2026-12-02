@@ -224,6 +224,9 @@ data class DisplayCourse(
     val timing: CourseTime? = null,
 ) {
     fun occursInWeek(week: Int): Boolean = week > 0 && (week in weeks || (weeks.isEmpty() && WeekUtil.isUnrestricted(weeksLabel)))
+
+    fun effectiveTiming(periods: List<Period> = Periods.current): CourseTime =
+        timing ?: CourseTime.fromPeriods(startNode, endNode, periods)
 }
 
 /** 课表类型：教务学期课表（可重拉刷新） / 自定义课表（另存为，冻结、不被重拉覆盖）。 */

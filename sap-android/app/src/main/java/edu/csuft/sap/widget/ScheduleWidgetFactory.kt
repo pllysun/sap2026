@@ -43,7 +43,7 @@ class ScheduleWidgetFactory(
         val rv = RemoteViews(context.packageName, R.layout.widget_item)
         if (mode != ScheduleWidgetMode.WEEK) {
             rv.setTextViewText(R.id.item_t1, "${c.startNode}-${c.endNode}")
-            rv.setTextViewText(R.id.item_t2, Periods.period(c.startNode)?.start ?: "")
+            rv.setTextViewText(R.id.item_t2, WidgetRepository.startTimeLabel(c))
         } else {
             rv.setTextViewText(R.id.item_t1, dayNames.getOrElse(c.day - 1) { "" })
             rv.setTextViewText(R.id.item_t2, "${c.startNode}-${c.endNode}")
