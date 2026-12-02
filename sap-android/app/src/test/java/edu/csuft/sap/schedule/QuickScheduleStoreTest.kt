@@ -36,6 +36,23 @@ class QuickScheduleStoreTest {
         assertEquals(listOf(course), reopened.snapshot("sap-a", week)?.courses)
     }
 
+    @Test fun aSuccessfulEmptyWeekOnlyClearsThatWeekAndUpdatesItsSuccessTime() {
+        val store = open()
+        val session = PortalSession("student", "fixture-token")
+        val nextWeek = PortalWeek(week.monday.plusWeeks(1))
+        val otherCourse = course.copy(date = "2026-12-08", name = "数据结构")
+        store.saveSession("sap", session)
+        store.saveWeek("sap", session, week, listOf(course), updated)
+        store.saveWeek("sap", session, nextWeek, listOf(otherCourse), updated.plusSeconds(60))
+        val clearedAt = updated.plusSeconds(120)
+
+        val cleared = store.saveWeek("sap", session, nextWeek, emptyList(), clearedAt)
+
+        assertEquals(PortalWeekSnapshot(emptyList(), clearedAt.toEpochMilli()), cleared)
+        assertEquals(PortalWeekSnapshot(listOf(course), updated.toEpochMilli()), open().snapshot("sap", week))
+        assertEquals(PortalWeekSnapshot(emptyList(), clearedAt.toEpochMilli()), open().snapshot("sap", nextWeek))
+    }
+
     @Test fun anUpdateAfterLogoutCannotOverwriteTheStoredWeek() {
         val store = open()
         val session = PortalSession("student", "fixture-token")
@@ -57,5 +74,29 @@ class QuickScheduleStoreTest {
 
         assertNull(open().session("sap"))
         assertEquals(listOf(course), open().snapshot("sap", week)?.courses)
+    }
+
+    @Test fun manualSemesterSettingsArePersistedAndIsolatedPerSapAccountAndPortalIdentity() {
+        val store = open()
+        val student1 = PortalSession("student-1", "token-1")
+        val student2 = PortalSession("student-2", "token-2")
+        store.saveSession("sap-a", student1)
+        store.saveSession("sap-b", PortalSession("student-1", "other-sap-token"))
+
+        val custom = QuickTermSettings(manualStartDate = "2026-09-07", totalWeeks = 18)
+        store.saveTermSettings("sap-a", "2026-2027-1", custom)
+
+        val reopened = open()
+        assertEquals(mapOf("2026-2027-1" to custom), reopened.termSettings("sap-a"))
+        assertEquals(emptyMap<String, QuickTermSettings>(), reopened.termSettings("sap-b"))
+
+        // 切换到同一 SAP 账号下的另一门户身份，不应看到原身份的设置
+        reopened.saveSession("sap-a", student2)
+        assertEquals(emptyMap<String, QuickTermSettings>(), reopened.termSettings("sap-a"))
+
+        // 令牌清除/失效后重新登录原身份，设置仍然保留
+        reopened.clearTokens("sap-a")
+        reopened.saveSession("sap-a", PortalSession("student-1", "token-1-new"))
+        assertEquals(mapOf("2026-2027-1" to custom), open().termSettings("sap-a"))
     }
 }

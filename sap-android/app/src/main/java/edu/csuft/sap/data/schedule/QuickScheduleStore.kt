@@ -36,6 +36,25 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
+    fun termSettings(owner: String): Map<String, QuickTermSettings> {
+        val account = account(owner)
+        return account.identities[account.selectedIdentity]?.termSettings.orEmpty()
+    }
+
+    @Synchronized
+    fun saveTermSettings(owner: String, termKey: String, settings: QuickTermSettings) {
+        val account = account(owner)
+        val identityKey = account.selectedIdentity ?: return
+        val identity = account.identities[identityKey] ?: return
+        val updated = identity.termSettings.orEmpty() + (termKey to settings.copy(
+            totalWeeks = settings.effectiveTotalWeeks,
+        ))
+        save(owner, account.copy(
+            identities = account.identities + (identityKey to identity.copy(termSettings = updated)),
+        ))
+    }
+
+    @Synchronized
     fun saveSession(owner: String, session: PortalSession) {
         val stored = account(owner)
         val wasRevoked = isRevoked(owner)
@@ -99,6 +118,7 @@ internal class QuickScheduleStore(
     private data class SavedIdentity(
         val token: String? = null,
         val weeks: Map<String, PortalWeekSnapshot> = emptyMap(),
+        val termSettings: Map<String, QuickTermSettings>? = null,
     )
 
     companion object {
