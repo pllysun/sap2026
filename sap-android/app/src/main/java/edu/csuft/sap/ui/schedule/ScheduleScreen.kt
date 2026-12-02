@@ -630,7 +630,7 @@ private fun WeekRemarks(remarks: List<Remark>, onClick: (Remark) -> Unit) {
 }
 
 @Composable
-private fun NameDialog(
+internal fun NameDialog(
     title: String,
     hint: String?,
     initial: String,

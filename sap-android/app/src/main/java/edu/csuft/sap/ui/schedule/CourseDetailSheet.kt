@@ -52,6 +52,7 @@ fun CourseDetailSheet(
     onRestore: ((DisplayCourse) -> Unit)? = null,
     canRestore: (DisplayCourse) -> Boolean = { false },
     restoreLabel: String = "恢复默认",
+    timeLabel: (DisplayCourse) -> String? = { null },
 ) {
     ScrollSheet(onDismissRequest = onDismiss) {
         Column(
@@ -81,6 +82,7 @@ fun CourseDetailSheet(
                     onHide = onHide?.takeIf { canHide(c) },
                     onRestore = onRestore?.takeIf { canRestore(c) },
                     restoreLabel = restoreLabel,
+                    timeLabel = timeLabel(c),
                 )
             }
         }
@@ -96,6 +98,7 @@ private fun CourseDetailItem(
     onHide: ((DisplayCourse) -> Unit)?,
     onRestore: ((DisplayCourse) -> Unit)?,
     restoreLabel: String,
+    timeLabel: String?,
 ) {
     val color = course.customColor?.let { customCourseColor(it) } ?: paletteColor(course.colorIndex)
     Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
@@ -116,7 +119,7 @@ private fun CourseDetailItem(
                     }
                 }
                 Text(
-                    secondLine(course),
+                    secondLine(course, timeLabel),
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -155,13 +158,19 @@ private fun CourseDetailItem(
     }
 }
 
-private fun secondLine(c: DisplayCourse): String {
+private fun secondLine(c: DisplayCourse, timeLabel: String?): String {
     val weeks = c.weeksLabel?.takeIf { it.isNotBlank() } ?: WeekUtil.formatWeeks(c.weeks)
     val sec = if (c.startNode > 0 && c.endNode >= c.startNode) {
         val start = Periods.period(c.startNode)?.start
         val end = Periods.period(c.endNode)?.end
-        val time = if (start != null && end != null) "（$start-$end）" else ""
+        val customTime = start != Periods.FULL_TEMPLATE.getOrNull(c.startNode - 1)?.start ||
+            end != Periods.FULL_TEMPLATE.getOrNull(c.endNode - 1)?.end
+        val time = when {
+            timeLabel != null && !customTime -> "（$timeLabel）"
+            start != null && end != null -> "（$start-$end）"
+            else -> ""
+        }
         "第${c.startNode}-${c.endNode}节$time"
-    } else ""
+    } else timeLabel.orEmpty()
     return listOf(weeks, sec).filter { it.isNotBlank() }.joinToString(" ｜ ")
 }

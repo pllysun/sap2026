@@ -46,6 +46,7 @@ import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickCalendarDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleCalendar
+import edu.csuft.sap.data.schedule.QuickScheduleCopy
 import edu.csuft.sap.data.schedule.QuickScheduleWeekCourses
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.data.schedule.QuickTermSettings
@@ -94,7 +95,28 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     var editingPortal by remember(owner, state.identity) { mutableStateOf<QuickCourseEntry?>(null) }
     var editingCustom by remember(owner, state.identity) { mutableStateOf<QuickEditTarget?>(null) }
     var showOverridesDialog by remember(owner, state.identity) { mutableStateOf(false) }
+    var copyDraft by remember(owner, state.identity) { mutableStateOf<QuickScheduleCopy?>(null) }
+    var showCopies by remember(owner, state.identity) { mutableStateOf(false) }
+    var activeCopyId by remember(owner, state.identity) { mutableStateOf<String?>(null) }
+    var copyMessage by remember(owner, state.identity) { mutableStateOf<String?>(null) }
     LaunchedEffect(owner) { vm.open(owner) }
+
+    val scheduleRoot by Graph.scheduleStore.root.collectAsState()
+    val identity = state.identity
+    val activeCopy = state.copies.firstOrNull { it.id == activeCopyId }
+    if (activeCopy != null && identity != null) {
+        QuickScheduleCopyScreen(
+            copy = activeCopy,
+            initialWeek = state.week,
+            sharedSettings = scheduleRoot.displaySettings,
+            onUpdate = { monday, id, course ->
+                vm.updateCopyCourse(owner, identity, activeCopy.id, monday, id, course)
+            },
+            onBack = { activeCopyId = null },
+            modifier = modifier,
+        )
+        return
+    }
 
     val week = state.week
     val calendar = state.calendar
@@ -108,7 +130,6 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
         }
     }
     val portalByKey = remember(portalEntries) { portalEntries.associateBy { it.key } }
-    val scheduleRoot by Graph.scheduleStore.root.collectAsState()
     val baseSettings = remember(scheduleRoot.displaySettings, calendar.totalWeeks) {
         val shared = scheduleRoot.displaySettings
         val base = ScheduleSettings(showWeekend = true, totalWeeks = calendar.totalWeeks)
@@ -162,6 +183,21 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                         selected = calendar.selectedTerm,
                         onSelect = { vm.selectTerm(owner, it) },
                     )
+                }
+                if (identity != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = {
+                            runCatching { vm.prepareCopy(owner) }.onSuccess { draft ->
+                                if (draft != null) copyDraft = draft
+                                else copyMessage = if (calendar.hasCalendar) {
+                                    "当前学期没有已缓存的周"
+                                } else {
+                                    "当前显示周尚未缓存"
+                                }
+                            }.onFailure { copyMessage = "无法读取课表缓存，请重试" }
+                        }) { Text("另存为") }
+                        TextButton(onClick = { showCopies = true }) { Text("课表副本") }
+                    }
                 }
                 WeekNavigation(
                     title = weekHeaderTitle(week, currentWeek, calendar),
@@ -551,6 +587,49 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             editingCustom = null
             showLogin = false
         }
+    }
+    copyDraft?.let { draft ->
+        if (identity != null) NameDialog(
+            title = "另存为新课表",
+            hint = draft.coverageLabel,
+            initial = draft.name,
+            confirmText = "保存",
+            onConfirm = { name ->
+                val saved = runCatching { vm.saveCopy(owner, identity, draft.copy(name = name)) }.getOrDefault(false)
+                if (saved) {
+                    copyDraft = null
+                    activeCopyId = draft.id
+                } else {
+                    copyDraft = null
+                    copyMessage = "无法保存课表副本，请重试"
+                }
+            },
+            onDismiss = { copyDraft = null },
+        )
+    }
+    if (showCopies && state.copies.isNotEmpty()) {
+        OptionSheet(
+            title = "课表副本",
+            options = state.copies,
+            selected = null,
+            label = { it.name },
+            subLabel = { it.coverageLabel },
+            onPick = { activeCopyId = it.id },
+            onDismiss = { showCopies = false },
+        )
+    }
+    val message = copyMessage ?: "当前学生尚无课表副本".takeIf { showCopies && state.copies.isEmpty() }
+    if (message != null) {
+        val dismiss = {
+            copyMessage = null
+            showCopies = false
+        }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("课表副本") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = dismiss) { Text("确定") } },
+        )
     }
 }
 

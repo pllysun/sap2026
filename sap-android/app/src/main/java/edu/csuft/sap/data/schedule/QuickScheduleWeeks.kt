@@ -37,6 +37,7 @@ internal class QuickScheduleWeeks(
         val snapshot: PortalWeekSnapshot? = null,
         val overrides: List<PortalCourseOverride> = emptyList(),
         val customCourses: List<CustomCourse> = emptyList(),
+        val copies: List<QuickScheduleCopy> = emptyList(),
         val loading: Boolean = false,
         val needsLogin: Boolean = false,
         val hasIdentity: Boolean = false,
@@ -141,6 +142,39 @@ internal class QuickScheduleWeeks(
     fun deleteCustomCourse(owner: String, courseId: String) =
         updateCustomCourses(owner) { store.deleteCustomCourse(owner, courseId) }
 
+    fun prepareCopy(owner: String): QuickScheduleCopy? {
+        val current = _state.value
+        val identity = current.identity ?: return null
+        if (current.owner != owner || !isCurrentOwner(owner)) return null
+        return store.prepareCopy(owner, identity, current.calendar, current.week, PortalWeek.containing(now()))
+    }
+
+    fun saveCopy(owner: String, identity: String, copy: QuickScheduleCopy): Boolean =
+        updateCopies(owner, identity) { store.saveCopy(owner, identity, copy) }
+
+    fun updateCopyCourse(
+        owner: String,
+        identity: String,
+        copyId: String,
+        monday: String,
+        courseId: String,
+        course: CustomCourse?,
+    ): Boolean = updateCopies(owner, identity) {
+        store.updateCopyCourse(owner, identity, copyId, monday, courseId, course)
+    }
+
+    private fun updateCopies(
+        owner: String,
+        identity: String,
+        update: () -> List<QuickScheduleCopy>?,
+    ): Boolean {
+        val current = _state.value
+        if (current.owner != owner || current.identity != identity || !isCurrentOwner(owner)) return false
+        val updated = update() ?: return false
+        _state.value = current.copy(copies = updated)
+        return true
+    }
+
     private fun updateOverrides(owner: String, mutate: (PortalWeek) -> List<PortalCourseOverride>) {
         if (!isCurrentOwner(owner) || _state.value.owner != owner) return
         _state.value = _state.value.copy(overrides = mutate(_state.value.week))
@@ -198,6 +232,7 @@ internal class QuickScheduleWeeks(
             snapshot = cached,
             overrides = overrides,
             customCourses = customCourses,
+            copies = identity?.let { store.copies(owner, it) }.orEmpty(),
             needsLogin = session == null,
             hasIdentity = identity != null,
             offline = !isOnline(),

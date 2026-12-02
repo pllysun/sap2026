@@ -10,6 +10,7 @@ import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalSession
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickPortal
+import edu.csuft.sap.data.schedule.QuickScheduleCopy
 import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.di.Graph
@@ -89,6 +90,20 @@ internal class QuickScheduleViewModel(
 
     fun deleteCustomCourse(owner: String, courseId: String) =
         weeks.deleteCustomCourse(owner, courseId)
+
+    fun prepareCopy(owner: String) = weeks.prepareCopy(owner)
+
+    fun saveCopy(owner: String, identity: String, copy: QuickScheduleCopy) =
+        weeks.saveCopy(owner, identity, copy)
+
+    fun updateCopyCourse(
+        owner: String,
+        identity: String,
+        copyId: String,
+        monday: String,
+        courseId: String,
+        course: CustomCourse?,
+    ) = weeks.updateCopyCourse(owner, identity, copyId, monday, courseId, course)
 
     fun close() = weeks.close()
 }

@@ -99,6 +99,81 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
+    fun copies(owner: String, expectedIdentity: String): List<QuickScheduleCopy> {
+        val account = account(owner)
+        return account.identities[expectedIdentity].takeIf { account.selectedIdentity == expectedIdentity }
+            ?.copies.orEmpty()
+    }
+
+    @Synchronized
+    fun prepareCopy(
+        owner: String,
+        expectedIdentity: String,
+        calendar: QuickCalendarDisplay,
+        displayedWeek: PortalWeek,
+        anchorWeek: PortalWeek,
+    ): QuickScheduleCopy? {
+        val account = account(owner)
+        if (account.selectedIdentity != expectedIdentity) return null
+        val identity = account.identities[expectedIdentity] ?: return null
+        return buildQuickScheduleCopy(
+            calendar, displayedWeek, anchorWeek,
+            identity.weeks, identity.overrides.orEmpty(), identity.customCourses.orEmpty(),
+        )
+    }
+
+    @Synchronized
+    fun saveCopy(owner: String, expectedIdentity: String, copy: QuickScheduleCopy): List<QuickScheduleCopy>? =
+        mutateCopies(owner, expectedIdentity) { current ->
+            if (current.any { it.id == copy.id }) current else listOf(copy) + current
+        }
+
+    @Synchronized
+    fun updateCopyCourse(
+        owner: String,
+        expectedIdentity: String,
+        copyId: String,
+        monday: String,
+        courseId: String,
+        course: CustomCourse?,
+    ): List<QuickScheduleCopy>? = mutateCopies(owner, expectedIdentity) { current ->
+        val copy = current.firstOrNull { it.id == copyId } ?: return@mutateCopies null
+        val week = copy.weeks.firstOrNull { it.monday == monday } ?: return@mutateCopies null
+        val previous = week.courses.firstOrNull { it.course.id == courseId }
+        val updatedCourses = if (course == null) {
+            week.courses.filterNot { it.course.id == courseId }
+        } else {
+            val oldSlot = previous?.course
+            val sameSlot = oldSlot != null && oldSlot.day == course.day &&
+                oldSlot.startNode == course.startNode && oldSlot.endNode == course.endNode
+            val updated = QuickScheduleCopyCourse(
+                course.copy(id = courseId, weeks = emptyList()),
+                previous?.portalTime?.takeIf { sameSlot },
+            )
+            if (previous == null) week.courses + updated else week.courses.map {
+                if (it === previous) updated else it
+            }
+        }
+        val updatedCopy = copy.copy(weeks = copy.weeks.map {
+            if (it.monday == monday) it.copy(courses = updatedCourses) else it
+        })
+        current.map { if (it.id == copyId) updatedCopy else it }
+    }
+
+    private fun mutateCopies(
+        owner: String,
+        expectedIdentity: String,
+        transform: (List<QuickScheduleCopy>) -> List<QuickScheduleCopy>?,
+    ): List<QuickScheduleCopy>? {
+        val account = account(owner)
+        if (account.selectedIdentity != expectedIdentity) return null
+        val identity = account.identities[expectedIdentity] ?: return null
+        val updated = transform(identity.copies.orEmpty()) ?: return null
+        save(owner, account.copy(identities = account.identities + (expectedIdentity to identity.copy(copies = updated))))
+        return updated
+    }
+
+    @Synchronized
     fun upsertCustomCourse(owner: String, course: CustomCourse): List<CustomCourse>? =
         mutateCustomCourses(owner, createIdentityIfMissing = true) { current ->
             current.filterNot { it.id == course.id } + course
@@ -213,6 +288,7 @@ internal class QuickScheduleStore(
         val termSettings: Map<String, QuickTermSettings>? = null,
         val overrides: Map<String, List<PortalCourseOverride>>? = emptyMap(),
         val customCourses: List<CustomCourse>? = null,
+        val copies: List<QuickScheduleCopy>? = null,
     )
 
     companion object {
