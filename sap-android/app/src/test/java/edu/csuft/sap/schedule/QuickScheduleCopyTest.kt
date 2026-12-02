@@ -78,7 +78,7 @@ class QuickScheduleCopyTest {
         assertEquals("机房302", first[0].course.location)
         assertEquals(listOf(3, 5, 6), listOf(first[0].course.day, first[0].course.startNode, first[0].course.endNode))
         assertEquals(0xFF224466L, first[0].course.customColor)
-        assertNull(first[0].portalTime)
+        assertEquals(CourseTime.fromPeriods(5, 6).label(), first[0].portalTime)
         assertEquals(0, first[1].course.startNode)
         assertEquals("19:30–21:00", first[1].portalTime)
         assertEquals(custom.customColor, first[2].course.customColor)

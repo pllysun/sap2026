@@ -30,7 +30,7 @@ class QuickScheduleWeeksTest {
 
     @Test fun switchingWeeksRequestsTheTargetWeekAndKeepsLateResponsesInTheirOwnWeek() = runTest {
         store.saveSession(store.beginLogin("sap"), session)
-        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-11-30T01:00:00Z"))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -66,6 +66,9 @@ class QuickScheduleWeeksTest {
     @Test fun aValidEmptyWeekClearsOnlyThatWeekAndUpdatesItsSuccessTime() = runTest {
         store.saveSession(store.beginLogin("sap"), session)
         store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        val oldNextCourse = course.copy(date = "2026-12-08")
+        val requestSession = requireNotNull(store.session("sap"))
+        store.saveWeek("sap", requestSession, nextWeek, listOf(oldNextCourse), now)
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -73,7 +76,7 @@ class QuickScheduleWeeksTest {
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
-        portal.pending[1].complete(emptyList())
+        portal.pending.single().complete(emptyList())
         runCurrent()
 
         assertEquals(nextWeek, weeks.state.value.week)
@@ -229,7 +232,7 @@ class QuickScheduleWeeksTest {
 
     @Test fun returningToAWeekReusesItsRequestAndLateResponsesStayInTheirWeek() = runTest {
         store.saveSession(store.beginLogin("sap"), session)
-        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-12-01T01:00:00Z"))
+        store.saveWeek("sap", requireNotNull(store.session("sap", session.identity)), thisWeek, listOf(course), Instant.parse("2026-11-30T01:00:00Z"))
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
@@ -279,6 +282,8 @@ class QuickScheduleWeeksTest {
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
         weeks.onForeground("sap")
+        runCurrent()
+        portal.pending.single().complete(listOf(course))
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()

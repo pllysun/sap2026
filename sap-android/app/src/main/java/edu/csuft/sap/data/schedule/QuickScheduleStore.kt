@@ -209,6 +209,7 @@ internal class QuickScheduleStore(
         return buildQuickScheduleCopy(
             calendar, displayedWeek, anchorWeek,
             identity.weeks, identity.overrides.orEmpty(), identity.customCourses.orEmpty(),
+            identity.periodTimes ?: Periods.current,
         )
     }
 

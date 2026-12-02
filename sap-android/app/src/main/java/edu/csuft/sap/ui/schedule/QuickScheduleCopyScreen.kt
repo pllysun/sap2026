@@ -31,15 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import edu.csuft.sap.data.schedule.CourseTime
 import edu.csuft.sap.data.schedule.CustomCourse
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PORTAL_ZONE
+import edu.csuft.sap.data.schedule.Period
+import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickScheduleCopy
 import edu.csuft.sap.data.schedule.QuickScheduleCopyCourse
 import edu.csuft.sap.data.schedule.ScheduleDisplaySettings
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.displayPeriodCount
+import edu.csuft.sap.data.schedule.parseCourseClockTime
 import edu.csuft.sap.data.schedule.withDisplaySettings
 import edu.csuft.sap.ui.common.OptionSheet
 import edu.csuft.sap.ui.icons.AppIcons
@@ -67,7 +71,8 @@ internal fun QuickScheduleCopyScreen(
     val days = (1..7).toList()
     val dates = days.map { monday.plusDays((it - 1).toLong()) }
     val coursesById = week.courses.associateBy { it.course.id }
-    val displays = week.courses.map { it.course.asCopyDisplay(monday) }
+    val periods = copy.periodTimes ?: Periods.current
+    val displays = week.courses.map { it.asCopyDisplay(monday, periods) }
     val placed = displays.filter { it.startNode > 0 }
     val base = ScheduleSettings(showWeekend = true)
     val displaySettings = sharedSettings?.let(base::withDisplaySettings) ?: base
@@ -112,6 +117,7 @@ internal fun QuickScheduleCopyScreen(
                     showNowLine = false,
                     settings = settings,
                     weekDates = dates,
+                    periods = periods,
                     onCourseClick = { clicked ->
                         detail = placed.filter {
                             it.day == clicked.day && it.startNode <= clicked.endNode && clicked.startNode <= it.endNode
@@ -151,7 +157,6 @@ internal fun QuickScheduleCopyScreen(
                 coursesById[display.customId]?.let { editor = CopyEditTarget(initial = it) }
                 detail = emptyList()
             },
-            timeLabel = { display -> coursesById[display.customId]?.portalTime?.takeIf(String::isNotBlank) },
             onDismiss = { detail = emptyList() },
         )
     }
@@ -204,17 +209,28 @@ private data class CopyEditTarget(
     val node: Int? = null,
 )
 
-private fun CustomCourse.asCopyDisplay(monday: LocalDate): DisplayCourse = DisplayCourse(
-    name = name,
-    teacher = teacher,
-    location = location,
-    day = day,
-    startNode = startNode,
-    endNode = endNode,
-    weeks = emptyList(),
-    colorIndex = colorIndex,
-    isCustom = true,
-    customId = id,
-    weeksLabel = monday.plusDays((day - 1).toLong()).toString(),
-    customColor = customColor,
-)
+private fun QuickScheduleCopyCourse.asCopyDisplay(monday: LocalDate, periods: List<Period>): DisplayCourse {
+    val times = portalTime?.split('–').orEmpty().mapNotNull(::parseCourseClockTime)
+    val timing = if (times.isEmpty()) {
+        CourseTime.fromPeriods(course.startNode, course.endNode, periods)
+    } else {
+        CourseTime(times.first(), times.getOrNull(1))
+    }
+    return with(course) {
+        DisplayCourse(
+            name = name,
+            teacher = teacher,
+            location = location,
+            day = day,
+            startNode = startNode,
+            endNode = endNode,
+            weeks = emptyList(),
+            colorIndex = colorIndex,
+            isCustom = true,
+            customId = id,
+            weeksLabel = monday.plusDays((day - 1).toLong()).toString(),
+            customColor = customColor,
+            timing = timing,
+        )
+    }
+}

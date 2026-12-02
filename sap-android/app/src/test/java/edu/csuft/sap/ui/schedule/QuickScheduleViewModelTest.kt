@@ -102,7 +102,7 @@ class QuickScheduleViewModelTest {
 
         // Portal refreshes with updated classrooms for both courses.
         portalCourses = listOf(database.copy(location = "明理楼202"), os.copy(location = "明理楼303"))
-        vm.retry("sap-owner")
+        vm.refreshDisplayedWeek("sap-owner")
         advanceUntilIdle()
 
         assertEquals(1, vm.state.value.resolved.visible.size)
@@ -146,7 +146,7 @@ class QuickScheduleViewModelTest {
         assertEquals(listOf("数据库", "算法进阶"), displayNames(vm.state.value))
 
         portalResponse = emptyList()
-        vm.retry("sap-1")
+        vm.refreshDisplayedWeek("sap-1")
         advanceUntilIdle()
         assertEquals(emptyList<PortalCourse>(), vm.state.value.snapshot?.courses)
         assertEquals(listOf("算法进阶"), displayNames(vm.state.value))

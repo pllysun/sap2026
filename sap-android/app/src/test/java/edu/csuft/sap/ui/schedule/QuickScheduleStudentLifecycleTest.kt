@@ -43,7 +43,7 @@ class QuickScheduleStudentLifecycleTest {
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         CurrentAccount.set("sap-a")
-        vm = QuickScheduleViewModel(store, { session, week ->
+        vm = QuickScheduleViewModel({ store }, { session, week ->
             val fetch = Fetch(session, week)
             requests += fetch
             fetch.result.await()

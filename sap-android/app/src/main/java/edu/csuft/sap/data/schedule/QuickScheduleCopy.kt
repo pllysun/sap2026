@@ -2,13 +2,13 @@ package edu.csuft.sap.data.schedule
 
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.UUID
 
 internal data class QuickScheduleCopy(
     val id: String,
     val name: String,
     val weeks: List<QuickScheduleCopyWeek>,
+    val periodTimes: List<Period>? = null,
 ) {
     val coverageLabel: String
         get() {
@@ -44,6 +44,7 @@ internal fun buildQuickScheduleCopy(
     snapshots: Map<String, PortalWeekSnapshot>,
     overridesByWeek: Map<String, List<PortalCourseOverride>>,
     customCourses: List<CustomCourse>,
+    periods: List<Period> = Periods.current,
 ): QuickScheduleCopy? {
     val start = calendar.startDate
     val weeks = snapshots.toSortedMap().mapNotNull { (monday, snapshot) ->
@@ -55,7 +56,7 @@ internal fun buildQuickScheduleCopy(
         if (start == null && week != displayedWeek) return@mapNotNull null
 
         val portal = resolvePortalWeek(snapshot.courses, overridesByWeek[monday].orEmpty())
-            .visible.map { it.freeze() }
+            .visible.map { it.freeze(periods) }
         val activeCustomIds = QuickScheduleWeekCourses.build(
             week = week,
             portalCourses = emptyList(),
@@ -74,16 +75,13 @@ internal fun buildQuickScheduleCopy(
         id = UUID.randomUUID().toString(),
         name = calendar.termLabel?.let { "$it 副本" } ?: "快速课表副本",
         weeks = weeks,
+        periodTimes = periods,
     )
 }
 
-private fun ResolvedPortalCourse.freeze(): QuickScheduleCopyCourse {
+private fun ResolvedPortalCourse.freeze(periods: List<Period>): QuickScheduleCopyCourse {
     val edit = override?.edit
-    val range = base.portalNodeRange()
-    val hasClockTimes = runCatching {
-        LocalTime.parse(base.startTime.trim())
-        LocalTime.parse(base.endTime.trim())
-    }.isSuccess
+    val nodes = base.resolveTiming(periods).nodes
     return QuickScheduleCopyCourse(
         course = CustomCourse(
             id = UUID.randomUUID().toString(),
@@ -91,13 +89,11 @@ private fun ResolvedPortalCourse.freeze(): QuickScheduleCopyCourse {
             teacher = edit?.teacher ?: base.teacher,
             location = edit?.location ?: base.location,
             day = edit?.day ?: WeekUtil.parseDate(base.date)?.dayOfWeek?.value ?: 1,
-            startNode = edit?.startNode ?: range?.first ?: 0,
-            endNode = edit?.endNode ?: range?.second ?: 0,
+            startNode = edit?.startNode ?: nodes?.first ?: 0,
+            endNode = edit?.endNode ?: nodes?.last ?: 0,
             colorIndex = edit?.colorIndex ?: colorIndexOf(base.name),
             customColor = edit?.customColor,
         ),
-        portalTime = QuickScheduleWeekCourses.portalTimeLabel(base).takeIf {
-            edit == null && (range == null || hasClockTimes) && it.isNotBlank()
-        },
+        portalTime = courseTime(periods).label().takeIf(String::isNotBlank),
     )
 }

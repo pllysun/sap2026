@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import edu.csuft.sap.notify.ReminderScheduler
 import edu.csuft.sap.widget.ScheduleWidgetProvider
 
 /** App 使用模式：教务课表、网页登录课表、班级公共课表、快速课表。 */
@@ -188,11 +189,14 @@ object MemberState {
     fun setMode(context: Context, m: AppMode) {
         pendingAcademicOwner = null
         pendingQuickOwner = null
-        val changed = mode != m
+        val previous = mode
         mode = m
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(modeKey(), m.name).apply()
-        if (changed) ScheduleWidgetProvider.notifyChanged(context)
+        if (previous != m) {
+            ScheduleWidgetProvider.notifyChanged(context)
+            if (previous == AppMode.QUICK || m == AppMode.QUICK) ReminderScheduler.reschedule(context)
+        }
     }
 
     /** 设置教务模式底栏是否显示「成绩」（持久化）。 */

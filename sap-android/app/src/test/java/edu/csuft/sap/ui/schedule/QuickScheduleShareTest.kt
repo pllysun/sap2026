@@ -1,11 +1,15 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.data.schedule.CustomCourse
+import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalCourse
+import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalSession
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickPortal
 import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
+import edu.csuft.sap.data.schedule.signInQuickSchedule
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,7 +24,10 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuickScheduleShareTest {
     private val saved = mutableMapOf<String, String>()
-    private val store = QuickScheduleStore(saved::get) { owner, data -> saved[owner] = data }
+    private val store = QuickScheduleStore(
+        saved::get, { owner, data -> saved[owner] = data },
+        isRevoked = { false }, setRevoked = { _, _ -> },
+    )
     private val session = PortalSession("student-1", "fixture-token")
     private val now = Instant.parse("2026-12-01T02:00:00Z")
     private val thisWeek = PortalWeek(LocalDate.of(2026, 11, 30))
@@ -31,11 +38,11 @@ class QuickScheduleShareTest {
 
     @Test
     fun sharesCurrentlyDisplayedWeekDatesAndCourses() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, thisWeek, listOf(thisWeekCourse, unslottedCourse), now)
+        val requestSession = signInQuickSchedule(store, "sap", session)
+        store.saveWeek("sap", requestSession, thisWeek, listOf(thisWeekCourse, unslottedCourse), now)
         val weeks = offlineWeeks(backgroundScope)
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
 
         val content = quickScheduleShareContent(weeks.state.value)
@@ -60,12 +67,12 @@ class QuickScheduleShareTest {
 
     @Test
     fun sharesSelectedCachedWeekAfterFlippingWeeks() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, thisWeek, listOf(thisWeekCourse), now)
-        store.saveWeek("sap", session, nextWeek, listOf(nextWeekCourse), now)
+        val requestSession = signInQuickSchedule(store, "sap", session)
+        store.saveWeek("sap", requestSession, thisWeek, listOf(thisWeekCourse), now)
+        store.saveWeek("sap", requestSession, nextWeek, listOf(nextWeekCourse), now)
         val weeks = offlineWeeks(backgroundScope)
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals(listOf("数据库"), quickScheduleShareContent(weeks.state.value)!!.courses.map { it.name })
 
@@ -91,8 +98,8 @@ class QuickScheduleShareTest {
 
     @Test
     fun sharesEmptySyncedWeekWithBrowsedWeekDates() = runTest {
-        store.saveSession("sap", session)
-        store.saveWeek("sap", session, nextWeek, emptyList(), now)
+        val requestSession = signInQuickSchedule(store, "sap", session)
+        store.saveWeek("sap", requestSession, nextWeek, emptyList(), now)
         val weeks = offlineWeeks(backgroundScope)
 
         weeks.show("sap", nextWeek)
@@ -107,13 +114,38 @@ class QuickScheduleShareTest {
 
     @Test
     fun doesNotBuildShareContentForUnsyncedWeek() = runTest {
-        store.saveSession("sap", session)
+        signInQuickSchedule(store, "sap", session)
         val weeks = offlineWeeks(backgroundScope)
 
         weeks.show("sap", nextWeek)
         runCurrent()
 
         assertNull(quickScheduleShareContent(weeks.state.value))
+    }
+
+    @Test
+    fun sharesVisibleOverridesCustomCoursesAndTheStudentsPeriodTimes() = runTest {
+        val requestSession = signInQuickSchedule(store, "sap", session)
+        val hidden = thisWeekCourse.copy(name = "隐藏课程", sections = "5-6")
+        store.saveWeek("sap", requestSession, thisWeek, listOf(thisWeekCourse, hidden), now)
+        val weeks = offlineWeeks(backgroundScope)
+        weeks.onForeground("sap")
+        weeks.editCourse(
+            "sap", thisWeekCourse, PortalCourseEdit("实际显示的名称", "陈老师", "自习室", 2, 1, 2),
+        )
+        weeks.hideCourse("sap", hidden)
+        weeks.upsertCustomCourse(
+            "sap", CustomCourse(id = "self", name = "自建课", day = 3, startNode = 3, endNode = 4, weeks = listOf(1)),
+        )
+        weeks.savePeriodTimes("sap", session.identity, Periods.FULL_TEMPLATE.map {
+            if (it.node == 1) it.copy(start = "08:25") else it
+        })
+
+        val content = requireNotNull(quickScheduleShareContent(weeks.state.value))
+        assertEquals(listOf("实际显示的名称", "自建课"), content.courses.map { it.name })
+        assertEquals("自习室", content.courses.first().location)
+        assertEquals("08:25", content.courses.first().effectiveTiming().start.toString())
+        assertEquals("08:25", content.periods.first().start)
     }
 
     private fun offlineWeeks(scope: kotlinx.coroutines.CoroutineScope) = QuickScheduleWeeks(
