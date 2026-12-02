@@ -39,15 +39,15 @@ import edu.csuft.sap.ui.common.SyncBar
 import edu.csuft.sap.ui.eval.EvalContent
 import edu.csuft.sap.ui.exam.ExamContent
 
-/** 成绩入口：顶部二级 tab 在「成绩」与「考试安排」间切换。 */
+/** 两种课表模式共用的教务模块，包含成绩、考试和评教。 */
 @Composable
-internal fun GradeScreen(modifier: Modifier = Modifier, gradesOnly: Boolean = false) {
+internal fun GradeScreen(modifier: Modifier = Modifier) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ScreenHeader("成绩")
-        if (!gradesOnly) Segmented(tab, listOf("成绩", "考试", "评教")) { tab = it }
+        Segmented(tab, listOf("成绩", "考试", "评教")) { tab = it }
         Box(Modifier.weight(1f)) {
-            when (if (gradesOnly) 0 else tab) {
+            when (tab) {
                 0 -> GradesContent()
                 1 -> ExamContent()
                 else -> EvalContent()

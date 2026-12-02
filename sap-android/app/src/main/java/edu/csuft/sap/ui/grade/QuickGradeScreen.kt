@@ -40,7 +40,7 @@ internal fun QuickGradeScreen(owner: String, profileVm: ProfileViewModel, onCanc
 
     val result = account
     if (online && hasConsent && result is Outcome.Success && result.data != null) {
-        GradeScreen(gradesOnly = true)
+        GradeScreen()
         return
     }
 
