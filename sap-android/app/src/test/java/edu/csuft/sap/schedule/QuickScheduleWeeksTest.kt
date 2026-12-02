@@ -88,6 +88,33 @@ class QuickScheduleWeeksTest {
             store.snapshot("sap", thisWeek)?.updatedAtMillis)
     }
 
+    @Test fun previewReadsTheTargetWeekCacheWithoutSelectingOrRequestingIt() = runTest {
+        store.saveSession(store.beginLogin("sap"), session)
+        val cached = course.copy(date = "2026-12-07", name = "离散数学")
+        store.saveWeek("sap", requireNotNull(store.session("sap")), nextWeek, listOf(cached), now)
+        val portal = RecordingPortal()
+        val weeks = QuickScheduleWeeks(
+            store, portal, backgroundScope, now = { now },
+            cachedCalendar = { mapOf("2026-2027-1" to "2026-08-31") },
+        )
+        weeks.onForeground("sap")
+        runCurrent()
+
+        val preview = weeks.previewWeek(weeks.state.value, nextWeek)
+        assertEquals(nextWeek, preview.week)
+        assertEquals(15, preview.calendar.teachingWeek)
+        assertEquals(listOf(cached), preview.snapshot?.courses)
+        assertFalse(preview.loading)
+        assertEquals(thisWeek, weeks.state.value.week)
+        assertEquals(listOf(thisWeek), portal.requests)
+
+        weeks.show("sap", nextWeek)
+        runCurrent()
+        assertEquals(listOf(thisWeek, nextWeek), portal.requests)
+        assertEquals(listOf(cached), weeks.state.value.snapshot?.courses)
+        assertTrue(weeks.state.value.loading)
+    }
+
     @Test fun manualRefreshTargetsTheDisplayedWeekAfterAnEarlierSuccessToday() = runTest {
         store.saveSession(store.beginLogin("sap"), session)
         val portal = RecordingPortal()
