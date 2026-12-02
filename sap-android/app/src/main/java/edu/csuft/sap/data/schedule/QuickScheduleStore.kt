@@ -55,6 +55,44 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
+    fun overrides(owner: String, week: PortalWeek): List<PortalCourseOverride> {
+        val account = account(owner)
+        return account.identities[account.selectedIdentity]?.overrides?.get(week.monday.toString()).orEmpty()
+    }
+
+    @Synchronized
+    fun saveOverride(
+        owner: String,
+        week: PortalWeek,
+        target: PortalCourse,
+        edit: PortalCourseEdit,
+    ): List<PortalCourseOverride> = mutateOverrides(owner, week) { existing, base ->
+        upsertPortalOverride(existing, target, edit = edit, hidden = false, currentBase = base)
+    }
+
+    @Synchronized
+    fun hideCourse(
+        owner: String,
+        week: PortalWeek,
+        target: PortalCourse,
+    ): List<PortalCourseOverride> = mutateOverrides(owner, week) { existing, base ->
+        upsertPortalOverride(existing, target, edit = null, hidden = true, currentBase = base)
+    }
+
+    @Synchronized
+    fun restoreCourse(
+        owner: String,
+        week: PortalWeek,
+        target: PortalCourse,
+    ): List<PortalCourseOverride> = mutateOverrides(owner, week) { existing, base ->
+        removePortalOverride(existing, target, currentBase = base)
+    }
+
+    @Synchronized
+    fun restoreWeek(owner: String, week: PortalWeek): List<PortalCourseOverride> =
+        mutateOverrides(owner, week) { _, _ -> emptyList() }
+
+    @Synchronized
     fun saveSession(owner: String, session: PortalSession) {
         val stored = account(owner)
         val wasRevoked = isRevoked(owner)
@@ -103,6 +141,28 @@ internal class QuickScheduleStore(
         save(owner, account.copy(identities = account.identities.withoutTokens()))
     }
 
+    private fun mutateOverrides(
+        owner: String,
+        week: PortalWeek,
+        transform: (existing: List<PortalCourseOverride>, base: List<PortalCourse>) -> List<PortalCourseOverride>,
+    ): List<PortalCourseOverride> {
+        val account = account(owner)
+        val identityId = account.selectedIdentity ?: return emptyList()
+        val identity = account.identities[identityId] ?: return emptyList()
+        val weekKey = week.monday.toString()
+        val allOverrides = identity.overrides.orEmpty()
+        val existing = allOverrides[weekKey].orEmpty()
+        val base = identity.weeks[weekKey]?.courses.orEmpty()
+        val updated = transform(existing, base)
+        val nextOverrides = if (updated.isEmpty()) allOverrides - weekKey else allOverrides + (weekKey to updated)
+        if (nextOverrides != allOverrides) {
+            save(owner, account.copy(identities = account.identities + (identityId to identity.copy(
+                overrides = nextOverrides,
+            ))))
+        }
+        return updated
+    }
+
     private fun account(owner: String): SavedAccount =
         read(owner)?.let { runCatching { gson.fromJson(it, SavedAccount::class.java) }.getOrNull() } ?: SavedAccount()
 
@@ -119,6 +179,7 @@ internal class QuickScheduleStore(
         val token: String? = null,
         val weeks: Map<String, PortalWeekSnapshot> = emptyMap(),
         val termSettings: Map<String, QuickTermSettings>? = null,
+        val overrides: Map<String, List<PortalCourseOverride>>? = emptyMap(),
     )
 
     companion object {

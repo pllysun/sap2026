@@ -4,26 +4,45 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.schedule.PortalCourse
+import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalSession
 import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickPortal
+import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.di.Graph
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** 把快速课表的翻周状态接到应用依赖和 ViewModel 生命周期上。 */
-internal class QuickScheduleViewModel : ViewModel() {
-    private val weeks = QuickScheduleWeeks(
-        store = Graph.quickScheduleStore,
-        portal = QuickPortal { session, week ->
-            withContext(Dispatchers.IO) { Graph.quickScheduleClient.fetchWeek(session, week) }
-        },
-        scope = viewModelScope,
+internal class QuickScheduleViewModel(
+    storeProvider: () -> QuickScheduleStore,
+    fetchWeek: suspend (PortalSession, PortalWeek) -> List<PortalCourse>,
+    now: () -> Instant = Instant::now,
+    isOnline: () -> Boolean = { true },
+    cachedCalendar: () -> Map<String, String> = { emptyMap() },
+    refreshCalendar: suspend () -> Map<String, String> = { cachedCalendar() },
+) : ViewModel() {
+    constructor() : this(
+        storeProvider = { Graph.quickScheduleStore },
+        fetchWeek = { session, week -> withContext(Dispatchers.IO) { Graph.quickScheduleClient.fetchWeek(session, week) } },
+        now = Instant::now,
         isOnline = { ConnectivityState.online },
-        isCurrentOwner = { CurrentAccount.key == it },
         cachedCalendar = { Graph.academicCalendarRepository.cached() },
         refreshCalendar = { Graph.academicCalendarRepository.dates() },
+    )
+
+    private val weeks = QuickScheduleWeeks(
+        store = storeProvider(),
+        portal = QuickPortal { session, week -> fetchWeek(session, week) },
+        scope = viewModelScope,
+        now = now,
+        isOnline = isOnline,
+        isCurrentOwner = { CurrentAccount.key == it },
+        cachedCalendar = cachedCalendar,
+        refreshCalendar = refreshCalendar,
     )
 
     val state = weeks.state
@@ -44,6 +63,18 @@ internal class QuickScheduleViewModel : ViewModel() {
     fun retry(owner: String) = weeks.retry(owner)
 
     fun authenticated(owner: String, session: PortalSession) = weeks.authenticated(owner, session)
+
+    fun editCourse(owner: String, target: PortalCourse, edit: PortalCourseEdit) =
+        weeks.editCourse(owner, target, edit)
+
+    fun hideCourse(owner: String, target: PortalCourse) =
+        weeks.hideCourse(owner, target)
+
+    fun restoreCourse(owner: String, target: PortalCourse) =
+        weeks.restoreCourse(owner, target)
+
+    fun restoreWeek(owner: String) =
+        weeks.restoreWeek(owner)
 
     fun close() = weeks.close()
 }
