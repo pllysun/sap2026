@@ -59,18 +59,36 @@ class QuickScheduleClientTest {
     }
 
     @Test fun aSuccessfulEmptyWeekDiffersFromAMalformedSchedule() = runBlocking {
-        val client = client(
-            mutableListOf(),
-            """{"code":0,"data":{"schedule":{}}}""",
-            """{"code":0,"data":{}}""",
-            """{"code":0,"data":{"schedule":{"error":"unavailable"}}}""",
-        )
         val week = PortalWeek.containing(Instant.parse("2026-12-01T04:00:00Z"))
         val session = PortalSession("identity", "fixture-token")
+        for (response in listOf(
+            """{"code":0,"data":null}""",
+            """{"code":0,"data":{"schedule":{}}}""",
+            """{"code":"0","data":null}""",
+            """{"code":0,"data":{"schedule":{"2026-12-01":{"calendarList":[]}}}}""",
+        )) {
+            assertEquals(response, emptyList<PortalCourse>(), client(mutableListOf(), response).fetchWeek(session, week))
+        }
+    }
 
-        assertEquals(emptyList<PortalCourse>(), client.fetchWeek(session, week))
-        repeat(2) {
-            assertTrue(runCatching { client.fetchWeek(session, week) }.exceptionOrNull() is PortalRequestException)
+    @Test fun unrecognizableScheduleResponsesNeverBecomeASuccessfulEmptyWeek() = runBlocking {
+        val week = PortalWeek(LocalDate.of(2026, 11, 30))
+        val session = PortalSession("identity", "fixture-token")
+        for (response in listOf(
+            """{"code":0}""",
+            """{"data":null}""",
+            """{"code":0,"data":{}}""",
+            """{"code":0,"data":{"schedule":null}}""",
+            """{"code":0,"data":{"schedule":[]}}""",
+            """{"code":0,"data":{"schedule":[{}]}}""",
+            """{"data":{"schedule":[]}}""",
+            """{"code":0,"data":{"schedule":{"error":"unavailable"}}}""",
+            """{"code":0,"data":{"schedule":{"2026-12-01":{"calendarList":{}}}}}""",
+            """{"code":0,"data":{"schedule":{"2026-12-01":{"calendarList":[{}]}}}}""",
+        )) {
+            val client = client(mutableListOf(), response)
+            val error = runCatching { client.fetchWeek(session, week) }.exceptionOrNull() as? PortalRequestException
+            assertEquals(response, "学校返回的课表格式异常", error?.userMessage)
         }
     }
 
@@ -114,7 +132,7 @@ class QuickScheduleClientTest {
         val session = PortalSession("identity", "fixture-token")
         for (status in listOf(401, 403)) {
             val httpFailure = client(mutableListOf(), "{}") { status }
-            val portalFailure = client(mutableListOf(), """{"code":$status}""")
+            val portalFailure = client(mutableListOf(), """{"code":$status,"data":null}""")
             for (client in listOf(httpFailure, portalFailure)) {
                 val failure = runCatching { client.fetchWeek(session, week) }.exceptionOrNull() as PortalRequestException
                 assertTrue(failure.sessionExpired)
