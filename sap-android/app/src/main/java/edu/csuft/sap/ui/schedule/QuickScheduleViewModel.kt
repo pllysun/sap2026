@@ -14,8 +14,11 @@ import edu.csuft.sap.data.schedule.PortalWeek
 import edu.csuft.sap.data.schedule.QuickPortal
 import edu.csuft.sap.data.schedule.QuickScheduleCopy
 import edu.csuft.sap.data.schedule.QuickScheduleStore
+import edu.csuft.sap.data.schedule.QuickScheduleDateView
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.di.Graph
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,7 +54,10 @@ internal class QuickScheduleViewModel(
         refreshCalendar = refreshCalendar,
     )
 
+    private val dateView = QuickScheduleDateView(store, weeks, viewModelScope, now, isOnline, isCurrentOwner)
+
     val state = weeks.state
+    val calendarState = dateView.state
 
     fun onForeground(owner: String) = weeks.onForeground(owner)
 
@@ -120,5 +126,17 @@ internal class QuickScheduleViewModel(
         course: CustomCourse?,
     ) = weeks.updateCopyCourse(owner, identity, copyId, monday, courseId, course)
 
-    fun close() = weeks.close()
+    fun openCalendarMonth(owner: String, month: YearMonth) = dateView.openMonth(owner, month)
+
+    fun selectCalendarDate(owner: String, date: LocalDate) = dateView.selectDate(owner, date)
+
+    fun retryCalendarDate(owner: String) = dateView.retryDate(owner)
+
+    fun authenticatedCalendar(attempt: QuickScheduleStore.LoginAttempt, session: PortalSession) =
+        dateView.authenticated(attempt, session)
+
+    fun close() {
+        weeks.close()
+        dateView.close()
+    }
 }

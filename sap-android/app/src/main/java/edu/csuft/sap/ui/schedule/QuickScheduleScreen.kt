@@ -264,7 +264,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                     )
                 }
                 Text("来源：学校校园门户，周次按北京时间", style = MaterialTheme.typography.bodySmall)
-                val updated = snapshot?.let { successfulTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
+                val updated = snapshot?.let { quickUpdatedTime.format(Instant.ofEpochMilli(it.updatedAtMillis)) }
                 Text("最近成功更新：${updated ?: "尚未同步"}", style = MaterialTheme.typography.bodySmall)
                 if (state.offline) {
                     Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
@@ -803,7 +803,7 @@ private fun weekPositionLabel(week: PortalWeek, current: PortalWeek): String {
     }
 }
 
-private val successfulTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)
+internal val quickUpdatedTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(PORTAL_ZONE)
 
 private fun ResolvedPortalCourse.toQuickCourseEntry(
     key: String,

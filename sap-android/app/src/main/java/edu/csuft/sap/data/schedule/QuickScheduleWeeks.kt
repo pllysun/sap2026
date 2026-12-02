@@ -65,6 +65,9 @@ internal class QuickScheduleWeeks(
 
     private val requests = mutableMapOf<RequestKey, PendingRequest>()
     private var requestId = 0L
+    private val syncErrors = mutableMapOf<RequestKey, String>()
+    private val _syncRevision = MutableStateFlow(0L)
+    val syncRevision = _syncRevision.asStateFlow()
     private var sharedCalendar: Map<String, String> = emptyMap()
     private var selectedTerm: String? = null
     private var calendarJob: Job? = null
@@ -107,6 +110,26 @@ internal class QuickScheduleWeeks(
     }
 
     fun show(owner: String, week: PortalWeek) = display(owner, week)
+
+    fun fetchIfUncached(owner: String, week: PortalWeek) {
+        if (!isCurrentOwner(owner) || !isOnline() || store.snapshot(owner, week) != null) return
+        val session = store.session(owner) ?: return
+        request(owner, session, week)
+    }
+
+    fun isSyncing(owner: String, identity: String, week: PortalWeek) =
+        requests[RequestKey(owner, identity, week)]?.job?.isActive == true
+
+    fun syncError(owner: String, identity: String, week: PortalWeek) =
+        syncErrors[RequestKey(owner, identity, week)]
+
+    fun calendarFor(owner: String, week: PortalWeek, termSettings: Map<String, QuickTermSettings>): QuickCalendarDisplay {
+        val visible = _state.value
+        if (visible.owner == owner && visible.week == week) return visible.calendar
+        return QuickScheduleCalendar.resolve(
+            sharedCalendar.ifEmpty(cachedCalendar), termSettings, null, week, week.monday,
+        )
+    }
 
     fun goToCurrentWeek(owner: String) {
         if (!isCurrentOwner(owner)) return
@@ -269,6 +292,8 @@ internal class QuickScheduleWeeks(
     fun close() {
         requests.values.forEach { it.job.cancel() }
         requests.clear()
+        syncErrors.clear()
+        _syncRevision.value++
         calendarJob?.cancel()
         calendarJob = null
         selectedTerm = null
@@ -282,6 +307,8 @@ internal class QuickScheduleWeeks(
         requests.keys.filter { it.owner == owner && it.identity == identity }.forEach { key ->
             requests.remove(key)?.job?.cancel()
         }
+        syncErrors.keys.removeAll { it.owner == owner && it.identity == identity }
+        _syncRevision.value++
     }
 
     private fun display(owner: String, week: PortalWeek, refresh: Boolean = true) {
@@ -343,6 +370,7 @@ internal class QuickScheduleWeeks(
         val key = RequestKey(owner, session.identity, week)
         if (requests[key]?.job?.isActive == true) return
 
+        syncErrors.remove(key)
         val id = ++requestId
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -365,23 +393,29 @@ internal class QuickScheduleWeeks(
                 val portalError = e as? PortalRequestException
                 if (portalError?.sessionExpired == true) {
                     if (!store.expireSession(owner, session)) return@launch
-                    requests.remove(key)
                     cancelRequests(owner, session.identity)
+                    syncErrors[key] = portalError.userMessage
+                    _syncRevision.value++
                     if (isCurrentOwner(owner) && _state.value.owner == owner && _state.value.identity == session.identity) {
                         _state.value = _state.value.copy(loading = false, needsLogin = true, error = portalError.userMessage)
                     }
-                } else if (shouldUpdate(owner, session.identity, week)) {
-                    _state.value = _state.value.copy(
-                        loading = false,
-                        error = portalError?.userMessage ?: "获取该周课表失败，请检查网络后重试",
-                    )
+                } else {
+                    val message = portalError?.userMessage ?: "获取该周课表失败，请检查网络后重试"
+                    syncErrors[key] = message
+                    if (shouldUpdate(owner, session.identity, week)) {
+                        _state.value = _state.value.copy(loading = false, error = message)
+                    }
                 }
             } finally {
-                if (requests[key]?.id == id) requests.remove(key)
+                if (requests[key]?.id == id) {
+                    requests.remove(key)
+                    _syncRevision.value++
+                }
             }
         }
         requests[key] = PendingRequest(id, job)
         job.start()
+        _syncRevision.value++
     }
 
     private fun shouldUpdate(owner: String, identity: String, week: PortalWeek) =
