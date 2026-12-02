@@ -34,7 +34,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals(listOf(thisWeek), portal.requests)
         weeks.show("sap", nextWeek)
@@ -69,7 +69,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
@@ -92,7 +92,7 @@ class QuickScheduleWeeksTest {
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { clock })
         val nextCourse = course.copy(date = "2026-12-08", name = "数据结构")
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         portal.pending.single().complete(listOf(course))
         runCurrent()
@@ -128,7 +128,7 @@ class QuickScheduleWeeksTest {
         var clock = now
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { clock })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         weeks.refreshDisplayedWeek("sap")
         runCurrent()
         assertEquals(listOf(thisWeek), portal.requests)
@@ -213,7 +213,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now }, isOnline = { false })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals(emptyList<PortalWeek>(), portal.requests)
         assertEquals(listOf(course), weeks.state.value.snapshot?.courses)
@@ -233,7 +233,7 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
@@ -263,7 +263,7 @@ class QuickScheduleWeeksTest {
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now },
             isCurrentOwner = { it == currentOwner })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         currentOwner = "other"
         portal.pending.single().complete(listOf(course))
@@ -278,11 +278,11 @@ class QuickScheduleWeeksTest {
         val portal = RecordingPortal()
         val weeks = QuickScheduleWeeks(store, portal, backgroundScope, now = { now })
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         weeks.show("sap", nextWeek)
         runCurrent()
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
 
         assertEquals(nextWeek, weeks.state.value.week)
@@ -355,7 +355,7 @@ class QuickScheduleWeeksTest {
             cachedCalendar = { calendar },
         )
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals("2026-2027-1", weeks.state.value.calendar.selectedTerm)
         assertEquals(14, weeks.state.value.calendar.teachingWeek)
@@ -392,7 +392,7 @@ class QuickScheduleWeeksTest {
             refreshCalendar = { refreshed.await() },
         )
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertEquals(14, weeks.state.value.calendar.teachingWeek)
 
@@ -425,7 +425,7 @@ class QuickScheduleWeeksTest {
             refreshCalendar = { emptyMap() },
         )
 
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         portal.pending.single().complete(listOf(course))
         runCurrent()
@@ -456,7 +456,7 @@ class QuickScheduleWeeksTest {
         )
 
         // 离线启动时无校历
-        weeks.open("sap")
+        weeks.onForeground("sap")
         runCurrent()
         assertFalse(weeks.state.value.calendar.hasCalendar)
         assertTrue(weeks.state.value.hasIdentity)

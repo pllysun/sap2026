@@ -53,12 +53,12 @@ internal class QuickScheduleViewModel(
 
     val state = weeks.state
 
-    fun open(owner: String) = weeks.open(owner)
+    fun onForeground(owner: String) = weeks.onForeground(owner)
 
     fun show(owner: String, week: PortalWeek) = weeks.show(owner, week)
 
     fun shiftWeek(owner: String, deltaWeeks: Long) {
-        val current = state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.containing(Instant.now())
+        val current = state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.onDate(state.value.today)
         weeks.show(owner, PortalWeek(current.monday.plusWeeks(deltaWeeks)))
     }
 

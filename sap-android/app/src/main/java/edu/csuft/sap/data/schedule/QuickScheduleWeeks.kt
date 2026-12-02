@@ -1,6 +1,7 @@
 package edu.csuft.sap.data.schedule
 
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -32,6 +33,7 @@ internal class QuickScheduleWeeks(
 ) {
     data class State(
         val week: PortalWeek,
+        val today: LocalDate,
         val owner: String? = null,
         val identity: String? = null,
         val snapshot: PortalWeekSnapshot? = null,
@@ -54,10 +56,10 @@ internal class QuickScheduleWeeks(
             get() = calendar.startDate?.toString()
     }
 
-    private val _state = MutableStateFlow(State(week = PortalWeek.containing(now())))
+    private val _state = MutableStateFlow(emptyState())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private data class RequestKey(val owner: String, val week: PortalWeek)
+    private data class RequestKey(val owner: String, val identity: String, val week: PortalWeek)
 
     private class PendingRequest(val id: Long, val job: Job)
 
@@ -67,16 +69,41 @@ internal class QuickScheduleWeeks(
     private var selectedTerm: String? = null
     private var calendarJob: Job? = null
 
-    fun open(owner: String) {
-        // 同一账号重新进入页面时保留学生正在浏览的周；换账号或首次进入才定位本周。
-        if (_state.value.owner == owner) {
-            if (sharedCalendar.isEmpty()) syncSharedCalendar(owner)
+    fun onForeground(owner: String) {
+        if (!isCurrentOwner(owner)) return
+        val current = _state.value
+        val sameOwner = current.owner == owner
+        if (!sameOwner) {
+            close()
+            sharedCalendar = cachedCalendar()
+        }
+        val sameStudent = sameOwner && current.identity == store.selectedIdentity(owner)
+        checkCurrentWeek(owner, keepDisplayedWeek = sameStudent)
+        syncSharedCalendar(owner)
+    }
+
+    private fun checkCurrentWeek(owner: String, keepDisplayedWeek: Boolean = false) {
+        val today = today()
+        val week = PortalWeek.onDate(today)
+        val updatedOn = store.snapshot(owner, week)?.let {
+            Instant.ofEpochMilli(it.updatedAtMillis).atZone(PORTAL_ZONE).toLocalDate()
+        }
+        val refresh = updatedOn == null || updatedOn.isBefore(today)
+        if (keepDisplayedWeek && !refresh) {
+            _state.value = _state.value.copy(
+                today = today,
+                offline = !isOnline(),
+                needsLogin = store.session(owner) == null,
+            )
             return
         }
         selectedTerm = null
-        sharedCalendar = cachedCalendar()
-        display(owner, PortalWeek.containing(now()))
-        syncSharedCalendar(owner)
+        display(owner, week, refresh = refresh)
+    }
+
+    private fun emptyState(): State {
+        val today = today()
+        return State(week = PortalWeek.onDate(today), today = today)
     }
 
     fun show(owner: String, week: PortalWeek) = display(owner, week)
@@ -195,9 +222,7 @@ internal class QuickScheduleWeeks(
     fun selectIdentity(owner: String, identity: String) {
         if (!isCurrentOwner(owner) || store.selectedIdentity(owner) == identity) return
         if (!store.selectIdentity(owner, identity)) return
-        cancelRequests(owner)
-        selectedTerm = null
-        display(owner, PortalWeek.containing(now()))
+        checkCurrentWeek(owner)
     }
 
     fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
@@ -220,7 +245,7 @@ internal class QuickScheduleWeeks(
         val previousIdentity = store.selectedIdentity(owner)
         store.saveSession(owner, session)
         if (previousIdentity != session.identity) selectedTerm = null
-        cancelRequests(owner)
+        cancelRequests(owner, session.identity)
         val week = if (previousIdentity == session.identity) displayedWeek(owner) else PortalWeek.containing(now())
         display(owner, week)
     }
@@ -231,19 +256,19 @@ internal class QuickScheduleWeeks(
         calendarJob?.cancel()
         calendarJob = null
         selectedTerm = null
-        _state.value = State(week = PortalWeek.containing(now()))
+        _state.value = emptyState()
     }
 
     private fun displayedWeek(owner: String): PortalWeek =
         _state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.containing(now())
 
-    private fun cancelRequests(owner: String) {
-        requests.keys.filter { it.owner == owner }.forEach { key ->
+    private fun cancelRequests(owner: String, identity: String) {
+        requests.keys.filter { it.owner == owner && it.identity == identity }.forEach { key ->
             requests.remove(key)?.job?.cancel()
         }
     }
 
-    private fun display(owner: String, week: PortalWeek) {
+    private fun display(owner: String, week: PortalWeek, refresh: Boolean = true) {
         if (!isCurrentOwner(owner)) return
         if (sharedCalendar.isEmpty()) sharedCalendar = cachedCalendar()
         val identity = store.selectedIdentity(owner)
@@ -256,10 +281,12 @@ internal class QuickScheduleWeeks(
             owner = owner,
             identity = identity,
             week = week,
+            today = today(),
             snapshot = cached,
             overrides = overrides,
             customCourses = customCourses,
             copies = identity?.let { store.copies(owner, it) }.orEmpty(),
+            loading = session != null && requests[RequestKey(owner, session.identity, week)]?.job?.isActive == true,
             needsLogin = session == null,
             hasIdentity = identity != null,
             offline = !isOnline(),
@@ -268,7 +295,7 @@ internal class QuickScheduleWeeks(
             settings = identity?.let { store.settings(owner, it) },
             periodTimes = identity?.let { store.periodTimes(owner, it) },
         )
-        if (session == null || _state.value.offline) return
+        if (!refresh || session == null || _state.value.offline) return
         request(owner, session, week)
     }
 
@@ -296,8 +323,8 @@ internal class QuickScheduleWeeks(
     private fun today() = now().atZone(PORTAL_ZONE).toLocalDate()
 
     private fun request(owner: String, session: PortalSession, week: PortalWeek) {
-        if (isShowing(owner, week)) _state.value = _state.value.copy(loading = true)
-        val key = RequestKey(owner, week)
+        if (isShowing(owner, session.identity, week)) _state.value = _state.value.copy(loading = true)
+        val key = RequestKey(owner, session.identity, week)
         if (requests[key]?.job?.isActive == true) return
 
         val id = ++requestId
@@ -306,9 +333,9 @@ internal class QuickScheduleWeeks(
                 val courses = portal.fetchWeek(session, week)
                 if (requests[key]?.id != id) return@launch
                 val snapshot = store.saveWeek(owner, session, week, courses, now())
-                if (shouldUpdate(owner, week)) {
+                if (snapshot != null && shouldUpdate(owner, session.identity, week)) {
                     _state.value = _state.value.copy(
-                        snapshot = snapshot ?: _state.value.snapshot,
+                        snapshot = snapshot,
                         overrides = store.overrides(owner, week),
                         loading = false,
                         needsLogin = false,
@@ -321,7 +348,7 @@ internal class QuickScheduleWeeks(
                 if (requests[key]?.id != id) return@launch
                 val expired = (e as? PortalRequestException)?.sessionExpired == true
                 if (expired) store.expireSession(owner, session)
-                if (shouldUpdate(owner, week)) {
+                if (shouldUpdate(owner, session.identity, week)) {
                     _state.value = _state.value.copy(
                         loading = false,
                         needsLogin = expired || store.session(owner) == null,
@@ -337,9 +364,9 @@ internal class QuickScheduleWeeks(
         job.start()
     }
 
-    private fun shouldUpdate(owner: String, week: PortalWeek) =
-        isCurrentOwner(owner) && isShowing(owner, week)
+    private fun shouldUpdate(owner: String, identity: String, week: PortalWeek) =
+        isCurrentOwner(owner) && isShowing(owner, identity, week)
 
-    private fun isShowing(owner: String, week: PortalWeek) =
-        _state.value.owner == owner && _state.value.week == week
+    private fun isShowing(owner: String, identity: String, week: PortalWeek) =
+        _state.value.owner == owner && _state.value.identity == identity && _state.value.week == week
 }

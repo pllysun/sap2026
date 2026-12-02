@@ -58,18 +58,19 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
-    fun session(owner: String): PortalSession? {
+    fun session(owner: String, identity: String? = null): PortalSession? {
         if (isRevoked(owner)) return null
         val account = account(owner)
-        val identity = account.selectedIdentity ?: return null
-        val token = account.identities[identity]?.token ?: return null
-        return PortalSession(identity, token)
+        val selected = identity ?: account.selectedIdentity ?: return null
+        val saved = account.identities[selected] ?: return null
+        val token = saved.token ?: return null
+        return PortalSession(selected, token, saved.label)
     }
 
     @Synchronized
-    fun snapshot(owner: String, week: PortalWeek): PortalWeekSnapshot? {
+    fun snapshot(owner: String, week: PortalWeek, identity: String? = null): PortalWeekSnapshot? {
         val account = account(owner)
-        return account.identities[account.selectedIdentity]?.weeks?.get(week.monday.toString())
+        return account.identities[identity ?: account.selectedIdentity]?.weeks?.get(week.monday.toString())
     }
 
     @Synchronized

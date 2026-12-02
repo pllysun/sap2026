@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,8 +87,10 @@ private data class QuickEditTarget(
 @Composable
 internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modifier: Modifier = Modifier) {
     val current by vm.state.collectAsState()
-    val currentWeek = remember { PortalWeek.containing(Instant.now()) }
-    val state = current.takeIf { it.owner == owner } ?: QuickScheduleWeeks.State(week = currentWeek)
+    val state = current.takeIf { it.owner == owner } ?: LocalDate.now(PORTAL_ZONE).let { today ->
+        QuickScheduleWeeks.State(week = PortalWeek.onDate(today), today = today)
+    }
+    val currentWeek = PortalWeek.onDate(state.today)
     var showLogin by remember(owner) { mutableStateOf(false) }
     var showReminders by remember(owner) { mutableStateOf(false) }
     var showStudents by remember(owner) { mutableStateOf(false) }
@@ -99,15 +100,14 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     var showTermSettings by remember(owner) { mutableStateOf(false) }
     var showStartDatePicker by remember(owner) { mutableStateOf(false) }
     var showTotalWeeksPicker by remember(owner) { mutableStateOf(false) }
-    var detail by remember(owner, state.identity) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
-    var editingPortal by remember(owner, state.identity) { mutableStateOf<QuickCourseEntry?>(null) }
+    var detail by remember(owner, state.identity, state.week) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
+    var editingPortal by remember(owner, state.identity, state.week) { mutableStateOf<QuickCourseEntry?>(null) }
     var editingCustom by remember(owner, state.identity) { mutableStateOf<QuickEditTarget?>(null) }
     var showOverridesDialog by remember(owner, state.identity) { mutableStateOf(false) }
     var copyDraft by remember(owner, state.identity) { mutableStateOf<QuickScheduleCopy?>(null) }
     var showCopies by remember(owner, state.identity) { mutableStateOf(false) }
     var activeCopyId by remember(owner, state.identity) { mutableStateOf<String?>(null) }
     var copyMessage by remember(owner, state.identity) { mutableStateOf<String?>(null) }
-    LaunchedEffect(owner) { vm.open(owner) }
 
     val scheduleRoot by Graph.scheduleStore.root.collectAsState()
     val identity = state.identity
@@ -299,7 +299,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            ScheduleWeekHeader(days, dates, settings, today = LocalDate.now(PORTAL_ZONE))
+            ScheduleWeekHeader(days, dates, settings, today = state.today)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val statusMessage = when {
                     state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null

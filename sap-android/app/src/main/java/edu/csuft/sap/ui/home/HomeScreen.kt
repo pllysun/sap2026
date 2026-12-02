@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.csuft.sap.data.account.AccountManager
 import edu.csuft.sap.data.account.AppMode
@@ -135,9 +138,16 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     // 完整 App 能力账号检查更新；真实角色不参与界面文案。
     val updateVm: UpdateViewModel = viewModel()
     val context = LocalContext.current
-    val owner by CurrentAccount.uid.collectAsState()
-    LaunchedEffect(mode, owner) {
-        if (mode != AppMode.QUICK || owner == null) quickScheduleVm.close()
+    val owner = CurrentAccount.uid.collectAsState().value
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(mode, owner, lifecycle, ConnectivityState.online) {
+        if (mode == AppMode.QUICK && owner != null) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                quickScheduleVm.onForeground(owner)
+            }
+        } else {
+            quickScheduleVm.close()
+        }
     }
     MemberState.pendingQuickOwner?.takeIf { it == owner }?.let { requestedOwner ->
         if (Graph.quickScheduleStore.selectedIdentity(requestedOwner) != null) {

@@ -108,7 +108,9 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
         when (result) {
             is PortalLoginResult.Authenticated -> {
                 clearMfa()
-                onAuthenticated(result.session)
+                val session = result.session
+                val label = if (sms) "手机号尾号 ${mobile.takeLast(4)}" else username.trim()
+                onAuthenticated(PortalSession(session.identity, session.token, session.label ?: label))
             }
             is PortalLoginResult.ChooseIdentity -> {
                 challenge = null
