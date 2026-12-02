@@ -76,7 +76,6 @@ class QuickScheduleStoreTest {
         assertEquals(listOf(course), open().snapshot("sap", week)?.courses)
     }
 
-<<<<<<< HEAD
     @Test fun manualSemesterSettingsArePersistedAndIsolatedPerSapAccountAndPortalIdentity() {
         val store = open()
         val student1 = PortalSession("student-1", "token-1")

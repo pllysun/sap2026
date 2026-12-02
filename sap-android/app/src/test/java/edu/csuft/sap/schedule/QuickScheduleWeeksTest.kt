@@ -15,7 +15,13 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuickScheduleWeeksTest {
     private val saved = mutableMapOf<String, String>()
-    private val store = QuickScheduleStore(saved::get) { owner, data -> saved[owner] = data }
+    private val revoked = mutableSetOf<String>()
+    private val store = QuickScheduleStore(
+        read = saved::get,
+        write = { owner, data -> saved[owner] = data },
+        isRevoked = revoked::contains,
+        setRevoked = { owner, blocked -> if (blocked) revoked.add(owner) else revoked.remove(owner) },
+    )
     private val session = PortalSession("student-1", "fixture-token")
     private val now = Instant.parse("2026-12-01T02:00:00Z")
     private val thisWeek = PortalWeek(LocalDate.of(2026, 11, 30))
