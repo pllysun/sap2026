@@ -27,6 +27,8 @@ internal class QuickScheduleWeeks(
     private val now: () -> Instant = Instant::now,
     private val isOnline: () -> Boolean = { true },
     private val isCurrentOwner: (String) -> Boolean = { true },
+    private val cachedCalendar: () -> Map<String, String> = { emptyMap() },
+    private val refreshCalendar: suspend () -> Map<String, String> = { cachedCalendar() },
 ) {
     data class State(
         val week: PortalWeek,
@@ -34,8 +36,10 @@ internal class QuickScheduleWeeks(
         val snapshot: PortalWeekSnapshot? = null,
         val loading: Boolean = false,
         val needsLogin: Boolean = false,
+        val hasIdentity: Boolean = false,
         val offline: Boolean = false,
         val error: String? = null,
+        val calendar: QuickCalendarDisplay = QuickCalendarDisplay(),
     )
 
     private val _state = MutableStateFlow(State(week = PortalWeek.containing(now())))
@@ -47,21 +51,76 @@ internal class QuickScheduleWeeks(
 
     private val requests = mutableMapOf<RequestKey, PendingRequest>()
     private var requestId = 0L
+    private var sharedCalendar: Map<String, String> = emptyMap()
+    private var selectedTerm: String? = null
+    private var calendarJob: Job? = null
 
     fun open(owner: String) {
         // 同一账号重新进入页面时保留学生正在浏览的周；换账号或首次进入才定位本周。
-        if (_state.value.owner == owner) return
+        if (_state.value.owner == owner) {
+            if (sharedCalendar.isEmpty()) syncSharedCalendar(owner)
+            return
+        }
+        selectedTerm = null
+        sharedCalendar = cachedCalendar()
         display(owner, PortalWeek.containing(now()))
+        syncSharedCalendar(owner)
     }
 
     fun show(owner: String, week: PortalWeek) = display(owner, week)
 
-    fun retry(owner: String) = display(owner, displayedWeek(owner))
+    fun goToCurrentWeek(owner: String) {
+        if (!isCurrentOwner(owner)) return
+        selectedTerm = null
+        display(owner, PortalWeek.containing(now()))
+    }
+
+    fun selectTerm(owner: String, term: String) {
+        if (!isCurrentOwner(owner)) return
+        selectedTerm = term
+        val targetWeek = QuickScheduleCalendar.targetWeekForTerm(
+            sharedCalendar = sharedCalendar,
+            personalSettings = store.termSettings(owner),
+            term = term,
+            today = today(),
+        ) ?: displayedWeek(owner)
+        display(owner, targetWeek)
+    }
+
+    fun selectTeachingWeek(owner: String, teachingWeek: Int) {
+        if (!isCurrentOwner(owner)) return
+        val resolved = resolveCalendar(owner, displayedWeek(owner))
+        val startDate = resolved.startDate ?: return
+        val target = QuickScheduleCalendar.weekForTeachingWeek(
+            startDate = startDate,
+            teachingWeek = teachingWeek.coerceIn(1, resolved.totalWeeks),
+        )
+        display(owner, target)
+    }
+
+    fun updateTermSettings(owner: String, manualStartDate: String?, totalWeeks: Int) {
+        if (!isCurrentOwner(owner)) return
+        val week = displayedWeek(owner)
+        val resolved = resolveCalendar(owner, week)
+        if (resolved.selectedTerm != null) selectedTerm = resolved.selectedTerm
+        val termKey = QuickScheduleCalendar.settingsKeyFor(resolved.selectedTerm)
+        store.saveTermSettings(owner, termKey, QuickTermSettings(manualStartDate, totalWeeks))
+        if (_state.value.owner == owner) {
+            _state.value = _state.value.copy(calendar = resolveCalendar(owner, week))
+        }
+    }
+
+    fun retry(owner: String) {
+        display(owner, displayedWeek(owner))
+        if (sharedCalendar.isEmpty()) syncSharedCalendar(owner)
+    }
 
     /** 门户登录成功后接入该账号，并重新请求当前正在显示的周。 */
     fun authenticated(owner: String, session: PortalSession) {
         if (!isCurrentOwner(owner)) return
+        val previousIdentity = store.selectedIdentity(owner)
         store.saveSession(owner, session)
+        if (previousIdentity != session.identity) selectedTerm = null
         cancelRequests(owner)
         display(owner, displayedWeek(owner))
     }
@@ -69,6 +128,9 @@ internal class QuickScheduleWeeks(
     fun close() {
         requests.values.forEach { it.job.cancel() }
         requests.clear()
+        calendarJob?.cancel()
+        calendarJob = null
+        selectedTerm = null
         _state.value = State(week = PortalWeek.containing(now()))
     }
 
@@ -85,16 +147,42 @@ internal class QuickScheduleWeeks(
         if (!isCurrentOwner(owner)) return
         val cached = store.snapshot(owner, week)
         val session = store.session(owner)
+        val calendar = resolveCalendar(owner, week)
         _state.value = State(
             owner = owner,
             week = week,
             snapshot = cached,
             needsLogin = session == null,
+            hasIdentity = store.selectedIdentity(owner) != null,
             offline = !isOnline(),
+            calendar = calendar,
         )
         if (session == null || _state.value.offline) return
         request(owner, session, week)
     }
+
+    private fun syncSharedCalendar(owner: String) {
+        calendarJob?.cancel()
+        if (!isOnline()) return
+        calendarJob = scope.launch {
+            val latest = runCatching { refreshCalendar() }.getOrElse { return@launch }
+            sharedCalendar = latest
+            if (isCurrentOwner(owner) && _state.value.owner == owner) {
+                _state.value = _state.value.copy(calendar = resolveCalendar(owner, _state.value.week))
+            }
+        }
+    }
+
+    private fun resolveCalendar(owner: String, week: PortalWeek): QuickCalendarDisplay =
+        QuickScheduleCalendar.resolve(
+            sharedCalendar = sharedCalendar,
+            personalSettings = store.termSettings(owner),
+            selectedTerm = selectedTerm,
+            week = week,
+            today = today(),
+        )
+
+    private fun today() = now().atZone(PORTAL_ZONE).toLocalDate()
 
     private fun request(owner: String, session: PortalSession, week: PortalWeek) {
         if (isShowing(owner, week)) _state.value = _state.value.copy(loading = true)

@@ -235,6 +235,153 @@ class QuickScheduleWeeksTest {
         assertFalse(weeks.state.value.needsLogin)
     }
 
+    @Test fun sharedCalendarDisplaysTeachingWeekAndSwitchingTermRequestsTargetWeek() = runTest {
+        store.saveSession("sap", session)
+        val portal = RecordingPortal()
+        val calendar = mapOf(
+            "2025-2026-2" to "2026-02-23",
+            "2026-2027-1" to "2026-08-31",
+            "2026-2027-2" to "2027-02-22",
+        )
+        val weeks = QuickScheduleWeeks(
+            store = store,
+            portal = portal,
+            scope = backgroundScope,
+            now = { now },
+            cachedCalendar = { calendar },
+        )
+
+        weeks.open("sap")
+        runCurrent()
+        assertEquals("2026-2027-1", weeks.state.value.calendar.selectedTerm)
+        assertEquals(14, weeks.state.value.calendar.teachingWeek)
+        assertEquals(listOf(thisWeek), portal.requests)
+
+        // 切到未来学期 → 定位该学期第 1 周（2027-02-22）并发出请求
+        weeks.selectTerm("sap", "2026-2027-2")
+        runCurrent()
+        val springWeek1 = PortalWeek(LocalDate.of(2027, 2, 22))
+        assertEquals("2026-2027-2", weeks.state.value.calendar.selectedTerm)
+        assertEquals(1, weeks.state.value.calendar.teachingWeek)
+        assertEquals(springWeek1, weeks.state.value.week)
+        assertEquals(listOf(thisWeek, springWeek1), portal.requests)
+
+        // 选该学期第 3 周 → 定位 2027-03-08 并发出请求
+        weeks.selectTeachingWeek("sap", 3)
+        runCurrent()
+        val springWeek3 = PortalWeek(LocalDate.of(2027, 3, 8))
+        assertEquals(3, weeks.state.value.calendar.teachingWeek)
+        assertEquals(springWeek3, weeks.state.value.week)
+        assertEquals(listOf(thisWeek, springWeek1, springWeek3), portal.requests)
+    }
+
+    @Test fun manualStartDateAndTotalWeeksUpdateTeachingWeekAndSurviveSharedCalendarRefresh() = runTest {
+        store.saveSession("sap", session)
+        val portal = RecordingPortal()
+        val refreshed = CompletableDeferred<Map<String, String>>()
+        val weeks = QuickScheduleWeeks(
+            store = store,
+            portal = portal,
+            scope = backgroundScope,
+            now = { now },
+            cachedCalendar = { mapOf("2026-2027-1" to "2026-08-31") },
+            refreshCalendar = { refreshed.await() },
+        )
+
+        weeks.open("sap")
+        runCurrent()
+        assertEquals(14, weeks.state.value.calendar.teachingWeek)
+
+        weeks.updateTermSettings("sap", manualStartDate = "2026-09-07", totalWeeks = 18)
+        assertEquals(13, weeks.state.value.calendar.teachingWeek)
+        assertEquals(18, weeks.state.value.calendar.totalWeeks)
+        assertTrue(weeks.state.value.calendar.isManualStartDate)
+
+        // 共享校历后台刷新返回不同开学日时，不能覆盖用户手动设置
+        refreshed.complete(mapOf("2026-2027-1" to "2026-08-24"))
+        runCurrent()
+        assertEquals(13, weeks.state.value.calendar.teachingWeek)
+        assertEquals(LocalDate.of(2026, 9, 7), weeks.state.value.calendar.startDate)
+
+        // 清除手动开学日后恢复跟随共享校历（2026-08-24 → 第 15 周）
+        weeks.updateTermSettings("sap", manualStartDate = null, totalWeeks = 18)
+        assertEquals(15, weeks.state.value.calendar.teachingWeek)
+        assertFalse(weeks.state.value.calendar.isManualStartDate)
+    }
+
+    @Test fun missingCalendarAndStartDateStillDisplaysCoursesByPortalDates() = runTest {
+        store.saveSession("sap", session)
+        val portal = RecordingPortal()
+        val weeks = QuickScheduleWeeks(
+            store = store,
+            portal = portal,
+            scope = backgroundScope,
+            now = { now },
+            cachedCalendar = { emptyMap() },
+            refreshCalendar = { emptyMap() },
+        )
+
+        weeks.open("sap")
+        runCurrent()
+        portal.pending.single().complete(listOf(course))
+        runCurrent()
+
+        assertFalse(weeks.state.value.calendar.hasCalendar)
+        assertNull(weeks.state.value.calendar.selectedTerm)
+        assertNull(weeks.state.value.calendar.teachingWeek)
+        assertEquals(thisWeek, weeks.state.value.week)
+        assertEquals(listOf(course), weeks.state.value.snapshot?.courses)
+    }
+
+    @Test fun returningToCurrentWeekResetsSelectedTermAndRetryRefreshesCalendarAfterOfflineStart() = runTest {
+        store.saveSession("sap", session)
+        val portal = RecordingPortal()
+        var online = false
+        val remoteCalendar = mapOf(
+            "2026-2027-1" to "2026-08-31",
+            "2026-2027-2" to "2027-02-22",
+        )
+        val weeks = QuickScheduleWeeks(
+            store = store,
+            portal = portal,
+            scope = backgroundScope,
+            now = { now },
+            isOnline = { online },
+            cachedCalendar = { emptyMap() },
+            refreshCalendar = { remoteCalendar },
+        )
+
+        // 离线启动时无校历
+        weeks.open("sap")
+        runCurrent()
+        assertFalse(weeks.state.value.calendar.hasCalendar)
+        assertTrue(weeks.state.value.hasIdentity)
+
+        // 恢复联网后点击重试，应补刷共享校历并显示当前学期与教学周
+        online = true
+        weeks.retry("sap")
+        runCurrent()
+        assertEquals("2026-2027-1", weeks.state.value.calendar.selectedTerm)
+        assertEquals(14, weeks.state.value.calendar.teachingWeek)
+
+        // 切到未来学期后再点“回到本周”，应恢复到当前学期与本周
+        weeks.selectTerm("sap", "2026-2027-2")
+        runCurrent()
+        assertEquals("2026-2027-2", weeks.state.value.calendar.selectedTerm)
+        weeks.goToCurrentWeek("sap")
+        runCurrent()
+        assertEquals("2026-2027-1", weeks.state.value.calendar.selectedTerm)
+        assertEquals(14, weeks.state.value.calendar.teachingWeek)
+        assertEquals(thisWeek, weeks.state.value.week)
+
+        // 切换到另一个门户身份后，不继承上一身份选中的学期
+        weeks.selectTerm("sap", "2026-2027-2")
+        runCurrent()
+        weeks.authenticated("sap", PortalSession("student-2", "token-2"))
+        runCurrent()
+        assertEquals("2026-2027-1", weeks.state.value.calendar.selectedTerm)
+    }
+
     private class RecordingPortal : QuickPortal {
         val requests = mutableListOf<PortalWeek>()
         val pending = mutableListOf<CompletableDeferred<List<PortalCourse>>>()

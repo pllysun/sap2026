@@ -22,6 +22,8 @@ internal class QuickScheduleViewModel : ViewModel() {
         scope = viewModelScope,
         isOnline = { ConnectivityState.online },
         isCurrentOwner = { CurrentAccount.key == it },
+        cachedCalendar = { Graph.academicCalendarRepository.cached() },
+        refreshCalendar = { Graph.academicCalendarRepository.dates() },
     )
 
     val state = weeks.state
@@ -29,6 +31,15 @@ internal class QuickScheduleViewModel : ViewModel() {
     fun open(owner: String) = weeks.open(owner)
 
     fun show(owner: String, week: PortalWeek) = weeks.show(owner, week)
+
+    fun goToCurrentWeek(owner: String) = weeks.goToCurrentWeek(owner)
+
+    fun selectTerm(owner: String, term: String) = weeks.selectTerm(owner, term)
+
+    fun selectTeachingWeek(owner: String, teachingWeek: Int) = weeks.selectTeachingWeek(owner, teachingWeek)
+
+    fun updateTermSettings(owner: String, manualStartDate: String?, totalWeeks: Int) =
+        weeks.updateTermSettings(owner, manualStartDate, totalWeeks)
 
     fun retry(owner: String) = weeks.retry(owner)
 
