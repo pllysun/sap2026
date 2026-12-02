@@ -90,6 +90,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     val currentWeek = remember { PortalWeek.containing(Instant.now()) }
     val state = current.takeIf { it.owner == owner } ?: QuickScheduleWeeks.State(week = currentWeek)
     var showLogin by remember(owner) { mutableStateOf(false) }
+    var showReminders by remember(owner) { mutableStateOf(false) }
     var showStudents by remember(owner) { mutableStateOf(false) }
     var showPeriodTimes by remember(owner, state.identity) { mutableStateOf(false) }
     var showAppearance by remember(owner, state.identity) { mutableStateOf(false) }
@@ -185,6 +186,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("快速课表", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { showReminders = true }) { Text("提醒") }
                     if (state.hasIdentity) {
                         TextButton(onClick = { showTermSettings = true }) { Text("学期设置") }
                     }
@@ -585,6 +587,18 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                     showOverridesDialog = false
                 }) { Text("全部恢复") }
             },
+        )
+    }
+    if (showReminders) {
+        AlertDialog(
+            onDismissRequest = { showReminders = false },
+            title = { Text("课前提醒") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ScheduleReminderSettings()
+                }
+            },
+            confirmButton = { TextButton(onClick = { showReminders = false }) { Text("完成") } },
         )
     }
     if (showStudents) {

@@ -4,11 +4,16 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import edu.csuft.sap.data.account.AppMode
+import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.account.MemberState
+import edu.csuft.sap.data.schedule.PORTAL_ZONE
+import edu.csuft.sap.data.schedule.Periods
+import edu.csuft.sap.di.Graph
 import edu.csuft.sap.widget.WidgetRepository
-import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /** 上课提醒的本地设置（全局，与账号/课表无关）。通知提醒与弹窗提醒可独立开关、并存。 */
 object ReminderPrefs {
@@ -31,7 +36,7 @@ object ReminderPrefs {
 }
 
 /**
- * 上课提醒调度：用 [AlarmManager] 为「今日剩余的课」各排一个课前 N 分钟的精确闹钟，
+ * 上课提醒调度：用 [AlarmManager] 为「今日和明日的课」各排一个课前 N 分钟的精确闹钟，
  * 并排一个次日 00:05 的「重排」闹钟滚动续期。App 进后台、开机、数据变化时调用 [reschedule]。
  * 注意：国产 ROM 的省电策略可能延迟/拦截后台闹钟，必要时引导用户关闭对本 App 的电池优化。
  */
@@ -43,90 +48,89 @@ object ReminderScheduler {
     private const val MAX_SLOTS = 32
     private const val RESCHEDULE_CODE = 18999
 
+    private const val EXTRA_QUICK_OWNER = "quick_owner"
+    private const val EXTRA_QUICK_IDENTITY = "quick_identity"
+
+    @Synchronized
     fun reschedule(context: Context) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        // 先取消旧的（固定 requestCode 区间）
-        for (i in 0 until MAX_SLOTS) am.cancel(showIntent(context, BASE_CODE + i, null))
+        for (slot in 0 until MAX_SLOTS) {
+            val old = PendingIntent.getBroadcast(
+                context, BASE_CODE + slot, reminderIntent(context),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            ) ?: continue
+            am.cancel(old)
+            old.cancel()
+        }
 
-        // 始终排一个次日凌晨的“重排”闹钟，滚动续期
-        scheduleRearm(context, am)
-
+        val owner = activeQuickOwner()
+        val now = ZonedDateTime.now(if (owner != null) PORTAL_ZONE else ZoneId.systemDefault())
+        scheduleRearm(context, am, now)
         if (!ReminderPrefs.anyEnabled(context)) return
 
-        val data = WidgetRepository.load(context)
-        if (!data.bound) return
-        val lead = ReminderPrefs.leadMinutes(context).toLong()
-        val now = LocalDateTime.now()
-        val today = LocalDate.now()
-        var slot = 0
-        // 排「今天 + 明天」两天：晚上设置的“次日早课”当天已过、只靠次日 00:05 重排易漏
-        // （rearm 没准时触发就收不到）；提前把明天的也排上，更稳。
-        dayLoop@ for (dayOffset in 0L..1L) {
-            val date = today.plusDays(dayOffset)
-            for (c in WidgetRepository.coursesOn(data, date)) {
-                if (slot >= MAX_SLOTS) break@dayLoop
-                val start = WidgetRepository.startTime(c) ?: continue
-                val end = WidgetRepository.endTime(c)
-                val startDateTime = LocalDateTime.of(date, start)
-                val triggerAt = startDateTime.minusMinutes(lead)
-                if (triggerAt.isBefore(now)) continue // 已过，跳过
-                val info = ReminderInfo(
-                    name = c.name,
-                    location = c.location,
-                    startText = hhmm(start),
-                    endText = end?.let { hhmm(it) }.orEmpty(),
-                    startMillis = startDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                    lead = lead.toInt(),
+        val lead = ReminderPrefs.leadMinutes(context)
+        val identity: String?
+        val reminders = if (owner != null) {
+            val plan = runCatching {
+                planQuickScheduleReminders(
+                    Graph.quickScheduleStore, owner, now, lead, Graph.academicCalendarRepository.cached(), Periods.current,
                 )
-                val pi = showIntent(context, BASE_CODE + slot, info)
-                val atMillis = triggerAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                try {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
-                } catch (_: SecurityException) {
-                    am.set(AlarmManager.RTC_WAKEUP, atMillis, pi) // 无精确闹钟权限时退化
-                }
-                slot++
+            }.getOrNull() ?: return
+            identity = plan.identity
+            plan.reminders
+        } else {
+            identity = null
+            val data = WidgetRepository.load(context)
+            if (!data.bound) return
+            planReminders(now, lead) { date ->
+                WidgetRepository.coursesOn(data, date).map { ReminderCourse(it.name, it.location, WidgetRepository.courseTime(it)) }
             }
+        }
+
+        reminders.take(MAX_SLOTS).forEachIndexed { slot, reminder ->
+            val intent = reminderIntent(context).apply {
+                putExtra(EXTRA_QUICK_OWNER, owner)
+                putExtra(EXTRA_QUICK_IDENTITY, identity)
+                putExtra("name", reminder.name)
+                putExtra("location", reminder.location)
+                putExtra("start", reminder.startText)
+                putExtra("end", reminder.endText)
+                putExtra("startMillis", reminder.startMillis)
+                putExtra("lead", reminder.leadMinutes)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(context, BASE_CODE + slot, intent, flags())
+            setAlarm(am, reminder.triggerAtMillis, pendingIntent)
         }
     }
 
-    private fun hhmm(t: LocalTime): String = "%02d:%02d".format(t.hour, t.minute)
+    internal fun activeQuickOwner(): String? =
+        CurrentAccount.uid.value?.takeIf { it != "_" && MemberState.mode == AppMode.QUICK }
 
-    private fun scheduleRearm(context: Context, am: AlarmManager) {
-        val next = LocalDateTime.of(LocalDate.now().plusDays(1), LocalTime.of(0, 5))
-        val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    internal fun isCurrentReminder(intent: Intent): Boolean {
+        val owner = activeQuickOwner()
+        if (intent.getStringExtra(EXTRA_QUICK_OWNER) != owner) return false
+        if (owner == null) return true
+        val identity = intent.getStringExtra(EXTRA_QUICK_IDENTITY) ?: return false
+        return runCatching { Graph.quickScheduleStore.selectedIdentity(owner) == identity }.getOrDefault(false)
+    }
+
+    private fun scheduleRearm(context: Context, am: AlarmManager, now: ZonedDateTime) {
+        val next = now.toLocalDate().plusDays(1).atTime(LocalTime.of(0, 5)).atZone(now.zone)
         val intent = Intent(context, ReminderReceiver::class.java).apply { action = ACTION_RESCHEDULE }
         val pi = PendingIntent.getBroadcast(context, RESCHEDULE_CODE, intent, flags())
+        setAlarm(am, next.toInstant().toEpochMilli(), pi)
+    }
+
+    private fun setAlarm(am: AlarmManager, at: Long, intent: PendingIntent) {
         try {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
         } catch (_: SecurityException) {
-            am.set(AlarmManager.RTC_WAKEUP, at, pi)
+            am.set(AlarmManager.RTC_WAKEUP, at, intent)
         }
     }
 
-    private fun showIntent(context: Context, code: Int, info: ReminderInfo?): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            action = ACTION_SHOW
-            if (info != null) {
-                putExtra("name", info.name)
-                putExtra("location", info.location)
-                putExtra("start", info.startText)
-                putExtra("end", info.endText)
-                putExtra("startMillis", info.startMillis)
-                putExtra("lead", info.lead)
-            }
-        }
-        return PendingIntent.getBroadcast(context, code, intent, flags())
-    }
+    private fun reminderIntent(context: Context) =
+        Intent(context, ReminderReceiver::class.java).apply { action = ACTION_SHOW }
 
     private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 }
-
-private data class ReminderInfo(
-    val name: String,
-    val location: String,
-    val startText: String,   // HH:mm
-    val endText: String,     // HH:mm（可能为空）
-    val startMillis: Long,   // 上课开始时刻（用于算“还有几分钟”）
-    val lead: Int,           // 配置的提前分钟（startMillis 不可用时兜底）
-)

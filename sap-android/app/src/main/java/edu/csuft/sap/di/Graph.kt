@@ -24,6 +24,7 @@ import edu.csuft.sap.data.schedule.ScheduleStore
 import edu.csuft.sap.data.schedule.ClassScheduleCache
 import edu.csuft.sap.data.schedule.QuickScheduleClient
 import edu.csuft.sap.data.schedule.QuickScheduleStore
+import edu.csuft.sap.notify.ReminderScheduler
 import edu.csuft.sap.ui.theme.ThemeState
 import edu.csuft.sap.update.UpdateRepository
 import kotlinx.coroutines.CoroutineScope
@@ -98,7 +99,11 @@ object Graph {
         val api = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token })
         probeApi = ApiClient.create(BuildConfig.BASE_URL, { tokenStore.token },
             connectTimeoutSec = 3, readTimeoutSec = 3)
-        quickScheduleStore = QuickScheduleStore.encrypted(appContext)
+        quickScheduleStore = QuickScheduleStore.encrypted(appContext) { owner ->
+            appScope.launch(Dispatchers.Main) {
+                if (ReminderScheduler.activeQuickOwner() == owner) ReminderScheduler.reschedule(appContext)
+            }
+        }
         quickScheduleClient = QuickScheduleClient(
             OkHttpClient.Builder()
                 .followRedirects(false)
@@ -120,7 +125,9 @@ object Graph {
         jwRepository = JwRepository(api)
         mcpKeyRepository = McpKeyRepository(api)
         classScheduleRepository = ClassScheduleRepository(api, context)
-        academicCalendarRepository = edu.csuft.sap.data.repository.AcademicCalendarRepository(context, probeApi)
+        academicCalendarRepository = edu.csuft.sap.data.repository.AcademicCalendarRepository(appContext, probeApi) {
+            if (ReminderScheduler.activeQuickOwner() != null) ReminderScheduler.reschedule(appContext)
+        }
         feedbackRepository = FeedbackRepository(api)
         announcementRepository = AnnouncementRepository(context.applicationContext, api)
         accountManager = AccountManager(context.applicationContext, jwRepository)
@@ -135,5 +142,8 @@ object Graph {
         Periods.load(context.applicationContext) // 载入自定义节次时间
         ThemeState.load(context.applicationContext) // 载入自定义辅色（主题色）
         MemberState.load(context.applicationContext) // 恢复本账号模式；全新账号默认班级课表
+        appScope.launch(Dispatchers.Main.immediate) {
+            CurrentAccount.uid.drop(1).collect { ReminderScheduler.reschedule(appContext) }
+        }
     }
 }

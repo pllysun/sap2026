@@ -157,5 +157,5 @@ object WidgetRepository {
     fun timeRangeLabel(c: WidgetCourse, separator: String = "-"): String =
         listOfNotNull(startTime(c), endTime(c)).distinct().joinToString(separator)
 
-    private fun courseTime(c: WidgetCourse) = c.timing ?: CourseTime.fromPeriods(c.startNode, c.endNode)
+    internal fun courseTime(c: WidgetCourse) = c.timing ?: CourseTime.fromPeriods(c.startNode, c.endNode)
 }

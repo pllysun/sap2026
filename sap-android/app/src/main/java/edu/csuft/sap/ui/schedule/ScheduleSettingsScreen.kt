@@ -94,23 +94,8 @@ fun ScheduleSettingsScreen(
     var showPeriods by remember { mutableStateOf(false) }
     var showPeriodTimes by remember { mutableStateOf(false) }
     var showPersonalization by remember { mutableStateOf(false) }
-    var showLead by remember { mutableStateOf(false) }
     var showRescanConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    var reminderOn by remember { mutableStateOf(ReminderPrefs.enabled(context)) }
-    var popupOn by remember { mutableStateOf(ReminderPrefs.popupEnabled(context)) }
-    var lead by remember { mutableStateOf(ReminderPrefs.leadMinutes(context)) }
-    var showPermDialog by remember { mutableStateOf(false) }
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    // 申请「显示在其它应用上层」(悬浮窗)权限；返回后若已授予则正式开启弹窗提醒
-    val overlayPerm = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Settings.canDrawOverlays(context)) {
-            popupOn = true
-            ReminderPrefs.setPopupEnabled(context, true)
-            ReminderScheduler.reschedule(context)
-        }
-    }
-
     if (showRescanConfirm) {
         AlertDialog(
             onDismissRequest = { showRescanConfirm = false },
@@ -258,60 +243,7 @@ fun ScheduleSettingsScreen(
                 checked = settings.showNowLine, onChange = { onSave(settings.copy(showNowLine = it)) })
         }
 
-        SectionHeader("提醒")
-        Card {
-            SwitchRow(
-                "上课提醒（通知）", "课前在通知栏提醒；国产手机请关闭对本应用的电池优化以保证准时",
-                checked = reminderOn,
-                onChange = { on ->
-                    reminderOn = on
-                    ReminderPrefs.setEnabled(context, on)
-                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    // 杀后台仍准时的关键：未关电池优化/无精确闹钟权限时引导开启
-                    if (on && (!ReminderPermissions.batteryUnrestricted(context) || !ReminderPermissions.exactAlarmGranted(context))) {
-                        showPermDialog = true
-                    }
-                    ReminderScheduler.reschedule(context)
-                },
-            )
-            RowDivider()
-            SwitchRow(
-                "上课弹窗提醒", "课前弹出悬浮窗，盖在其它应用上层（类似微信来消息的弹窗）；需授予「显示在其它应用上层」权限",
-                checked = popupOn,
-                onChange = { on ->
-                    if (on) {
-                        if (Settings.canDrawOverlays(context)) {
-                            popupOn = true
-                            ReminderPrefs.setPopupEnabled(context, true)
-                            ReminderScheduler.reschedule(context)
-                            if (!ReminderPermissions.batteryUnrestricted(context) || !ReminderPermissions.exactAlarmGranted(context)) {
-                                showPermDialog = true
-                            }
-                        } else {
-                            // 去系统设置授予悬浮窗权限，返回后在 overlayPerm 回调里正式开启
-                            overlayPerm.launch(
-                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
-                            )
-                        }
-                    } else {
-                        popupOn = false
-                        ReminderPrefs.setPopupEnabled(context, false)
-                        ReminderScheduler.reschedule(context)
-                    }
-                },
-            )
-            if (reminderOn || popupOn) {
-                RowDivider()
-                SettingRow("提前提醒", "课程开始前多少分钟提醒",
-                    value = "$lead 分钟", onClick = { showLead = true })
-                RowDivider()
-                ActionRow("确保准时收到（权限设置）", "杀后台 / 锁屏也能准时提醒：开启通知、精确闹钟、忽略电池优化、自启动") {
-                    showPermDialog = true
-                }
-            }
-        }
+        ScheduleReminderSettings()
 
         Spacer(Modifier.height(24.dp))
     }
@@ -339,6 +271,81 @@ fun ScheduleSettingsScreen(
 
     if (showPeriods) OptionSheet("默认每日节数", (8..16).toList(), settings.dailyPeriods, { "$it 节" },
         onPick = { onSave(settings.copy(periodsPerDay = it)) }, onDismiss = { showPeriods = false })
+
+}
+
+@Composable
+internal fun ScheduleReminderSettings() {
+    val context = LocalContext.current
+    var showLead by remember { mutableStateOf(false) }
+    var reminderOn by remember { mutableStateOf(ReminderPrefs.enabled(context)) }
+    var popupOn by remember { mutableStateOf(ReminderPrefs.popupEnabled(context)) }
+    var lead by remember { mutableStateOf(ReminderPrefs.leadMinutes(context)) }
+    var showPermDialog by remember { mutableStateOf(false) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // 申请「显示在其它应用上层」(悬浮窗)权限；返回后若已授予则正式开启弹窗提醒
+    val overlayPerm = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(context)) {
+            popupOn = true
+            ReminderPrefs.setPopupEnabled(context, true)
+            ReminderScheduler.reschedule(context)
+        }
+    }
+
+    SectionHeader("提醒")
+    Card {
+        SwitchRow(
+            "上课提醒（通知）", "课前在通知栏提醒；国产手机请关闭对本应用的电池优化以保证准时",
+            checked = reminderOn,
+            onChange = { on ->
+                reminderOn = on
+                ReminderPrefs.setEnabled(context, on)
+                if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                // 杀后台仍准时的关键：未关电池优化/无精确闹钟权限时引导开启
+                if (on && (!ReminderPermissions.batteryUnrestricted(context) || !ReminderPermissions.exactAlarmGranted(context))) {
+                    showPermDialog = true
+                }
+                ReminderScheduler.reschedule(context)
+            },
+        )
+        RowDivider()
+        SwitchRow(
+            "上课弹窗提醒", "课前弹出悬浮窗，盖在其它应用上层（类似微信来消息的弹窗）；需授予「显示在其它应用上层」权限",
+            checked = popupOn,
+            onChange = { on ->
+                if (on) {
+                    if (Settings.canDrawOverlays(context)) {
+                        popupOn = true
+                        ReminderPrefs.setPopupEnabled(context, true)
+                        ReminderScheduler.reschedule(context)
+                        if (!ReminderPermissions.batteryUnrestricted(context) || !ReminderPermissions.exactAlarmGranted(context)) {
+                            showPermDialog = true
+                        }
+                    } else {
+                        // 去系统设置授予悬浮窗权限，返回后在 overlayPerm 回调里正式开启
+                        overlayPerm.launch(
+                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                        )
+                    }
+                } else {
+                    popupOn = false
+                    ReminderPrefs.setPopupEnabled(context, false)
+                    ReminderScheduler.reschedule(context)
+                }
+            },
+        )
+        if (reminderOn || popupOn) {
+            RowDivider()
+            SettingRow("提前提醒", "课程开始前多少分钟提醒",
+                value = "$lead 分钟", onClick = { showLead = true })
+            RowDivider()
+            ActionRow("确保准时收到（权限设置）", "杀后台 / 锁屏也能准时提醒：开启通知、精确闹钟、忽略电池优化、自启动") {
+                showPermDialog = true
+            }
+        }
+    }
 
     if (showLead) OptionSheet("提前提醒", listOf(5, 10, 15, 20, 30, 45, 60), lead, { "$it 分钟" },
         onPick = { lead = it; ReminderPrefs.setLead(context, it); ReminderScheduler.reschedule(context) },

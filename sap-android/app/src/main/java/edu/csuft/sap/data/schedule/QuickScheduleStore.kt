@@ -10,12 +10,22 @@ internal val defaultQuickScheduleSettings = ScheduleSettings(showWeekend = true)
 
 internal data class PortalWeekSnapshot(val courses: List<PortalCourse>, val updatedAtMillis: Long)
 
+internal data class QuickScheduleCache(
+    val identity: String,
+    val weeks: Map<String, PortalWeekSnapshot>,
+    val overrides: Map<String, List<PortalCourseOverride>>,
+    val customCourses: List<CustomCourse>,
+    val termSettings: Map<String, QuickTermSettings>,
+    val periodTimes: List<Period>?,
+)
+
 /** Stores the portal token and week snapshots under the SAP account and portal identity. */
 internal class QuickScheduleStore(
     private val read: (String) -> String?,
     private val write: (String, String) -> Unit,
     private val isRevoked: (String) -> Boolean,
     private val setRevoked: (String, Boolean) -> Unit,
+    private val onScheduleChanged: (String) -> Unit = {},
 ) {
     private val gson = Gson()
 
@@ -49,6 +59,17 @@ internal class QuickScheduleStore(
     fun snapshot(owner: String, week: PortalWeek): PortalWeekSnapshot? {
         val account = account(owner)
         return account.identities[account.selectedIdentity]?.weeks?.get(week.monday.toString())
+    }
+
+    @Synchronized
+    fun cachedSchedule(owner: String): QuickScheduleCache? {
+        val account = account(owner)
+        val identity = account.selectedIdentity ?: return null
+        val saved = account.identities[identity] ?: return null
+        return QuickScheduleCache(
+            identity, saved.weeks, saved.overrides.orEmpty(), saved.customCourses.orEmpty(),
+            saved.termSettings.orEmpty(), saved.periodTimes,
+        )
     }
 
     @Synchronized
@@ -243,7 +264,10 @@ internal class QuickScheduleStore(
     private fun account(owner: String): SavedAccount =
         read(owner)?.let { runCatching { gson.fromJson(it, SavedAccount::class.java) }.getOrNull() } ?: SavedAccount()
 
-    private fun save(owner: String, account: SavedAccount) = write(owner, gson.toJson(account))
+    private fun save(owner: String, account: SavedAccount) {
+        write(owner, gson.toJson(account))
+        onScheduleChanged(owner)
+    }
 
     private fun Map<String, SavedIdentity>.withoutTokens() = mapValues { (_, identity) -> identity.copy(token = null) }
 
@@ -264,7 +288,10 @@ internal class QuickScheduleStore(
     )
 
     companion object {
-        fun encrypted(context: Context): QuickScheduleStore {
+        fun encrypted(
+            context: Context,
+            onScheduleChanged: (String) -> Unit = {},
+        ): QuickScheduleStore {
             val revocations = context.getSharedPreferences("sap_quick_schedule_revocations", Context.MODE_PRIVATE)
             val prefs by lazy {
                 val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
@@ -277,6 +304,7 @@ internal class QuickScheduleStore(
                 )
             }
             return QuickScheduleStore(
+                onScheduleChanged = onScheduleChanged,
                 read = { owner -> prefs.getString(owner, null) },
                 write = { owner, data ->
                     check(prefs.edit().putString(owner, data).commit()) { "无法保存快速课表" }
