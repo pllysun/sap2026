@@ -46,7 +46,9 @@ fun CourseDetailSheet(
     onAdd: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     sourceBadge: (DisplayCourse) -> String? = { if (!it.isCustom) "教务" else null },
+    canEdit: (DisplayCourse) -> Boolean = { true },
     onHide: ((DisplayCourse) -> Unit)? = null,
+    canHide: (DisplayCourse) -> Boolean = { onHide != null },
     onRestore: ((DisplayCourse) -> Unit)? = null,
     canRestore: (DisplayCourse) -> Boolean = { false },
     restoreLabel: String = "恢复默认",
@@ -74,8 +76,9 @@ fun CourseDetailSheet(
                 CourseDetailItem(
                     course = c,
                     badge = sourceBadge(c),
+                    editable = canEdit(c),
                     onEdit = onEdit,
-                    onHide = onHide,
+                    onHide = onHide?.takeIf { canHide(c) },
                     onRestore = onRestore?.takeIf { canRestore(c) },
                     restoreLabel = restoreLabel,
                 )
@@ -88,6 +91,7 @@ fun CourseDetailSheet(
 private fun CourseDetailItem(
     course: DisplayCourse,
     badge: String?,
+    editable: Boolean,
     onEdit: (DisplayCourse) -> Unit,
     onHide: ((DisplayCourse) -> Unit)?,
     onRestore: ((DisplayCourse) -> Unit)?,
@@ -96,7 +100,7 @@ private fun CourseDetailItem(
     val color = course.customColor?.let { customCourseColor(it) } ?: paletteColor(course.colorIndex)
     Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { onEdit(course) },
+            Modifier.fillMaxWidth().then(if (editable) Modifier.clickable { onEdit(course) } else Modifier),
             verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f)) {
@@ -129,8 +133,9 @@ private fun CourseDetailItem(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) { Text(badge, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            // 任意课都可编辑：教务课/门户课会反填进编辑表单
-            TextButton(onClick = { onEdit(course) }) { Text("编辑") }
+            if (editable) {
+                TextButton(onClick = { onEdit(course) }) { Text("编辑") }
+            }
         }
         if (onRestore != null || onHide != null) {
             Row(

@@ -33,8 +33,10 @@ internal class QuickScheduleWeeks(
     data class State(
         val week: PortalWeek,
         val owner: String? = null,
+        val identity: String? = null,
         val snapshot: PortalWeekSnapshot? = null,
         val overrides: List<PortalCourseOverride> = emptyList(),
+        val customCourses: List<CustomCourse> = emptyList(),
         val loading: Boolean = false,
         val needsLogin: Boolean = false,
         val hasIdentity: Boolean = false,
@@ -44,6 +46,8 @@ internal class QuickScheduleWeeks(
     ) {
         val resolved: ResolvedPortalWeek
             get() = resolvePortalWeek(snapshot?.courses.orEmpty(), overrides)
+        val semesterStartDate: String?
+            get() = calendar.startDate?.toString()
     }
 
     private val _state = MutableStateFlow(State(week = PortalWeek.containing(now())))
@@ -131,9 +135,23 @@ internal class QuickScheduleWeeks(
     fun restoreWeek(owner: String) =
         updateOverrides(owner) { week -> store.restoreWeek(owner, week) }
 
+    fun upsertCustomCourse(owner: String, course: CustomCourse) =
+        updateCustomCourses(owner) { store.upsertCustomCourse(owner, course) }
+
+    fun deleteCustomCourse(owner: String, courseId: String) =
+        updateCustomCourses(owner) { store.deleteCustomCourse(owner, courseId) }
+
     private fun updateOverrides(owner: String, mutate: (PortalWeek) -> List<PortalCourseOverride>) {
         if (!isCurrentOwner(owner) || _state.value.owner != owner) return
         _state.value = _state.value.copy(overrides = mutate(_state.value.week))
+    }
+
+    private fun updateCustomCourses(owner: String, update: () -> List<CustomCourse>?) {
+        if (!isCurrentOwner(owner)) return
+        val updated = update() ?: return
+        if (_state.value.owner == owner) {
+            _state.value = _state.value.copy(customCourses = updated)
+        }
     }
 
     /** 门户登录成功后接入该账号，并重新请求当前正在显示的周。 */
@@ -166,17 +184,22 @@ internal class QuickScheduleWeeks(
 
     private fun display(owner: String, week: PortalWeek) {
         if (!isCurrentOwner(owner)) return
+        if (sharedCalendar.isEmpty()) sharedCalendar = cachedCalendar()
+        val identity = store.selectedIdentity(owner)
         val cached = store.snapshot(owner, week)
         val overrides = store.overrides(owner, week)
+        val customCourses = store.customCourses(owner)
         val session = store.session(owner)
         val calendar = resolveCalendar(owner, week)
         _state.value = State(
             owner = owner,
+            identity = identity,
             week = week,
             snapshot = cached,
             overrides = overrides,
+            customCourses = customCourses,
             needsLogin = session == null,
-            hasIdentity = store.selectedIdentity(owner) != null,
+            hasIdentity = identity != null,
             offline = !isOnline(),
             calendar = calendar,
         )

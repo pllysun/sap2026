@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.schedule.CustomCourse
 import edu.csuft.sap.data.schedule.PortalCourse
 import edu.csuft.sap.data.schedule.PortalCourseEdit
 import edu.csuft.sap.data.schedule.PortalSession
@@ -22,6 +23,7 @@ internal class QuickScheduleViewModel(
     fetchWeek: suspend (PortalSession, PortalWeek) -> List<PortalCourse>,
     now: () -> Instant = Instant::now,
     isOnline: () -> Boolean = { true },
+    isCurrentOwner: (String) -> Boolean = { CurrentAccount.key == it },
     cachedCalendar: () -> Map<String, String> = { emptyMap() },
     refreshCalendar: suspend () -> Map<String, String> = { cachedCalendar() },
 ) : ViewModel() {
@@ -30,6 +32,7 @@ internal class QuickScheduleViewModel(
         fetchWeek = { session, week -> withContext(Dispatchers.IO) { Graph.quickScheduleClient.fetchWeek(session, week) } },
         now = Instant::now,
         isOnline = { ConnectivityState.online },
+        isCurrentOwner = { CurrentAccount.key == it },
         cachedCalendar = { Graph.academicCalendarRepository.cached() },
         refreshCalendar = { Graph.academicCalendarRepository.dates() },
     )
@@ -40,7 +43,7 @@ internal class QuickScheduleViewModel(
         scope = viewModelScope,
         now = now,
         isOnline = isOnline,
-        isCurrentOwner = { CurrentAccount.key == it },
+        isCurrentOwner = isCurrentOwner,
         cachedCalendar = cachedCalendar,
         refreshCalendar = refreshCalendar,
     )
@@ -50,6 +53,11 @@ internal class QuickScheduleViewModel(
     fun open(owner: String) = weeks.open(owner)
 
     fun show(owner: String, week: PortalWeek) = weeks.show(owner, week)
+
+    fun shiftWeek(owner: String, deltaWeeks: Long) {
+        val current = state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.containing(Instant.now())
+        weeks.show(owner, PortalWeek(current.monday.plusWeeks(deltaWeeks)))
+    }
 
     fun goToCurrentWeek(owner: String) = weeks.goToCurrentWeek(owner)
 
@@ -75,6 +83,12 @@ internal class QuickScheduleViewModel(
 
     fun restoreWeek(owner: String) =
         weeks.restoreWeek(owner)
+
+    fun upsertCustomCourse(owner: String, course: CustomCourse) =
+        weeks.upsertCustomCourse(owner, course)
+
+    fun deleteCustomCourse(owner: String, courseId: String) =
+        weeks.deleteCustomCourse(owner, courseId)
 
     fun close() = weeks.close()
 }
