@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -135,6 +136,11 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     val periodCount = settings.dailyPeriods
     val days = settings.displayDays()
     val shareContext = LocalContext.current
+    val onWeekTitleClick: (() -> Unit)? = when {
+        calendar.hasCalendar -> ({ showWeekPicker = true })
+        week != currentWeek -> ({ vm.goToCurrentWeek(owner) })
+        else -> null
+    }
     LaunchedEffect(showOverridesDialog, resolved.modified.isEmpty()) {
         if (showOverridesDialog && resolved.modified.isEmpty()) showOverridesDialog = false
     }
@@ -150,31 +156,18 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                         ScheduleShareRenderer.renderAndShare(shareContext, it)
                     }
                 },
-                onPickWeek = { showWeekPicker = true },
+                onWeekTitleClick = onWeekTitleClick,
                 onPrevious = { vm.show(owner, week.previous()) },
                 onNext = { vm.show(owner, week.next()) },
                 onSettings = { showSettings = true },
             )
-            if (week != currentWeek || !calendar.hasCalendar || state.offline ||
-                resolved.modified.isNotEmpty() || state.error != null || state.needsLogin || state.loading
+            if (state.offline || resolved.modified.isNotEmpty() || state.error != null ||
+                state.needsLogin || state.loading
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    if (week != currentWeek) {
-                        TextButton(
-                            onClick = { vm.goToCurrentWeek(owner) },
-                            modifier = Modifier.align(Alignment.End),
-                        ) { Text("回到本周") }
-                    }
-                    if (!calendar.hasCalendar) {
-                        Text(
-                            "未设置开学日期，按实际日期显示",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                     if (state.offline) {
                         Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
                     }
@@ -445,7 +438,7 @@ private fun QuickScheduleTopBar(
     canPickWeek: Boolean,
     canShare: Boolean,
     onShare: () -> Unit,
-    onPickWeek: () -> Unit,
+    onWeekTitleClick: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSettings: () -> Unit,
@@ -463,7 +456,15 @@ private fun QuickScheduleTopBar(
             Icon(AppIcons.ChevronRight, "上一周", Modifier.rotate(180f), tint = iconColor)
         }
         Column(
-            Modifier.weight(1f).clickable(enabled = canPickWeek, onClick = onPickWeek),
+            Modifier.weight(1f).then(
+                if (onWeekTitleClick != null) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = if (canPickWeek) "选择教学周" else "回到本周",
+                        onClick = onWeekTitleClick,
+                    )
+                } else Modifier,
+            ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
