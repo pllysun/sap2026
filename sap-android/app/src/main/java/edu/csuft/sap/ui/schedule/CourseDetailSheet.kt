@@ -44,6 +44,8 @@ fun CourseDetailSheet(
     onEdit: (DisplayCourse) -> Unit,
     onAdd: () -> Unit,
     onDismiss: () -> Unit,
+    sourceBadge: String = "教务",
+    canEdit: (DisplayCourse) -> Boolean = { true },
 ) {
     ScrollSheet(onDismissRequest = onDismiss) {
         Column(
@@ -62,16 +64,23 @@ fun CourseDetailSheet(
                     )
                 }
             }
-            courses.forEach { c -> CourseDetailItem(c, onEdit) }
+            courses.forEach { c -> CourseDetailItem(c, sourceBadge, canEdit(c), onEdit) }
         }
     }
 }
 
 @Composable
-private fun CourseDetailItem(course: DisplayCourse, onEdit: (DisplayCourse) -> Unit) {
+private fun CourseDetailItem(
+    course: DisplayCourse,
+    sourceBadge: String,
+    editable: Boolean,
+    onEdit: (DisplayCourse) -> Unit,
+) {
     val color = paletteColor(course.colorIndex)
     Row(
-        Modifier.fillMaxWidth().clickable { onEdit(course) }.padding(top = 18.dp),
+        Modifier.fillMaxWidth()
+            .then(if (editable) Modifier.clickable { onEdit(course) } else Modifier)
+            .padding(top = 18.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
@@ -102,10 +111,11 @@ private fun CourseDetailItem(course: DisplayCourse, onEdit: (DisplayCourse) -> U
                 Modifier.padding(top = 6.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) { Text("教务", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ) { Text(sourceBadge, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        // 任意课都可编辑：教务课会反填进"添加课程"表单(保存即生成自建课覆盖该时段)
-        TextButton(onClick = { onEdit(course) }) { Text("编辑") }
+        if (editable) {
+            TextButton(onClick = { onEdit(course) }) { Text("编辑") }
+        }
     }
 }
 

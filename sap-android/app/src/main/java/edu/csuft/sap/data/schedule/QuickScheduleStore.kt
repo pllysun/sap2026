@@ -36,6 +36,38 @@ internal class QuickScheduleStore(
     }
 
     @Synchronized
+    fun customCourses(owner: String): List<CustomCourse> {
+        val account = account(owner)
+        return account.identities[account.selectedIdentity]?.customCourses.orEmpty()
+    }
+
+    @Synchronized
+    fun upsertCustomCourse(owner: String, course: CustomCourse): List<CustomCourse>? =
+        mutateCustomCourses(owner, createIdentityIfMissing = true) { current ->
+            current.filterNot { it.id == course.id } + course
+        }
+
+    @Synchronized
+    fun deleteCustomCourse(owner: String, courseId: String): List<CustomCourse>? =
+        mutateCustomCourses(owner, createIdentityIfMissing = false) { current ->
+            current.filterNot { it.id == courseId }
+        }
+
+    private fun mutateCustomCourses(
+        owner: String,
+        createIdentityIfMissing: Boolean,
+        transform: (List<CustomCourse>) -> List<CustomCourse>,
+    ): List<CustomCourse>? {
+        val account = account(owner)
+        val identityKey = account.selectedIdentity ?: return null
+        val identities = if (isRevoked(owner)) account.identities.withoutTokens() else account.identities
+        val identity = identities[identityKey] ?: if (createIdentityIfMissing) SavedIdentity() else return null
+        val updated = transform(identity.customCourses.orEmpty())
+        save(owner, account.copy(identities = identities + (identityKey to identity.copy(customCourses = updated))))
+        return updated
+    }
+
+    @Synchronized
     fun saveSession(owner: String, session: PortalSession) {
         val stored = account(owner)
         val wasRevoked = isRevoked(owner)
@@ -99,6 +131,7 @@ internal class QuickScheduleStore(
     private data class SavedIdentity(
         val token: String? = null,
         val weeks: Map<String, PortalWeekSnapshot> = emptyMap(),
+        val customCourses: List<CustomCourse>? = null,
     )
 
     companion object {
