@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -27,12 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +70,7 @@ import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.flow.first
 
 internal data class QuickCourseEntry(
     val key: String,
@@ -117,8 +121,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
 
     val week = state.week
     val calendar = state.calendar
-    val snapshot = state.snapshot
-    val resolved = remember(snapshot, state.overrides) { state.resolved }
+    val resolved = remember(state.snapshot, state.overrides) { state.resolved }
     val legacySettings = scheduleRoot.displaySettings?.let(defaultQuickScheduleSettings::withDisplaySettings)
         ?.copy(showWeekend = true)
     val baseSettings = state.settings ?: legacySettings ?: defaultQuickScheduleSettings
@@ -127,132 +130,67 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
         quickWeekPresentation(state, baseSettings, fallbackPeriods)
     }
     val periods = presentation.periods
-    val dates = presentation.dates
     val portalByKey = remember(presentation.portalEntries) { presentation.portalEntries.associateBy { it.key } }
-    val placedPortal = presentation.placedPortal
-    val placed = presentation.placed
     val customWeekDisplay = presentation.customWeekDisplay
     val settings = presentation.settings
-    val periodCount = settings.dailyPeriods
-    val days = settings.displayDays()
     val shareContext = LocalContext.current
-    val onWeekTitleClick: (() -> Unit)? = when {
-        calendar.hasCalendar -> ({ showWeekPicker = true })
-        week != currentWeek -> ({ vm.goToCurrentWeek(owner) })
-        else -> null
+    val pager = key(owner, state.identity) {
+        rememberPagerState(initialPage = week.pageIndex()) { quickWeekPageCount }
+    }
+    LaunchedEffect(pager, week, state.owner) {
+        val displayedPage = week.pageIndex()
+        if (pager.settledPage != displayedPage) pager.scrollToPage(displayedPage)
+        // Wait for the gesture and fling to finish. A cancelled swipe keeps the same page.
+        val settledPage = snapshotFlow { pager.settledPage }.first { it != displayedPage }
+        val displayed = vm.state.value
+        if (displayed.owner == owner && displayed.identity == identity && displayed.week == week) {
+            vm.show(owner, weekAtPage(settledPage))
+        }
     }
     LaunchedEffect(showOverridesDialog, resolved.modified.isEmpty()) {
         if (showOverridesDialog && resolved.modified.isEmpty()) showOverridesDialog = false
     }
     Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            QuickScheduleTopBar(
-                title = weekHeaderTitle(week, currentWeek, calendar),
-                dateRange = "${week.monday} 至 ${week.sunday}",
-                canPickWeek = calendar.hasCalendar,
-                canShare = snapshot != null,
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = state.owner == owner,
+        ) { page ->
+            val pageWeek = weekAtPage(page)
+            val isDisplayed = pageWeek == week
+            val pageState = if (isDisplayed) state else {
+                val syncRevision by vm.syncRevision.collectAsState()
+                remember(state, pageWeek, syncRevision) { vm.previewWeek(state, pageWeek) }
+            }
+            val pagePresentation = if (isDisplayed) presentation else {
+                remember(pageState, baseSettings, fallbackPeriods) {
+                    quickWeekPresentation(pageState, baseSettings, fallbackPeriods)
+                }
+            }
+            val onWeekTitleClick: (() -> Unit)? = when {
+                !isDisplayed -> null
+                calendar.hasCalendar -> ({ showWeekPicker = true })
+                week != currentWeek -> ({ vm.goToCurrentWeek(owner) })
+                else -> null
+            }
+            QuickScheduleWeekPage(
+                state = pageState,
+                presentation = pagePresentation,
+                onWeekTitleClick = onWeekTitleClick,
                 onShare = {
-                    quickScheduleShareContent(state, presentation)?.let {
+                    if (isDisplayed) quickScheduleShareContent(state, presentation)?.let {
                         ScheduleShareRenderer.renderAndShare(shareContext, it)
                     }
                 },
-                onWeekTitleClick = onWeekTitleClick,
-                onPrevious = { vm.show(owner, week.previous()) },
-                onNext = { vm.show(owner, week.next()) },
-                onSettings = { showSettings = true },
+                onSettings = { if (isDisplayed) showSettings = true },
+                onLogin = { if (isDisplayed) showLogin = true },
+                onShowOverrides = { if (isDisplayed) showOverridesDialog = true },
+                onRefresh = { if (isDisplayed) vm.refreshDisplayedWeek(owner) },
+                onCourseDetail = { if (isDisplayed) detail = it },
+                onEmptyClick = { day, node ->
+                    if (isDisplayed) editingCustom = QuickEditTarget(initial = null, day = day, startNode = node)
+                },
             )
-            if (state.offline || resolved.modified.isNotEmpty() || state.error != null ||
-                state.needsLogin || state.loading
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    if (state.offline) {
-                        Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (resolved.modified.isNotEmpty()) {
-                        val editedCount = resolved.visible.count { it.isEdited }
-                        val hiddenCount = resolved.hidden.size
-                        val summary = buildList {
-                            if (editedCount > 0) add("已编辑 $editedCount 节")
-                            if (hiddenCount > 0) add("已隐藏 $hiddenCount 节")
-                        }.joinToString(" · ")
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                "本周门户课程：$summary",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            TextButton(onClick = { showOverridesDialog = true }) { Text("查看/恢复") }
-                        }
-                    }
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    if (state.needsLogin) {
-                        OutlinedButton(onClick = { showLogin = true }) {
-                            Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
-                        }
-                    }
-                    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            ScheduleWeekHeader(days, dates, settings, today = state.today) {
-                if (!state.needsLogin && state.owner == owner) {
-                    IconButton(onClick = { vm.refreshDisplayedWeek(owner) }, modifier = Modifier.fillMaxSize()) {
-                        Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                val statusMessage = when {
-                    state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
-                    snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"
-                    snapshot == null -> if (placed.isEmpty()) "该周课表尚未同步" else "门户该周尚未同步，当前仅显示自建课程"
-                    resolved.visible.isEmpty() && resolved.hidden.isNotEmpty() ->
-                        if (placed.isEmpty()) "本周门户课程已全部隐藏，可在上方「查看/恢复」还原门户版本" else null
-                    resolved.visible.isEmpty() -> if (placed.isEmpty()) "该周没有课程" else "门户该周无课程，当前显示自建课程"
-                    else -> null
-                }
-                statusMessage?.let {
-                    Text(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                }
-                if (state.hasIdentity) {
-                    ScheduleGrid(
-                        days = days,
-                        courses = placed,
-                        periodCount = settings.dailyPeriods,
-                        showNowLine = settings.showNowLine,
-                        settings = settings,
-                        weekDates = dates,
-                        periods = periods,
-                        highlightedCourseIds = presentation.highlightedCourseIds,
-                        onCourseClick = { item ->
-                            val portalMatches = placedPortal.filter { entry ->
-                                entry.display.day == item.day &&
-                                    entry.display.startNode <= item.endNode &&
-                                    item.startNode <= entry.display.endNode
-                            }.map { it.display }
-                            val customMatches = QuickScheduleWeekCourses.slotCourses(
-                                display = customWeekDisplay,
-                                customCourses = state.customCourses,
-                                clicked = item,
-                                showOtherWeekInDetail = settings.showOtherWeekInDetail,
-                                anchorWeekUsed = true,
-                            ).filter { it.isCustom }
-                            detail = (portalMatches + customMatches)
-                                .sortedWith(compareByDescending<DisplayCourse> { it.isThisWeek }.thenBy { it.startNode })
-                        },
-                        onEmptyClick = { day, node ->
-                            editingCustom = QuickEditTarget(initial = null, day = day, startNode = node)
-                        },
-                    )
-                    Spacer(Modifier.height(80.dp))
-                }
-            }
         }
         if (state.hasIdentity) {
             FloatingActionButton(
@@ -432,6 +370,135 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
 }
 
 @Composable
+private fun QuickScheduleWeekPage(
+    state: QuickScheduleWeeks.State,
+    presentation: QuickWeekPresentation,
+    onWeekTitleClick: (() -> Unit)?,
+    onShare: () -> Unit,
+    onSettings: () -> Unit,
+    onLogin: () -> Unit,
+    onShowOverrides: () -> Unit,
+    onRefresh: () -> Unit,
+    onCourseDetail: (List<DisplayCourse>) -> Unit,
+    onEmptyClick: (Int, Int) -> Unit,
+) {
+    val week = state.week
+    val calendar = state.calendar
+    val snapshot = state.snapshot
+    val resolved = remember(snapshot, state.overrides) { state.resolved }
+    val periods = presentation.periods
+    val dates = presentation.dates
+    val customWeekDisplay = presentation.customWeekDisplay
+    val settings = presentation.settings
+    val placed = presentation.placed
+    val placedPortal = presentation.placedPortal
+    val days = settings.displayDays()
+    Column(Modifier.fillMaxSize()) {
+        QuickScheduleTopBar(
+            title = weekHeaderTitle(calendar),
+            dateRange = "${week.monday} 至 ${week.sunday}",
+            canPickWeek = calendar.hasCalendar,
+            canShare = snapshot != null,
+            onShare = onShare,
+            onWeekTitleClick = onWeekTitleClick,
+            onSettings = onSettings,
+        )
+        if (state.offline || resolved.modified.isNotEmpty() || state.error != null ||
+            state.needsLogin || state.loading
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (state.offline) {
+                    Text("当前离线，只能查看已缓存周", style = MaterialTheme.typography.bodySmall)
+                }
+                if (resolved.modified.isNotEmpty()) {
+                    val editedCount = resolved.visible.count { it.isEdited }
+                    val hiddenCount = resolved.hidden.size
+                    val summary = buildList {
+                        if (editedCount > 0) add("已编辑 $editedCount 节")
+                        if (hiddenCount > 0) add("已隐藏 $hiddenCount 节")
+                    }.joinToString(" · ")
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "本周门户课程：$summary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        TextButton(onClick = onShowOverrides) { Text("查看/恢复") }
+                    }
+                }
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (state.needsLogin) {
+                    OutlinedButton(onClick = onLogin) {
+                        Text(if (state.hasIdentity) "重新登录学校门户" else "登录学校门户")
+                    }
+                }
+                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+        ScheduleWeekHeader(days, dates, settings, today = state.today) {
+            if (!state.needsLogin && state.owner != null) {
+                IconButton(onClick = onRefresh, modifier = Modifier.fillMaxSize()) {
+                    Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            val statusMessage = when {
+                state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
+                snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"
+                snapshot == null -> if (placed.isEmpty()) "该周课表尚未同步" else "门户该周尚未同步，当前仅显示自建课程"
+                resolved.visible.isEmpty() && resolved.hidden.isNotEmpty() ->
+                    if (placed.isEmpty()) "本周门户课程已全部隐藏，可在上方「查看/恢复」还原门户版本" else null
+                resolved.visible.isEmpty() -> if (placed.isEmpty()) "该周没有课程" else "门户该周无课程，当前显示自建课程"
+                else -> null
+            }
+            statusMessage?.let {
+                Text(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (state.hasIdentity) {
+                ScheduleGrid(
+                    days = days,
+                    courses = placed,
+                    periodCount = settings.dailyPeriods,
+                    showNowLine = settings.showNowLine,
+                    settings = settings,
+                    weekDates = dates,
+                    periods = periods,
+                    highlightedCourseIds = presentation.highlightedCourseIds,
+                    onCourseClick = { item ->
+                        val portalMatches = placedPortal.filter { entry ->
+                            entry.display.day == item.day &&
+                                entry.display.startNode <= item.endNode &&
+                                item.startNode <= entry.display.endNode
+                        }.map { it.display }
+                        val customMatches = QuickScheduleWeekCourses.slotCourses(
+                            display = customWeekDisplay,
+                            customCourses = state.customCourses,
+                            clicked = item,
+                            showOtherWeekInDetail = settings.showOtherWeekInDetail,
+                            anchorWeekUsed = true,
+                        ).filter { it.isCustom }
+                        onCourseDetail(
+                            (portalMatches + customMatches)
+                                .sortedWith(compareByDescending<DisplayCourse> { it.isThisWeek }.thenBy { it.startNode }),
+                        )
+                    },
+                    onEmptyClick = onEmptyClick,
+                )
+                Spacer(Modifier.height(80.dp))
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickScheduleTopBar(
     title: String,
     dateRange: String,
@@ -439,8 +506,6 @@ private fun QuickScheduleTopBar(
     canShare: Boolean,
     onShare: () -> Unit,
     onWeekTitleClick: (() -> Unit)?,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -451,9 +516,6 @@ private fun QuickScheduleTopBar(
     ) {
         IconButton(onClick = onShare, enabled = canShare) {
             Icon(AppIcons.Share, "分享课表")
-        }
-        IconButton(onClick = onPrevious) {
-            Icon(AppIcons.ChevronRight, "上一周", Modifier.rotate(180f), tint = iconColor)
         }
         Column(
             Modifier.weight(1f).then(
@@ -482,34 +544,26 @@ private fun QuickScheduleTopBar(
             }
             Text(dateRange, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
-        IconButton(onClick = onNext) {
-            Icon(AppIcons.ChevronRight, "下一周", tint = iconColor)
-        }
         IconButton(onClick = onSettings) {
             Icon(AppIcons.Settings, "课表设置", tint = iconColor)
         }
     }
 }
 
-private fun weekHeaderTitle(week: PortalWeek, current: PortalWeek, calendar: QuickCalendarDisplay): String {
-    val teachingWeek = calendar.teachingWeek ?: return weekPositionLabel(week, current)
-    return when {
-        teachingWeek < 1 -> "学期尚未开始"
-        teachingWeek > calendar.totalWeeks -> "本学期已结束（共 ${calendar.totalWeeks} 周）"
-        week == current -> "第 $teachingWeek 周（本周）"
-        else -> "第 $teachingWeek 周"
-    }
+private fun weekHeaderTitle(calendar: QuickCalendarDisplay): String = when {
+    !calendar.hasCalendar -> "课表"
+    calendar.inTermRange -> "第 ${calendar.teachingWeek} 周"
+    else -> "非教学周"
 }
 
-private fun weekPositionLabel(week: PortalWeek, current: PortalWeek): String {
-    val offset = ChronoUnit.WEEKS.between(current.monday, week.monday).toInt()
-    return when (offset) {
-        0 -> "本周"
-        -1 -> "上一周"
-        1 -> "下一周"
-        else -> if (offset < 0) "${-offset} 周前" else "$offset 周后"
-    }
-}
+// Page indices cover the four-digit dates used by the portal, independent of term boundaries.
+private val firstQuickWeek = PortalWeek.onDate(LocalDate.of(1, 1, 1))
+private val lastQuickWeek = PortalWeek.onDate(LocalDate.of(9999, 12, 25))
+private val quickWeekPageCount = lastQuickWeek.pageIndex() + 1
+
+private fun PortalWeek.pageIndex(): Int = ChronoUnit.WEEKS.between(firstQuickWeek.monday, monday).toInt()
+
+private fun weekAtPage(page: Int): PortalWeek = PortalWeek(firstQuickWeek.monday.plusWeeks(page.toLong()))
 
 internal data class QuickWeekPresentation(
     val periods: List<Period>,

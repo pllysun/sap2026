@@ -109,7 +109,28 @@ internal class QuickScheduleWeeks(
         return State(week = PortalWeek.onDate(today), today = today)
     }
 
-    fun show(owner: String, week: PortalWeek) = display(owner, week)
+    fun show(owner: String, week: PortalWeek) {
+        if (!isCurrentOwner(owner)) return
+        selectedTerm = null
+        display(owner, week)
+    }
+
+    fun previewWeek(visible: State, week: PortalWeek): State {
+        val owner = visible.owner ?: return visible.copy(week = week)
+        val identity = visible.identity
+        val cache = store.cachedSchedule(owner)?.takeIf { it.identity == identity }
+        val key = week.monday.toString()
+        return visible.copy(
+            week = week,
+            snapshot = cache?.weeks?.get(key),
+            overrides = cache?.overrides?.get(key).orEmpty(),
+            loading = identity != null && isSyncing(owner, identity, week),
+            error = identity?.let { syncError(owner, it, week) },
+            calendar = QuickScheduleCalendar.resolve(
+                sharedCalendar, cache?.termSettings.orEmpty(), null, week, visible.today,
+            ),
+        )
+    }
 
     fun fetchIfUncached(owner: String, week: PortalWeek) {
         if (!isCurrentOwner(owner) || !isOnline() || store.snapshot(owner, week) != null) return

@@ -58,11 +58,14 @@ internal class QuickScheduleViewModel(
     private val dateView = QuickScheduleDateView(store, weeks, viewModelScope, now, isOnline, isCurrentOwner)
 
     val state = weeks.state
+    val syncRevision = weeks.syncRevision
     val calendarState = dateView.state
 
     fun onForeground(owner: String) = weeks.onForeground(owner)
 
     fun show(owner: String, week: PortalWeek) = weeks.show(owner, week)
+
+    fun previewWeek(visible: QuickScheduleWeeks.State, week: PortalWeek) = weeks.previewWeek(visible, week)
 
     fun shiftWeek(owner: String, deltaWeeks: Long) {
         val current = state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.onDate(state.value.today)
