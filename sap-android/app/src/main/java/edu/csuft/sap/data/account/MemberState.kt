@@ -102,10 +102,10 @@ object MemberState {
     /** 当前账号在模式选择器可见的模式；角色文案不在客户端展示。 */
     val availableModes: List<AppMode>
         get() = buildList {
+            if (CurrentAccount.key != "_") add(AppMode.QUICK)
             if (ConnectivityState.online && hasFullAppFeatures) add(AppMode.JW)
             add(AppMode.WEB)
             add(AppMode.CLASS)
-            if (CurrentAccount.key != "_") add(AppMode.QUICK)
         }
 
     fun load(context: Context) {

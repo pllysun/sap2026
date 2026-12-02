@@ -4,8 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,6 +63,7 @@ internal fun ModePickerHeader(showDetails: Boolean, onToggleDetails: () -> Unit)
 }
 
 /** One accessible, wrapping mode selector shared by both settings entrances. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ModeOptionRow(
     mode: AppMode,
@@ -91,7 +95,28 @@ internal fun ModeOptionRow(
     ) {
         ModeIcon(mode, Modifier.padding(end = 14.dp), selected = selected, size = 46.dp)
         Column(Modifier.weight(1f)) {
-            Text(mode.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    mode.title,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+                if (mode == AppMode.QUICK) {
+                    Text(
+                        "推荐",
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                            .background(colors.primaryContainer, CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        color = colors.onPrimaryContainer,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
             Text(subtitle, fontSize = 12.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(top = 5.dp))
             if (showDetails) {
