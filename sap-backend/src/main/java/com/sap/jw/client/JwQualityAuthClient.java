@@ -5,6 +5,8 @@ import com.alibaba.fastjson2.JSONObject;
 import com.sap.common.BusinessException;
 import com.sap.jw.config.JwProperties;
 import com.sap.jw.util.JwErrorMessages;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -18,6 +20,7 @@ import java.util.Map;
 @Component
 public class JwQualityAuthClient {
 
+    private static final Logger log = LoggerFactory.getLogger(JwQualityAuthClient.class);
     private static final int MAX_REDIRECTS = 12;
 
     private final JwProperties props;
@@ -27,6 +30,7 @@ public class JwQualityAuthClient {
     }
 
     public JwQualitySession login(JwHttpSession casSession) {
+        String stage = "redirect";
         try {
             // 教务会话走 WebVPN 时必须沿用代理域名与同一 Cookie；直连回退则沿用直连域名。
             String base = trimSlash(casSession.getQualityBase());
@@ -37,7 +41,7 @@ public class JwQualityAuthClient {
                 if (status >= 300 && status < 400) {
                     String location = response.headers().firstValue("location").orElse(null);
                     if (location == null) break;
-                    current = current.resolve(location);
+                    current = casSession.rewriteWebvpnRedirect(current.resolve(location));
                     continue;
                 }
                 break;
@@ -49,6 +53,7 @@ public class JwQualityAuthClient {
             }
             String exchangeUrl = base + "/api/manage/cas/doLogin?userToken="
                     + URLEncoder.encode(userToken, StandardCharsets.UTF_8);
+            stage = "token-exchange";
             HttpResponse<String> exchange = casSession.post(exchangeUrl, Map.of());
             JSONObject json = JSON.parseObject(exchange.body());
             JSONObject data = json == null ? null : json.getJSONObject("data");
@@ -63,6 +68,8 @@ public class JwQualityAuthClient {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
+            log.warn("教学评价单点登录异常 stage={} exception={} cause={}", stage,
+                    e.getClass().getSimpleName(), e.getCause() == null ? "-" : e.getCause().getClass().getSimpleName());
             throw new BusinessException("教学评价单点登录异常：" + JwErrorMessages.userDetail(
                     e, "教学评价登录流程暂时异常，请稍后重试"));
         }
