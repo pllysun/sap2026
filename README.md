@@ -6,6 +6,7 @@
   <a href="https://csuftsap.top">在线平台</a> ·
   <a href="https://hub.docker.com/r/pllysun/sap">Docker 镜像</a> ·
   <a href="APP_BUILD_RELEASE.md">Android 构建与发布</a> ·
+  <a href="https://github.com/pllysun/sap2026/tree/preview">Android 快速课表预览分支</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
 
