@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -104,6 +105,7 @@ fun ScheduleScreen(
     ScheduleUsageEffect(state, enabled = route != Route.WebImport)
 
     val s = state.settings
+    val hasSchedule = state.activeProfileId != null
     val periodCount = remember(s.dailyPeriods, state.display) { s.displayPeriodCount(state.display) }
     val days = remember(s.showWeekend, s.weekStartSunday) { s.displayDays() }
     val totalWeeks = s.totalWeeks.coerceAtLeast(1)
@@ -120,7 +122,7 @@ fun ScheduleScreen(
         Column(Modifier.fillMaxSize()) {
             val shareCtx = LocalContext.current
             TopBar(
-                weekTitle = if (state.loading) "课表" else "第 $visibleWeek 周",
+                weekTitle = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
                 onSettings = { route = Route.Settings },
                 onWeekTitle = { showWeekPicker = true },
                 onShare = {
@@ -139,11 +141,11 @@ fun ScheduleScreen(
                 },
             )
             ScheduleWeekHeader(days, WeekUtil.datesOfWeek(s.semesterStartDate, visibleWeek), s)
+            if (state.scanning && hasSchedule) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 when {
-                    // 扫描期间（含「重新扫描」）始终盖住旧数据显示动画，拿到新数据后才覆盖呈现
-                    state.scanning -> RescanLoading()
-                    state.loading && state.display.isEmpty() -> LoadingBox()
+                    state.scanning && !hasSchedule -> RescanLoading()
+                    state.loading && !hasSchedule && state.display.isEmpty() -> LoadingBox()
                     state.isClassSource && state.activeProfileId == null ->
                         ClassSchedulePickerHint { route = Route.ClassPicker }
                     state.isLocalSource && state.display.isEmpty() ->
@@ -512,7 +514,7 @@ private fun LegendItem(color: androidx.compose.ui.graphics.Color, label: String,
     }
 }
 
-/** 重新扫描/初次扫描时的加载动画：旋转的刷新图标 + 文案，盖住旧数据直到新课表就绪。 */
+/** 没有可显示的课表时，等待当前学期数据。 */
 @Composable
 private fun RescanLoading() {
     Column(
@@ -522,16 +524,10 @@ private fun RescanLoading() {
     ) {
         SyncIcon(running = true, modifier = Modifier.size(42.dp))
         Text(
-            "正在重新获取各学期课表…",
+            "正在获取当前学期课表…",
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 18.dp),
-        )
-        Text(
-            "完成后将自动覆盖更新，请稍候",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
         )
     }
 }
