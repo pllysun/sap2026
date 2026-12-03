@@ -66,10 +66,8 @@ def svg_paths(icon):
     return "\n".join(parts)
 
 
-def vector(paths, size=108, viewport=108, translation=0, scale=1):
+def vector(paths, size=108, viewport=108, translation=0):
     body = "\n".join(f'    <path android:fillColor="{color}" android:pathData="{d}"/>' for color, d in paths)
-    if scale != 1:
-        body = f'    <group android:pivotX="54" android:pivotY="54" android:scaleX="{scale}" android:scaleY="{scale}">\n{body}\n    </group>'
     if translation:
         body = f'    <group android:translateX="{translation}" android:translateY="{translation}">\n{body}\n    </group>'
     return ('<?xml version="1.0" encoding="utf-8"?>\n'
@@ -132,23 +130,12 @@ object AppIcons {
 
 ''' + "\n\n".join(declarations) + '\n\n    val catalog: List<Pair<String, ImageVector>> by lazy { listOf(\n' + catalog + '\n    ) }\n}\n'
 
-    # Full mark used inside the app; adaptive foreground deliberately stays in the safe zone.
+    # Full mark used inside the app.
     tile = (ICON_BACKGROUND, "M26 0H82A26 26 0 0 1 108 26V82A26 26 0 0 1 82 108H26A26 26 0 0 1 0 82V26A26 26 0 0 1 26 0Z")
     generated[RES / "drawable/app_logo.xml"] = vector([tile] + BRAND)
-    generated[RES / "drawable/ic_launcher_foreground.xml"] = vector(BRAND, scale=0.88)
-    generated[RES / "drawable/ic_launcher_monochrome.xml"] = vector([("#FFFFFF", d) for _, d in BRAND], scale=0.88)
     generated[RES / "drawable/ic_notification.xml"] = vector(
         [("#FFFFFF", d) for _, d in BRAND], size=24, viewport=72, translation=-18,
     )
-    generated[RES / "values/colors_launcher.xml"] = f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_bg">{ICON_BACKGROUND}</color>\n</resources>\n'
-    for api in (26, 33):
-        for name in ("ic_launcher", "ic_launcher_round"):
-            generated[RES / f"mipmap-anydpi-v{api}/{name}.xml"] = ('<?xml version="1.0" encoding="utf-8"?>\n'
-                '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-                '    <background android:drawable="@color/ic_launcher_bg"/>\n'
-                '    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n'
-                + ('    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>\n' if api >= 33 else '')
-                + '</adaptive-icon>\n')
     generated[ROOT / "design/app-icon.svg"] = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img">\n'
         '  <title>软协课表 · 课间节奏</title>\n' + "\n".join(f'  <path fill="{c}" d="{d}"/>' for c, d in [tile] + BRAND) + '\n</svg>\n')
     for name in ("Schedule", "Grades", "Profile", "Academic", "Web", "ClassGroup", "Refresh"):

@@ -1,14 +1,15 @@
 # 软协课表 · 图标与登录页
 
-应用图标以**纯白底**为固定要求，标识名为「课间节奏」：四块错位的圆角课程色块整体轻倾 12°，用长短变化和块间留白表达课程与课间的节奏。主色晴蓝 `#3564DC`，以浅蓝 `#9EBFFC` 和杏橙 `#F2A77D` 点缀。标准桌面图标与应用内 Logo 都使用 `#FFFFFF` 底色。界面图标使用 24 × 24 网格、1.75dp 描边和圆角端点；三种课表来源分别用学位帽、网页导入、三人组表示。
+应用内标识「课间节奏」使用纯白底与四块轻倾 12° 的圆角课程色块。主色晴蓝 `#3564DC`，以浅蓝 `#9EBFFC` 和杏橙 `#F2A77D` 点缀。Android 桌面图标使用蓝发角色插图。界面图标使用 24 × 24 网格、1.75dp 描边和圆角端点，三种课表来源分别用学位帽、网页导入、三人组表示。
 
 ## 资源维护
 
 - `icons.json`：33 个界面图标的唯一几何数据源。
-- `app-icon.svg`：可直接用于设计工具的应用标识。
+- `app-icon.svg`：可直接用于设计工具的应用内标识。
 - `app-icon.png`：1024 × 1024 白底导出图；图形变更后需从 `app-icon.svg` 重新导出。
 - `svg/`：静态 SVG 与 7 个动态 SVG，均可随 `currentColor` 着色。
-- `../scripts/generate_icons.py`：同时生成 SVG、Compose `AppIcons.kt`、启动图标与通知图标；仅依赖 Python 标准库。
+- `../scripts/generate_icons.py`：生成 SVG、Compose `AppIcons.kt`、应用内标识与通知图标，仅依赖 Python 标准库。
+- `../app/src/main/res/`：桌面图标前景使用各密度目录中的 `ic_launcher_foreground.png`，背景色由 `values/colors_launcher.xml` 定义。
 
 在仓库根目录运行：
 
@@ -17,7 +18,7 @@ python3 sap-android/scripts/generate_icons.py
 python3 sap-android/scripts/generate_icons.py --check
 ```
 
-不要直接修改生成的 `AppIcons.kt` 或 SVG。界面图标修改 `icons.json`，应用标识修改生成脚本中的 `BRAND` 和 `course_block`。Android 原生使用相同 SVG 路径生成 `ImageVector`，无须嵌入 WebView。启动图标采用自适应矢量资源，覆盖所有支持的设备（API 26+）；前景相对母版缩放至 88%，将完整标识保留在中央 66dp 安全圆内。API 33+ 的单色主题图标与通知图标保留四块之间的透明间隙；通知导出使用独立视口，避免倾斜后的边缘被裁掉。
+界面图标修改 `icons.json`，应用内标识修改生成脚本中的 `BRAND` 和 `course_block`。Android 原生使用相同 SVG 路径生成 `ImageVector`。桌面图标采用 Android 自适应图标，前景画布为 108dp 方形，角色的脸部位于中央区域，各启动器应用自己的外形遮罩。通知图标使用独立视口，保留四个色块之间的透明间隙。
 
 ## 动效
 
