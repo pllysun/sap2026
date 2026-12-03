@@ -410,9 +410,11 @@ private fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 @Composable
 internal fun WeekPickerDialog(
     state: ScheduleWeekState,
-    selected: Int,
+    selected: Int?,
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
+    shortcutLabel: String = state.shortcutLabel,
+    onShortcut: () -> Unit = { onPick(state.defaultWeek) },
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -488,7 +490,7 @@ internal fun WeekPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onPick(state.defaultWeek) }) { Text(state.shortcutLabel) }
+            TextButton(onClick = onShortcut) { Text(shortcutLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )

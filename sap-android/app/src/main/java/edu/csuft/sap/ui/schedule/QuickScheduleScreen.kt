@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -65,7 +66,6 @@ import edu.csuft.sap.data.schedule.withDisplaySettings
 import edu.csuft.sap.di.Graph
 import edu.csuft.sap.share.ScheduleShareContent
 import edu.csuft.sap.share.ScheduleShareRenderer
-import edu.csuft.sap.ui.common.OptionSheet
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.colorIndexOf
 import java.time.LocalDate
@@ -203,22 +203,29 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
     }
 
     if (showWeekPicker && calendar.startDate != null) {
-        val startDate = calendar.startDate
-        OptionSheet(
-            title = "选择教学周",
-            options = (1..calendar.totalWeeks).toList(),
+        val pickerToday = LocalDate.now(PORTAL_ZONE)
+        val pickerCurrentWeek = PortalWeek.onDate(pickerToday)
+        val currentCalendar = remember(state, pickerToday) {
+            vm.previewWeek(state.copy(today = pickerToday), pickerCurrentWeek).calendar
+        }
+        val currentTeachingWeek = currentCalendar.teachingWeek?.takeIf { currentCalendar.inTermRange }
+        WeekPickerDialog(
+            state = ScheduleWeekState.fromTeachingWeek(
+                startDate = calendar.startDate,
+                totalWeeks = calendar.totalWeeks,
+                currentWeek = QuickScheduleCalendar.teachingWeekOf(calendar.startDate, pickerCurrentWeek),
+            ),
             selected = calendar.teachingWeek?.takeIf { calendar.inTermRange },
-            label = { "第 $it 周" },
-            subLabel = { w ->
-                val target = QuickScheduleCalendar.weekForTeachingWeek(startDate, w)
-                "${target.monday} 至 ${target.sunday}"
-            },
-            badge = { w -> if (w == calendar.currentTeachingWeek) "本周" else null },
             onPick = { w ->
                 showWeekPicker = false
                 vm.selectTeachingWeek(owner, w)
             },
             onDismiss = { showWeekPicker = false },
+            shortcutLabel = currentTeachingWeek?.let { "回到本周（第 $it 周）" } ?: "回到本周",
+            onShortcut = {
+                showWeekPicker = false
+                vm.goToCurrentWeek(owner)
+            },
         )
     }
     if (detail.isNotEmpty()) {
@@ -382,7 +389,6 @@ private fun QuickScheduleWeekPage(
     onCourseDetail: (List<DisplayCourse>) -> Unit,
     onEmptyClick: (Int, Int) -> Unit,
 ) {
-    val week = state.week
     val calendar = state.calendar
     val snapshot = state.snapshot
     val resolved = remember(snapshot, state.overrides) { state.resolved }
@@ -396,7 +402,6 @@ private fun QuickScheduleWeekPage(
     Column(Modifier.fillMaxSize()) {
         QuickScheduleTopBar(
             title = weekHeaderTitle(calendar),
-            dateRange = "${week.monday} 至 ${week.sunday}",
             canPickWeek = calendar.hasCalendar,
             canShare = snapshot != null,
             onShare = onShare,
@@ -508,7 +513,6 @@ private fun QuickScheduleWeekPage(
 @Composable
 private fun QuickScheduleTopBar(
     title: String,
-    dateRange: String,
     canPickWeek: Boolean,
     canShare: Boolean,
     onShare: () -> Unit,
@@ -524,8 +528,8 @@ private fun QuickScheduleTopBar(
         IconButton(onClick = onShare, enabled = canShare) {
             Icon(AppIcons.Share, "分享课表")
         }
-        Column(
-            Modifier.weight(1f).then(
+        Row(
+            Modifier.weight(1f).heightIn(min = 48.dp).then(
                 if (onWeekTitleClick != null) {
                     Modifier.clickable(
                         role = Role.Button,
@@ -534,22 +538,16 @@ private fun QuickScheduleTopBar(
                     )
                 } else Modifier,
             ),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                )
-                if (canPickWeek) Icon(AppIcons.DropDown, "选择周", tint = iconColor)
-            }
-            Text(dateRange, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text(
+                title,
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            if (canPickWeek) Icon(AppIcons.DropDown, "选择周", tint = iconColor)
         }
         IconButton(onClick = onSettings) {
             Icon(AppIcons.Settings, "课表设置", tint = iconColor)
