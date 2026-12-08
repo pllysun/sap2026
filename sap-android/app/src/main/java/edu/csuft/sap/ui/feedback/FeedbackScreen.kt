@@ -11,12 +11,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -133,6 +138,13 @@ internal val feedbackCategories = listOf(
     "FEATURE" to "功能建议",
     "EXPERIENCE" to "体验优化",
     "OTHER" to "其他",
+)
+
+private val feedbackCategoryDetails = listOf(
+    Triple("BUG", "问题反馈", "异常、闪退或显示错位"),
+    Triple("FEATURE", "功能建议", "新能力或流程优化"),
+    Triple("EXPERIENCE", "体验优化", "排版、交互或可读性"),
+    Triple("OTHER", "其他", "其它使用疑问"),
 )
 
 /** App 内嵌的软协课表 Issue 中心。 */
@@ -515,186 +527,258 @@ internal fun FeedbackCreateContent(
     submitLabel: String = "提交 Issue",
 ) {
     val editable = !submitting
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+    val fontScale = LocalDensity.current.fontScale
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxSize().background(colors.background).imePadding()) {
         FeedbackTopBar("提交反馈", onBack)
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (!submitSuccessMessage.isNullOrBlank()) {
-                item(key = "success-banner") {
-                    SapStatusBanner(
-                        title = "反馈已提交",
-                        message = submitSuccessMessage,
-                        isError = false,
-                    )
-                }
-            }
-            if (!submitError.isNullOrBlank()) {
-                item(key = "error-banner") {
-                    SapStatusBanner(
-                        title = "提交失败",
-                        message = submitError,
-                        isError = true,
-                    )
-                }
-            }
-            item(key = "category") {
-                SapSectionHeader("选择分类")
-                SapSectionCard {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        feedbackCategories.forEach { item ->
-                            FilterChip(
-                                selected = category == item.first,
-                                onClick = { onCategoryChange(item.first) },
-                                enabled = editable,
-                                label = { Text(item.second) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!submitSuccessMessage.isNullOrBlank()) {
+                    item(key = "success-banner") {
+                        SapStatusBanner(
+                            title = "反馈已提交",
+                            message = submitSuccessMessage,
+                            isError = false,
+                        )
                     }
                 }
-            }
-            item(key = "fields") {
-                SapSectionHeader("反馈内容")
-                SapSectionCard {
+                if (!submitError.isNullOrBlank()) {
+                    item(key = "error-banner") {
+                        SapStatusBanner(
+                            title = "提交失败",
+                            message = submitError,
+                            isError = true,
+                        )
+                    }
+                }
+                item(key = "category") {
+                    SapSectionHeader("第一步 · 选择问题类型")
+                    // 变体 C：2×2 带副标题的大触控单选格（极窄超大字退化为单列）
                     Column(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SapTextField(
-                            value = title,
-                            onValueChange = onTitleChange,
-                            label = titleLabel,
-                            placeholder = "例如：第 15 周周三下午教室显示偏窄",
-                            supportingText = "简洁说明问题或建议（${title.length}/120）",
-                            errorMessage = titleError,
-                            enabled = editable,
-                            singleLine = false,
-                            minLines = 1,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        SapTextField(
-                            value = content,
-                            onValueChange = onContentChange,
-                            label = contentLabel,
-                            placeholder = "发生了什么？你希望怎样改进？如能复现，请写清操作步骤。",
-                            supportingText = "至少 10 个字符（${content.length}/5000）",
-                            errorMessage = contentError,
-                            enabled = editable,
-                            singleLine = false,
-                            minLines = 4,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-            item(key = "attachments") {
-                SapSectionHeader("图片附件")
-                SapSectionCard {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Column(Modifier.weight(1f, fill = true).align(Alignment.CenterVertically)) {
-                                Text("图片附件（可选）", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "最多 $MAX_FEEDBACK_IMAGES 张，单张不超过 8MB",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
+                        if (singleColumn) {
+                            feedbackCategoryDetails.forEach { (id, label, desc) ->
+                                FeedbackCategoryTile(
+                                    label = label,
+                                    description = desc,
+                                    selected = category == id,
+                                    enabled = editable,
+                                    onClick = { onCategoryChange(id) },
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            OutlinedButton(
-                                onClick = onPickImages,
-                                enabled = !readingImages && editable && selectedImageUris.size < MAX_FEEDBACK_IMAGES,
-                                modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp),
-                                shape = MaterialTheme.shapes.medium,
-                            ) {
-                                if (readingImages) {
-                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Text("读取中…", modifier = Modifier.padding(start = 6.dp))
-                                } else {
-                                    Text(if (selectedImageUris.isEmpty()) "上传图片" else "继续添加")
+                        } else {
+                            feedbackCategoryDetails.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    pair.forEach { (id, label, desc) ->
+                                        FeedbackCategoryTile(
+                                            label = label,
+                                            description = desc,
+                                            selected = category == id,
+                                            enabled = editable,
+                                            onClick = { onCategoryChange(id) },
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        )
+                                    }
                                 }
                             }
                         }
-                        Text(
-                            "仅在点击后打开系统图片选择器，并只读取你选中的图片。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        if (selectedImageUris.isNotEmpty()) {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(top = 12.dp),
+                    }
+                }
+                item(key = "fields-and-attachments") {
+                    SapSectionHeader("第二步 · 填写说明与附件")
+                    SapSectionCard {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SapTextField(
+                                value = title,
+                                onValueChange = onTitleChange,
+                                label = titleLabel,
+                                placeholder = "例如：第 15 周周三下午教室显示偏窄",
+                                supportingText = "简洁说明问题或建议（${title.length}/120）",
+                                errorMessage = titleError,
+                                enabled = editable,
+                                singleLine = false,
+                                minLines = 1,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SapTextField(
+                                value = content,
+                                onValueChange = onContentChange,
+                                label = contentLabel,
+                                placeholder = "发生了什么？你希望怎样改进？如能复现，请写清操作步骤。",
+                                supportingText = "至少 10 个字符（${content.length}/5000）",
+                                errorMessage = contentError,
+                                enabled = editable,
+                                singleLine = false,
+                                minLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HorizontalDivider(color = colors.outlineVariant)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                items(selectedImageUris, key = { it.toString() }) { uri ->
-                                    Box(Modifier.size(92.dp)) {
-                                        AsyncImage(
-                                            model = uri,
-                                            contentDescription = "待上传反馈图片",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
-                                        )
-                                        Box(
-                                            Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(48.dp)
-                                                .clickable(
-                                                    enabled = editable,
-                                                    role = Role.Button,
-                                                    onClickLabel = "移除图片",
-                                                ) { onRemoveImage(uri) },
-                                            contentAlignment = Alignment.TopEnd,
-                                        ) {
+                                Column(Modifier.weight(1f, fill = true).align(Alignment.CenterVertically)) {
+                                    Text("图片附件（可选）", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "最多 $MAX_FEEDBACK_IMAGES 张，单张不超过 8MB",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onPickImages,
+                                    enabled = !readingImages && editable && selectedImageUris.size < MAX_FEEDBACK_IMAGES,
+                                    modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                ) {
+                                    if (readingImages) {
+                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Text("读取中…", modifier = Modifier.padding(start = 6.dp))
+                                    } else {
+                                        Text(if (selectedImageUris.isEmpty()) "上传图片" else "继续添加")
+                                    }
+                                }
+                            }
+                            Text(
+                                "仅在点击后打开系统图片选择器，并只读取你选中的图片。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (selectedImageUris.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(selectedImageUris, key = { it.toString() }) { uri ->
+                                        Box(Modifier.size(92.dp)) {
+                                            AsyncImage(
+                                                model = uri,
+                                                contentDescription = "待上传反馈图片",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+                                            )
                                             Box(
                                                 Modifier
-                                                    .padding(4.dp)
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xCC1F2329)),
-                                                contentAlignment = Alignment.Center,
+                                                    .align(Alignment.TopEnd)
+                                                    .size(48.dp)
+                                                    .clickable(
+                                                        enabled = editable,
+                                                        role = Role.Button,
+                                                        onClickLabel = "移除图片",
+                                                    ) { onRemoveImage(uri) },
+                                                contentAlignment = Alignment.TopEnd,
                                             ) {
-                                                Icon(AppIcons.Close, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                Box(
+                                                    Modifier
+                                                        .padding(4.dp)
+                                                        .size(24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xCC1F2329)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(AppIcons.Close, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        imageError?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
+                            imageError?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error,
+                                )
+                            }
                         }
                     }
                 }
+                item(key = "submit") {
+                    SapPrimaryButton(
+                        label = submitLabel,
+                        onClick = onSubmit,
+                        enabled = !readingImages,
+                        loadingLabel = if (submitting) "提交中…" else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
-            item(key = "submit") {
-                SapPrimaryButton(
-                    label = submitLabel,
-                    onClick = onSubmit,
-                    enabled = !readingImages,
-                    loadingLabel = if (submitting) "提交中…" else null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun FeedbackCategoryTile(
+    label: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val bg = if (selected) colors.primaryContainer else colors.surface
+    val borderColor = if (selected) colors.primary else colors.outlineVariant
+    val titleColor = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.56f)
+        selected -> colors.primary
+        else -> colors.onSurface
+    }
+    val descColor = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.72f)
+        selected -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
+    Surface(
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        shape = MaterialTheme.shapes.medium,
+        color = bg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.titleSmall, color = titleColor)
+                if (selected) {
+                    Icon(
+                        AppIcons.Check,
+                        contentDescription = null,
+                        tint = titleColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
+            Text(description, style = MaterialTheme.typography.bodySmall, color = descColor)
         }
     }
 }

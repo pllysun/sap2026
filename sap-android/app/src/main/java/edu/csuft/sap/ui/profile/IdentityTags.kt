@@ -55,11 +55,19 @@ fun identityLabels(identities: List<IdentityDto>, roles: List<Int>): List<String
 /** 平台身份标签云（小药丸）。labels 为空时不渲染。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun IdentityTags(labels: List<String>, modifier: Modifier = Modifier) {
+fun IdentityTags(
+    labels: List<String>,
+    modifier: Modifier = Modifier,
+    centered: Boolean = false,
+) {
     if (labels.isEmpty()) return
     FlowRow(
         modifier = modifier.padding(top = 6.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        horizontalArrangement = if (centered) {
+            androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp, androidx.compose.ui.Alignment.CenterHorizontally)
+        } else {
+            androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+        },
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
     ) {
         labels.forEach { label ->

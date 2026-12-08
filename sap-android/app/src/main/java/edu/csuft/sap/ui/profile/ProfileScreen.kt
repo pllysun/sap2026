@@ -15,12 +15,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,8 +70,8 @@ import edu.csuft.sap.data.account.BoundAccount
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.ui.common.LoadingBox
+import edu.csuft.sap.ui.common.SapActionTile
 import edu.csuft.sap.ui.common.SapConfirmDialog
-import edu.csuft.sap.ui.common.SapListRow
 import edu.csuft.sap.ui.common.SapPrimaryButton
 import edu.csuft.sap.ui.common.SapSectionCard
 import edu.csuft.sap.ui.common.SapSectionDivider
@@ -77,7 +81,6 @@ import edu.csuft.sap.ui.common.SapTextField
 import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.feedback.FeedbackScreen
 import edu.csuft.sap.ui.icons.AppIcons
-import edu.csuft.sap.ui.icons.ChevronIcon
 import edu.csuft.sap.ui.icons.IconBadge
 import kotlinx.coroutines.launch
 
@@ -203,6 +206,7 @@ fun ProfileScreen(
         online = ConnectivityState.online,
         onEditProfile = { route = ProfileRoute.PROFILE_EDIT },
         onJwAccounts = { route = ProfileRoute.JW_ACCOUNTS },
+        onPersonalization = { route = ProfileRoute.THEME },
         onFeedback = { route = ProfileRoute.FEEDBACK },
         onSettings = { route = ProfileRoute.SETTINGS },
     )
@@ -222,29 +226,35 @@ internal fun ProfileOverviewContent(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     avatarBitmap: Bitmap? = null,
+    onPersonalization: () -> Unit = onSettings,
 ) {
+    val fontScale = LocalDensity.current.fontScale
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SapTopBar("我的")
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-        ) {
-            // 用户信息卡：点击进入「个人信息」二级菜单（查看/编辑软协平台资料）
-            SapSectionCard(onClick = onEditProfile) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 76.dp)
-                        .padding(16.dp)
-                        .semantics(mergeDescendants = true) {},
-                ) {
-                    ProfileAvatar(avatarBitmap, displayName, size = 52.dp, modifier = Modifier.padding(top = 2.dp))
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(displayName, style = MaterialTheme.typography.titleMedium)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+            ) {
+                // 变体 C：居中大头像身份头，点击进入「个人信息」二级菜单
+                SapSectionCard(onClick = onEditProfile) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp)
+                            .semantics(mergeDescendants = true) {},
+                    ) {
+                        ProfileAvatar(avatarBitmap, displayName, size = 68.dp)
+                        Text(
+                            displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
                         studentId?.let {
                             Text(
                                 "学号 $it",
@@ -253,52 +263,95 @@ internal fun ProfileOverviewContent(
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                         }
-                        IdentityTags(identities)
+                        IdentityTags(identities, centered = true)
                     }
-                    ChevronIcon(Modifier.align(Alignment.CenterVertically).padding(start = 8.dp))
                 }
-            }
 
-            Spacer(Modifier.height(20.dp))
-            SapSectionHeader("账号与服务")
-            SapSectionCard {
-                // Web/班级模式使用同一「我的」布局，但不展示与当前模式无关的教务账号入口。
-                if (showJwAccounts) {
-                    SapListRow(
-                        title = "教务账号",
-                        supporting = jwSupporting,
-                        leading = { IconBadge(AppIcons.Academic) },
-                        onClick = onJwAccounts,
-                        trailing = { ChevronIcon() },
-                    )
-                    SapSectionDivider()
-                }
-                SapListRow(
-                    title = "意见反馈",
-                    supporting = if (online) "提交建议、查看 Issue 与维护者处理进度"
-                    else "当前离线，联网后可提交和查看反馈",
-                    leading = { IconBadge(AppIcons.Feedback) },
-                    enabled = online,
-                    onClick = onFeedback,
-                    trailing = {
-                        if (online) ChevronIcon()
-                        else Text("离线", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(20.dp))
+                SapSectionHeader("快捷功能")
+
+                // 2×2 大圆角动作磁贴（极窄屏 + 超大字自动退化为单列防挤压）
+                val tileItems: List<@Composable (Modifier) -> Unit> = listOf(
+                    { m ->
+                        SapActionTile(
+                            title = "个人信息",
+                            supporting = "头像与网名资料",
+                            leading = { IconBadge(AppIcons.Profile, size = 36.dp) },
+                            onClick = onEditProfile,
+                            modifier = m,
+                        )
+                    },
+                    if (showJwAccounts) {
+                        { m ->
+                            SapActionTile(
+                                title = "教务账号",
+                                supporting = jwSupporting,
+                                leading = { IconBadge(AppIcons.Academic, size = 36.dp) },
+                                onClick = onJwAccounts,
+                                modifier = m,
+                            )
+                        }
+                    } else {
+                        { m ->
+                            SapActionTile(
+                                title = "个性化",
+                                supporting = "布局、配色与课表外观",
+                                leading = { IconBadge(AppIcons.Palette, size = 36.dp) },
+                                onClick = onPersonalization,
+                                modifier = m,
+                            )
+                        }
+                    },
+                    { m ->
+                        SapActionTile(
+                            title = "意见反馈",
+                            supporting = if (online) "提交与跟进 Issue" else "当前离线，联网后可用",
+                            leading = { IconBadge(AppIcons.Feedback, size = 36.dp) },
+                            enabled = online,
+                            trailingTop = if (online) null else {
+                                {
+                                    Text(
+                                        "离线",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            onClick = onFeedback,
+                            modifier = m,
+                        )
+                    },
+                    { m ->
+                        SapActionTile(
+                            title = "设置",
+                            supporting = "个性化、模式与关于",
+                            leading = { IconBadge(AppIcons.Settings, size = 36.dp) },
+                            onClick = onSettings,
+                            modifier = m,
+                        )
                     },
                 )
-            }
 
-            Spacer(Modifier.height(20.dp))
-            SapSectionHeader("偏好与设置")
-            SapSectionCard {
-                SapListRow(
-                    title = "设置",
-                    supporting = "个性化、课表模式、授权与关于",
-                    leading = { IconBadge(AppIcons.Settings) },
-                    onClick = onSettings,
-                    trailing = { ChevronIcon() },
-                )
+                if (singleColumn) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        tileItems.forEach { renderTile -> renderTile(Modifier.fillMaxWidth()) }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        tileItems.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                pair.forEach { renderTile ->
+                                    renderTile(Modifier.weight(1f).fillMaxHeight())
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
