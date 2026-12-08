@@ -1,7 +1,9 @@
 package edu.csuft.sap.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,8 +15,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -24,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
@@ -54,32 +59,46 @@ internal fun SapTextField(
 ) {
     val colors = MaterialTheme.colorScheme
     val supporting = errorMessage ?: supportingText
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.then(if (errorMessage == null) Modifier else Modifier.semantics { error(errorMessage) }),
-        label = { Text(label) },
-        enabled = enabled,
-        singleLine = singleLine,
-        minLines = minLines,
-        placeholder = placeholder?.let { hint -> { Text(hint) } },
-        supportingText = supporting?.let { text ->
-            { Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        },
-        isError = errorMessage != null,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        shape = MaterialTheme.shapes.medium,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surface,
-            unfocusedContainerColor = colors.surfaceVariant,
-            errorContainerColor = colors.surface,
-            disabledContainerColor = colors.surfaceVariant,
-        ),
-    )
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = when {
+                errorMessage != null -> colors.error
+                !enabled -> colors.onSurfaceVariant
+                else -> colors.onSurface
+            },
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth()
+                .then(if (errorMessage == null) Modifier else Modifier.semantics { error(errorMessage) }),
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            placeholder = placeholder?.let { hint -> { Text(hint) } },
+            supportingText = supporting?.let { text ->
+                { Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            },
+            isError = errorMessage != null,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.surface,
+                unfocusedContainerColor = colors.surfaceVariant,
+                errorContainerColor = colors.surface,
+                disabledContainerColor = colors.surfaceVariant,
+                disabledTextColor = colors.onSurface.copy(alpha = 0.72f),
+                disabledBorderColor = colors.outlineVariant,
+                disabledSupportingTextColor = colors.onSurfaceVariant,
+            ),
+        )
+    }
 }
 
 @Composable
@@ -119,19 +138,130 @@ internal fun SapListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
     supporting: String? = null,
     enabled: Boolean = true,
     trailing: @Composable () -> Unit = { Icon(AppIcons.ChevronRight, null) },
 ) {
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
-    Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), enabled = enabled, color = colors.surface) {
+    val contentColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.56f)
+    val supportingColor = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.72f)
+    val leadingSlot: (@Composable () -> Unit)? = leading ?: icon?.let { glyph ->
+        { Icon(glyph, null, tint = contentColor) }
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+        enabled = enabled,
+        color = Color.Transparent,
+    ) {
         ListItem(
-            headlineContent = { Text(title, color = contentColor) },
-            supportingContent = supporting?.let { value -> { Text(value) } },
-            leadingContent = icon?.let { glyph -> { Icon(glyph, null, tint = contentColor) } },
+            headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, color = contentColor) },
+            supportingContent = supporting?.let { value ->
+                { Text(value, style = MaterialTheme.typography.bodySmall, color = supportingColor) }
+            },
+            leadingContent = leadingSlot,
             trailingContent = trailing,
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = contentColor,
+                supportingColor = supportingColor,
+                trailingIconColor = supportingColor,
+            ),
         )
+    }
+}
+
+@Composable
+internal fun SapSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+            .padding(start = 4.dp, bottom = 8.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+internal fun SapSectionCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val border = BorderStroke(1.dp, colors.outlineVariant)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            enabled = enabled,
+            shape = MaterialTheme.shapes.large,
+            color = colors.surface,
+            border = border,
+        ) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = colors.surface,
+            border = border,
+        ) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
+internal fun SapSectionDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier.padding(horizontal = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
+
+@Composable
+internal fun SapStatusBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    title: String? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val container = if (isError) colors.errorContainer else colors.primaryContainer
+    val content = if (isError) colors.onErrorContainer else colors.onPrimaryContainer
+    val borderColor = if (isError) colors.error.copy(alpha = 0.28f) else colors.primary.copy(alpha = 0.24f)
+    Surface(
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.medium,
+        color = container,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = if (isError) AppIcons.Info else AppIcons.Check,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.padding(top = 2.dp).size(18.dp),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (!title.isNullOrBlank()) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, color = content)
+                }
+                Text(message, style = MaterialTheme.typography.bodySmall, color = content)
+            }
+        }
     }
 }
 
