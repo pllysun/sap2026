@@ -91,4 +91,4 @@
 
 ## 验收状态
 
-待需求方操作验收逻辑原型与原生实现后，记录最终验收结论并关闭 [Issue #41](https://github.com/pllysun/sap2026/issues/41)。
+需求方已明确验收通过逻辑原型（`issue-41-personalization-entry.prototype.html`）与原生实现。逻辑原型与 15 张原生 APK 验证截图归档于 `codex/issue-41-personalization-entry-prototype`，原生代码与单元测试提交于 `codex/issue-41-personalization-entry`（基于 `#37` 已验收 C 版提交）。[Issue #41](https://github.com/pllysun/sap2026/issues/41)
