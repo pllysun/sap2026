@@ -302,7 +302,6 @@ const SCREENS = {
 
   'app-register': () => page(`
       ${header('创建账号', '加入中南林业科技大学软件协会')}
-      ${action('返回登录', 'back')}
       ${card(`
         ${status('入会通道开放中 · 图形验证即可注册')}
         ${field({ id: 'r-sid', label: '学号', icon: 'user', placeholder: '请输入学号', value: '20260101', error: isErr() ? '学号需为 1–20 位字母、数字、下划线或短横线' : null })}
@@ -324,7 +323,6 @@ const SCREENS = {
 
   'recovery-apply': () => page(`
       ${header('找回密码', '找回软件协会账号，不修改学校教务密码')}
-      ${action('返回登录', 'back')}
       ${card(`
         ${status('验证码发送到账号资料中的 QQ 邮箱，无需填写或更换收件人。')}
         ${field({ id: 'f-acc', label: '注册账号（学号）', value: '20260101', error: isErr() ? '请输入注册账号（学号）' : null })}
@@ -332,6 +330,7 @@ const SCREENS = {
         ${field({ id: 'f-cap', label: '图形验证码', masked: true, error: isErr() ? '请输入图中验证码' : null })}
         ${S.state === 'relogin' ? status('验证码已过期，请重新获取。', true) : ''}
         ${primary(S.state === 'relogin' ? '60 秒后可再次发送' : '发送邮箱验证码', '正在申请', { disabled: S.state === 'relogin' })}
+        ${action('返回登录', 'back')}
       `)}
       ${hint('每 3 分钟可申请一次，同一账号或 QQ 邮箱 24 小时最多 3 次。QQ 填错或收不到邮件，请联系软件协会管理员。')}`),
 
@@ -339,7 +338,6 @@ const SCREENS = {
     if (S.state === 'success') {
       return page(`
         ${header('找回密码', '找回软件协会账号，不修改学校教务密码')}
-        ${action('返回登录', 'back')}
         ${card(`
           ${status('密码已重置')}
           ${hint('请使用新密码重新登录。这个账号在其他设备上的旧登录也已失效。')}
@@ -348,7 +346,6 @@ const SCREENS = {
     }
     return page(`
       ${header('找回密码', '找回软件协会账号，不修改学校教务密码')}
-      ${action('返回登录', 'back')}
       ${card(`
         ${status('如账号存在且注册 QQ 有效，验证码将发送到该邮箱。请查收收件箱及垃圾箱，15 分钟内有效。')}
         <span class="label">账号 20260101</span>
@@ -359,6 +356,7 @@ const SCREENS = {
         ${action(S.state === 'relogin' ? '60 秒后可重新获取' : '重新获取验证码', 'resend', { disabled: S.state === 'relogin' })}
         ${isErr() ? status('两次输入的密码不一致', true) : ''}
         ${primary('验证并重置密码', '正在重置')}
+        ${action('返回登录', 'back')}
       `)}`);
   },
 
