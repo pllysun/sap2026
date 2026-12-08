@@ -13,7 +13,7 @@ h1 { font-size:clamp(1.8rem, 5vw, 2.55rem); margin:0; }
 h2 { margin:0 0 10px; font-size:1.2rem; }
 p { margin:8px 0 16px; max-width:66ch; }
 section { background:#fffdf9; border:1px solid #d8ded7; border-radius:16px; margin:20px 0; padding:clamp(15px,3vw,24px); }
-dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 195px),1fr)); gap:12px 20px; margin:16px 0 0; }
+dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 140px),1fr)); gap:12px 20px; margin:16px 0 0; }
 dt { color:#48544d; font-size:.93rem; } dd { margin:2px 0 0; font-weight:600; overflow-wrap:anywhere; }
 #notice { background:#e4efe8; border-radius:10px; padding:10px 14px; margin:0; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; }
@@ -21,6 +21,7 @@ button { min-height:48px; font:inherit; text-align:left; padding:8px 13px; borde
 button:hover { background:#ebf3ed; }
 button[aria-selected="true"], button.primary { background:#256455; border-color:#256455; color:white; }
 button:focus-visible { outline:3px solid #256455; outline-offset:3px; }
+a { color:#256455; text-underline-offset:3px; }
 button:disabled { color:#56625c; border-color:#c4cec6; background:#f0f1eb; cursor:default; }
 ol { margin:12px 0; padding-left:24px; } li { margin-block:8px; }
 </style>
@@ -29,6 +30,7 @@ ol { margin:12px 0; padding-left:24px; } li { margin-block:8px; }
 <main>
 <h1>三类账号怎么各自登录？</h1>
 <p>这是 #46 的可操作逻辑原型。试着输错、改输入、取消或重登，观察当前页面、课表缓存和教务入口是否仍属于原来的账号。所有输入和服务结果均为内存样例。</p>
+<p><a href="#guided-title">跳到引导验收</a></p>
 <section aria-labelledby="state-title">
 <h2 id="state-title">当前状态</h2>
 <p id="notice" role="status"></p>
@@ -82,11 +84,14 @@ function transition(s, action) {
     case 'portal-fail':
       if (s.route === 'portal' && (s.method === 'password' || s.code)) return changed(s,'门户验证失败。请修改后重试。',{retry:true}); break;
     case 'portal-ok':
-      if (s.route === 'portal' && (s.method === 'password' || s.code)) return changed(s,'学校门户确认学生身份，回到本周并同步课表。',{portal:'active',route:'week',mode:'quick',cache:true,code:false,retry:false}); break;
+      if (s.route === 'portal' && (s.method === 'password' || s.code)) return changed(s,'学校门户确认学生身份，回到本周并同步课表。',{portal:'active',route:'week',mode:'quick',cache:true,code:false,retry:false});
+      if (s.route === 'portal' && s.method === 'sms') return changed(s,'当前号码还没有有效验证码，请先获取。');
+      break;
     case 'grant':
       if (s.sap === 'guest' && ['home','week'].includes(s.route)) return changed(s,'当前 SAP2026 账号刚获得教务权限，需要另行确认教务协议。',{sap:'member'});
       break;
     case 'grades':
+      if (s.sap === 'guest' && ['home','week'].includes(s.route)) return changed(s,'当前账号尚无教务权限，成绩入口保持隐藏。');
       if (s.sap === 'member' && ['home','week'].includes(s.route)) {
         const from = s.route;
         if (s.mode !== 'quick') return changed(s,'从模式入口选择教务课表。',{route:s.consent?(s.academic === 'bound'?'grade':'bind'):'academic-consent',from});
