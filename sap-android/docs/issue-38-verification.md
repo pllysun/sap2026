@@ -12,7 +12,7 @@
 | B 任务优先 | 成绩先读记录，考试按时间阅读，评教把逐门填写放在待评价任务前部。 |
 | C 展开式清单 | 成绩折叠学期，考试展开单项详情，评教折叠已完成项。 |
 
-候选 Compose 实现采用 A。验收结论待需求方确认。HTML 和其余方案保存在独立原型分支 `codex/issue-38-prototype`。
+2026-12-08，需求方在聊天中选中 A「原生分区」并确认验收通过。Compose 实现采用 A 的分区布局。聊天中验收的版本与可独立运行的 HTML 均归档在原型分支 `codex/issue-38-prototype`。[聊天版原型源文件](https://github.com/pllysun/sap2026/blob/dd6d1b1bcf4ccfd3cc4df98bb6b6b86cf99f16ca/sap-android/docs/issue-38-academic.inline.html)
 
 ## 功能验证
 
@@ -35,3 +35,7 @@ Windows 主机，Gradle 8.9，Android 15 / API 35 的 Google APIs x86_64 模拟�
 截图在 [原型与原生证据分支](https://github.com/pllysun/sap2026/tree/72b16490569890d1a305412d1040258b3580ed27/sap-android/docs/issue-38-evidence)。文件名包含窗口宽度和字体比例。405 dp 与横屏为墨绿，320 dp 成绩为墨绿、考试为雾蓝、评教为琥珀。带 `before` 的截图来自修正前的同一窄屏环境。
 
 Debug 设计图库可复查相同画面，例如 "adb shell am start -n edu.csuft.sap/.design.DesignGalleryActivity --es screen academic-eval-form --es palette Amber"。
+
+## 合入回归
+
+合入日历 #36 后，在 Debug APK 2.8 (190) 复跑 Android 构建、334 个 JVM 测试与 Lint，全部通过。Lint 0 个错误、115 条警告。模拟器复查成绩、考试、评教切换、准考证字段、评教必填错误、系统返回、同步重试与已有日历入口。

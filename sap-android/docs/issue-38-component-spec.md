@@ -1,6 +1,6 @@
 # #38 成绩、考试和评教组件规范
 
-承接 [#33](https://github.com/pllysun/sap2026/issues/33) 的 B 版与 [#34 共享组件](issue-34-component-spec.md)。三页以 Android Material 3 的标题、控件和对话框组织教务查询与评价。近白页面、纸白卡、深色正文、细分隔线和 4/8/16/24 dp 间距沿用现有主题。原型的 A「原生分区」是本次 Compose 候选，B「任务优先」和 C「展开式清单」供验收比较。
+承接 [#33](https://github.com/pllysun/sap2026/issues/33) 的 B 版与 [#34 共享组件](issue-34-component-spec.md)。三页以 Android Material 3 的标题、控件和对话框组织教务查询与评价。近白页面、纸白卡、深色正文、细分隔线和 4/8/16/24 dp 间距沿用现有主题。本次 Compose 实现采用已通过验收的 A「原生分区」。B「任务优先」和 C「展开式清单」在原型中提供对照。
 
 | 组件 | 样式与适用状态 | 原生接入 |
 | --- | --- | --- |
