@@ -2,6 +2,8 @@ package edu.csuft.sap.ui.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,21 +14,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.WeekUtil
 import edu.csuft.sap.ui.common.ScrollSheet
@@ -60,7 +61,7 @@ fun CourseDetailSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 12.dp).navigationBarsPadding(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text("课程详情", fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                DetailHeading(Modifier.weight(1f))
                 if (onAdd != null) {
                     IconButton(onClick = onAdd) {
                         Icon(
@@ -89,6 +90,7 @@ fun CourseDetailSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CourseDetailItem(
     course: DisplayCourse,
@@ -100,69 +102,57 @@ private fun CourseDetailItem(
     onRestore: ((DisplayCourse) -> Unit)?,
     restoreLabel: String,
 ) {
-    val changeColor = MaterialTheme.colorScheme.error.takeIf { changed }
-    val color = course.customColor?.let { customCourseColor(it) } ?: paletteColor(course.colorIndex)
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-        Row(
-            Modifier.fillMaxWidth().then(if (editable) Modifier.clickable { onEdit(course) } else Modifier),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).background(changeColor ?: color.onContainer, CircleShape))
-                    Text(
-                        course.name,
-                        fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                        color = changeColor ?: LocalContentColor.current,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                    if (!course.isThisWeek) {
-                        Text("（非本周）", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Text(
-                    secondLine(course),
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                val third = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" ｜ ")
-                if (third.isNotBlank()) {
-                    Text(third, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 3.dp))
-                }
+    val colors = MaterialTheme.colorScheme
+    HorizontalDivider(color = colors.outlineVariant)
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val openEditor = if (editable) Modifier.clickable(onClickLabel = "编辑课程") { onEdit(course) } else Modifier
+        Column(Modifier.fillMaxWidth().then(openEditor), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val category = listOfNotNull(badge?.takeIf { it.isNotBlank() }, "非本周".takeUnless { course.isThisWeek }).joinToString(" · ")
+            if (category.isNotBlank()) Text(category, style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.Top) {
+                val color = course.customColor?.let { customCourseColor(it) } ?: paletteColor(course.colorIndex)
+                Box(Modifier.padding(top = 9.dp, end = 8.dp).size(9.dp)
+                    .background(if (changed) colors.error else color.onContainer, CircleShape))
+                Text(course.name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             }
-            if (!badge.isNullOrBlank()) {
-                Box(
-                    Modifier.padding(top = 6.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) { Text(badge, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            if (editable) {
-                TextButton(onClick = { onEdit(course) }) { Text("编辑") }
-            }
+            if (changed) CourseChangeLabel()
+            CourseDetailTime(course, includeWeeks = true)
+            CourseDetailPlace(course.location, course.teacher)
         }
-        if (onRestore != null || onHide != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                if (onRestore != null) {
-                    TextButton(onClick = { onRestore(course) }) { Text(restoreLabel) }
-                }
-                if (onHide != null) {
-                    TextButton(onClick = { onHide(course) }) {
-                        Text("隐藏课程", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (editable) TextButton(onClick = { onEdit(course) }) { Text("编辑") }
+            if (onRestore != null) TextButton(onClick = { onRestore(course) }) { Text(restoreLabel) }
+            if (onHide != null) TextButton(onClick = { onHide(course) }) { Text("隐藏课程", color = colors.error) }
         }
     }
 }
 
-internal fun secondLine(c: DisplayCourse): String {
+@Composable
+internal fun DetailHeading(modifier: Modifier = Modifier) {
+    Text("课程详情", modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun CourseDetailTime(course: DisplayCourse, includeWeeks: Boolean = false) {
+    val date = if (includeWeeks) WeekUtil.parseDate(course.weeksLabel) else null
+    if (date != null) Text("日期 · ${date.format(calendarDateFormat)}", style = MaterialTheme.typography.bodyMedium)
+    val time = secondLine(course, includeWeeks && date == null)
+    Text("时间 · ${time.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+internal fun CourseDetailPlace(location: String, teacher: String) {
+    Text("教室 · ${location.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyLarge)
+    Text("教师 · ${teacher.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+internal fun secondLine(c: DisplayCourse, includeWeeks: Boolean = true): String {
     val weeks = c.weeksLabel?.takeIf { it.isNotBlank() } ?: WeekUtil.formatWeeks(c.weeks)
     val sec = if (c.startNode > 0 && c.endNode >= c.startNode) "第${c.startNode}–${c.endNode}节" else ""
     val time = c.effectiveTiming().label().takeIf { it.isNotBlank() }?.let { "（$it）" } ?: ""
-    return listOf(weeks, "$sec$time").filter { it.isNotBlank() }.joinToString(" ｜ ")
+    return listOf(weeks.takeIf { includeWeeks }.orEmpty(), "$sec$time").filter { it.isNotBlank() }.joinToString(" ｜ ")
 }

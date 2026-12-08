@@ -74,6 +74,10 @@ class DesignGalleryActivity : ComponentActivity() {
                 SapTheme(palette) { ProfileSettingsFeedbackPreview(screen) }
                 return@setContent
             }
+            if (screen.startsWith("agenda-")) {
+                SapTheme(palette) { CalendarStatesPreview(screen) }
+                return@setContent
+            }
             SapTheme {
                 when {
                     screen == "mode-switch" -> ModeSwitchPreview()

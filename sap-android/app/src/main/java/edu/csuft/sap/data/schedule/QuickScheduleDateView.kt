@@ -45,6 +45,7 @@ internal class QuickScheduleDateView(
         val identity: String? = null,
         val dayCourses: List<DisplayCourse> = emptyList(),
         val editablePortalCourses: Map<String, ResolvedPortalCourse> = emptyMap(),
+        val changedCourseIds: Set<String> = emptySet(),
         val settings: ScheduleSettings = defaultQuickScheduleSettings,
         val loading: Boolean = false,
         val needsLogin: Boolean = false,
@@ -55,6 +56,7 @@ internal class QuickScheduleDateView(
     private data class CalendarWeek(
         val courses: List<DisplayCourse> = emptyList(),
         val editablePortalCourses: Map<String, ResolvedPortalCourse> = emptyMap(),
+        val changedCourseIds: Set<String> = emptySet(),
     )
 
     private val initialDate = today()
@@ -139,6 +141,7 @@ internal class QuickScheduleDateView(
             snapshot = snapshot(week),
             dayCourses = selectedWeek.courses.filter { it.day == date.dayOfWeek.value },
             editablePortalCourses = selectedWeek.editablePortalCourses,
+            changedCourseIds = selectedWeek.changedCourseIds,
             settings = identity?.let { store.settings(owner, it) } ?: defaultQuickScheduleSettings,
             loading = identity != null && weeks.isSyncing(owner, identity, week),
             needsLogin = store.session(owner, identity) == null,
@@ -153,14 +156,18 @@ internal class QuickScheduleDateView(
         val periods = cache.periodTimes ?: Periods.current
         val calendar = weeks.calendarFor(owner, week, cache.termSettings)
         val editable = mutableMapOf<String, ResolvedPortalCourse>()
-        val portal = resolvePortalWeek(cache.weeks[key]?.courses.orEmpty(), cache.overrides[key].orEmpty())
-            .visible.mapIndexedNotNull { index, item ->
+        val snapshot = cache.weeks[key]
+        val changed = mutableSetOf<String>()
+        val portal = resolvePortalWeek(snapshot?.courses.orEmpty(), cache.overrides[key].orEmpty())
+            .items.mapIndexedNotNull { index, item ->
+                if (item.isHidden) return@mapIndexedNotNull null
                 val date = item.dateIn(week) ?: return@mapIndexedNotNull null
                 val edit = item.override?.edit
                 val nodes = item.base.resolveTiming(periods).nodes
                 // Courses without a portal slot are managed here because they have no regular grid entry.
-                val sourceId = if (nodes == null) "portal:$index" else null
-                if (sourceId != null) editable[sourceId] = item
+                val sourceId = "portal:$index"
+                if (index in snapshot?.changedCourseIndices.orEmpty()) changed += sourceId
+                if (nodes == null) editable[sourceId] = item
                 DisplayCourse(
                     name = edit?.name ?: item.base.name,
                     teacher = edit?.teacher ?: item.base.teacher,
@@ -188,7 +195,7 @@ internal class QuickScheduleDateView(
         }
         return CalendarWeek(
             (portal + custom).sortedWith(compareBy({ it.effectiveTiming().start ?: LocalTime.MAX }, { it.name })),
-            editable,
+            editable, changed,
         )
     }
 }

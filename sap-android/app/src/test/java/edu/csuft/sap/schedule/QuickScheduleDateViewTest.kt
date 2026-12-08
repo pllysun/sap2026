@@ -26,6 +26,23 @@ class QuickScheduleDateViewTest {
     private val novCourse = PortalCourse("2026-11-30", "高等数学", "李老师", "明理楼101", "08:00", "09:40", "1-2")
     private val decCourse = PortalCourse("2026-12-01", "数据库", "陈老师", "明理楼202", "10:00", "11:40", "3-4")
 
+    @Test fun dayChangeLabelsFollowSnapshotIndicesAfterHidingAnEarlierCourse() = runTest {
+        val active = signInQuickSchedule(store, "sap", session)
+        val moved = decCourse.copy(location = "博文楼 402")
+        store.saveWeek("sap", active, crossMonthWeek, listOf(novCourse, decCourse), now)
+        store.saveWeek("sap", active, crossMonthWeek, listOf(novCourse, moved), now.plusSeconds(60))
+        store.hideCourse("sap", crossMonthWeek, novCourse)
+        val weeks = QuickScheduleWeeks(store, RecordingPortal(), backgroundScope, now = { now }, isOnline = { false })
+        val calendar = QuickScheduleDateView(store, weeks, backgroundScope, now = { now }, isOnline = { false })
+        calendar.selectDate("sap", LocalDate.parse(decCourse.date))
+        runCurrent()
+
+        val displayed = calendar.state.value
+        assertEquals(moved.location, displayed.dayCourses.single().location)
+        assertTrue(displayed.dayCourses.single().sourceId in displayed.changedCourseIds)
+        assertTrue(displayed.editablePortalCourses.isEmpty())
+    }
+
     @Test fun editingACalendarCourseUsesItsDateWeekWithoutSwitchingTheWeekGrid() = runTest {
         val activeSession = signInQuickSchedule(store, "sap", session)
         val date = LocalDate.of(2026, 12, 9)

@@ -1,5 +1,8 @@
 package edu.csuft.sap.ui.schedule
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AppIcons
 
 @Composable
-internal fun QuickPortalReloginCard(onRelogin: () -> Unit) {
+internal fun QuickPortalReloginCard(message: String = "门户登录已失效", onRelogin: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -28,22 +31,32 @@ internal fun QuickPortalReloginCard(onRelogin: () -> Unit) {
         color = colors.errorContainer,
         contentColor = colors.onErrorContainer,
     ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(AppIcons.Info, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text("门户登录已失效", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Button(
-                onClick = onRelogin,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.onErrorContainer,
-                    contentColor = colors.errorContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text("重新登录")
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+            val stacked = maxWidth < 300.dp || LocalDensity.current.fontScale > 1.4f
+            val messageContent: @Composable (Modifier) -> Unit = { modifier ->
+                Row(modifier, verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(AppIcons.Info, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            val action: @Composable () -> Unit = {
+                Button(onClick = onRelogin, colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.onErrorContainer, contentColor = colors.errorContainer),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text("重新登录")
+                }
+            }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    messageContent(Modifier.fillMaxWidth())
+                    action()
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    messageContent(Modifier.weight(1f))
+                    action()
+                }
             }
         }
     }
