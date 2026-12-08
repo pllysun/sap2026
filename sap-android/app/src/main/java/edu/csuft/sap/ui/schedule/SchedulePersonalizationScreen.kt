@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -92,6 +94,7 @@ import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
 import edu.csuft.sap.data.schedule.withDefaultPersonalization
 import edu.csuft.sap.ui.common.SapConfirmDialog
+import edu.csuft.sap.ui.common.SapSectionCard
 import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ColorPickerDialog
@@ -156,6 +159,14 @@ internal fun SchedulePersonalizationScreen(
 
 private enum class PersonalizationDialog { Accent, GeneralReset, AppearanceReset }
 
+private enum class PersonalizationSection(val label: String) {
+    Layout("课表布局"),
+    Palette("主体配色"),
+    Accent("自定义辅色"),
+    Appearance("当前课表外观"),
+    Reset("恢复默认"),
+}
+
 @Composable
 private fun SchedulePersonalizationContent(
     settings: ScheduleSettings,
@@ -180,6 +191,7 @@ private fun SchedulePersonalizationContent(
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var decodingImage by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<PersonalizationDialog?>(null) }
+    var expandedSection by rememberSaveable { mutableStateOf<PersonalizationSection?>(PersonalizationSection.Layout) }
     val accent = customAccent ?: palette.accent
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -208,9 +220,17 @@ private fun SchedulePersonalizationContent(
         LazyColumn(
             Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
+            fun sectionHeader(section: PersonalizationSection) {
+                item(key = section.name) {
+                    PersonalizationSectionHeader(section, expandedSection == section) {
+                        expandedSection = if (expandedSection == section) null else section
+                    }
+                }
+            }
+
+            item(key = "Preview") {
                 PersonalizationWeekPreview(
                     settings = draft,
                     sourceCourses = courses,
@@ -222,249 +242,264 @@ private fun SchedulePersonalizationContent(
                     highlightedCourseIds = highlightedCourseIds,
                 )
             }
-            item {
-                AppearanceGroup("课表布局") {
-                    PersonalizationLayoutOptions(layout, onLayout)
+            sectionHeader(PersonalizationSection.Layout)
+            if (expandedSection == PersonalizationSection.Layout) {
+                item(key = "LayoutOptions") {
+                    SectionContent { PersonalizationLayoutOptions(layout, onLayout) }
                 }
             }
-            item {
-                AppearanceGroup("主体配色") {
-                    PersonalizationPaletteOptions(palette, onPalette)
+
+            sectionHeader(PersonalizationSection.Palette)
+            if (expandedSection == PersonalizationSection.Palette) {
+                item(key = "PaletteOptions") {
+                    SectionContent { PersonalizationPaletteOptions(palette, onPalette) }
                 }
             }
-            item {
-                AppearanceGroup("自定义辅色") {
-                    PersonalizationAccentRow(accent, hexOf(accent), customAccent != null) {
-                        dialog = PersonalizationDialog.Accent
-                    }
-                }
-            }
-            item {
-                AppearanceGroup("课程颜色") {
-                    AppearanceSlider(
-                        title = "默认课表颜色浓淡",
-                        value = draft.colorIntensityPercent.toFloat(),
-                        range = ScheduleAppearanceLimits.COLOR_INTENSITY,
-                        valueText = "${draft.colorIntensityPercent}%" + if (draft.colorIntensityPercent == 100) " · 默认" else "",
-                        onValueChange = { draft = draft.copy(cardColorIntensityPercent = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("0% · 淡", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("200% · 浓", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).toggleable(
-                            value = draft.colorIntensityAffectsCustom,
-                            role = Role.Checkbox,
-                            onValueChange = { commit(draft.copy(colorIntensityAffectsCustom = it)) },
-                        ).padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("同时调整自建课程", fontSize = 14.sp)
-                            Text("自己创建的课程也跟随调整", fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            sectionHeader(PersonalizationSection.Accent)
+            if (expandedSection == PersonalizationSection.Accent) {
+                item(key = "AccentOptions") {
+                    SectionContent {
+                        PersonalizationAccentRow(accent, hexOf(accent), customAccent != null) {
+                            dialog = PersonalizationDialog.Accent
                         }
-                        Checkbox(checked = draft.colorIntensityAffectsCustom, onCheckedChange = null)
                     }
                 }
             }
-            item {
-                AppearanceGroup("布局与显示") {
-                    AppearanceSlider(
-                        title = "课表高度",
-                        value = draft.rowHeightDp.toFloat(),
-                        range = ScheduleAppearanceLimits.ROW_HEIGHT,
-                        valueText = "${draft.rowHeightDp} dp",
-                        onValueChange = { draft = draft.copy(rowHeight = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSlider(
-                        title = "侧边栏宽度",
-                        value = draft.sidebarWidthDp.toFloat(),
-                        range = ScheduleAppearanceLimits.SIDEBAR_WIDTH,
-                        valueText = "${draft.sidebarWidthDp} dp",
-                        onValueChange = { draft = draft.copy(sidebarWidth = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSlider(
-                        title = "顶部表头高度",
-                        value = draft.headerHeightDp.toFloat(),
-                        range = ScheduleAppearanceLimits.HEADER_HEIGHT,
-                        valueText = "${draft.headerHeightDp} dp",
-                        onValueChange = { draft = draft.copy(headerHeight = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSwitch("显示周末", draft.showWeekend) {
-                        commit(draft.copy(showWeekend = it))
+
+            sectionHeader(PersonalizationSection.Appearance)
+            if (expandedSection == PersonalizationSection.Appearance) {
+                item(key = "CourseColors") {
+                    AppearanceGroup("课程颜色") {
+                        AppearanceSlider(
+                            title = "默认课表颜色浓淡",
+                            value = draft.colorIntensityPercent.toFloat(),
+                            range = ScheduleAppearanceLimits.COLOR_INTENSITY,
+                            valueText = "${draft.colorIntensityPercent}%" + if (draft.colorIntensityPercent == 100) " · 默认" else "",
+                            onValueChange = { draft = draft.copy(cardColorIntensityPercent = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("0% · 淡", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("200% · 浓", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).toggleable(
+                                value = draft.colorIntensityAffectsCustom,
+                                role = Role.Checkbox,
+                                onValueChange = { commit(draft.copy(colorIntensityAffectsCustom = it)) },
+                            ).padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("同时调整自建课程", fontSize = 14.sp)
+                                Text("自己创建的课程也跟随调整", fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Checkbox(checked = draft.colorIntensityAffectsCustom, onCheckedChange = null)
+                        }
                     }
-                    if (fixedWeekStart == null) {
-                        AppearanceSwitch("显示非本周课程", draft.showNonWeek) {
-                            commit(draft.copy(showNonWeek = it))
+                }
+                item(key = "DisplayOptions") {
+                    AppearanceGroup("布局与显示") {
+                        AppearanceSlider(
+                            title = "课表高度",
+                            value = draft.rowHeightDp.toFloat(),
+                            range = ScheduleAppearanceLimits.ROW_HEIGHT,
+                            valueText = "${draft.rowHeightDp} dp",
+                            onValueChange = { draft = draft.copy(rowHeight = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSlider(
+                            title = "侧边栏宽度",
+                            value = draft.sidebarWidthDp.toFloat(),
+                            range = ScheduleAppearanceLimits.SIDEBAR_WIDTH,
+                            valueText = "${draft.sidebarWidthDp} dp",
+                            onValueChange = { draft = draft.copy(sidebarWidth = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSlider(
+                            title = "顶部表头高度",
+                            value = draft.headerHeightDp.toFloat(),
+                            range = ScheduleAppearanceLimits.HEADER_HEIGHT,
+                            valueText = "${draft.headerHeightDp} dp",
+                            onValueChange = { draft = draft.copy(headerHeight = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSwitch("显示周末", draft.showWeekend) {
+                            commit(draft.copy(showWeekend = it))
                         }
-                    } else {
-                        AppearanceSwitch("周日作为一周开始", draft.weekStartSunday) {
-                            commit(draft.copy(weekStartSunday = it))
+                        if (fixedWeekStart == null) {
+                            AppearanceSwitch("显示非本周课程", draft.showNonWeek) {
+                                commit(draft.copy(showNonWeek = it))
+                            }
+                        } else {
+                            AppearanceSwitch("周日作为一周开始", draft.weekStartSunday) {
+                                commit(draft.copy(weekStartSunday = it))
+                            }
+                            AppearanceSwitch("显示当前时间线", draft.showNowLine) {
+                                commit(draft.copy(showNowLine = it))
+                            }
+                            AppearanceSlider(
+                                title = "默认每日节数",
+                                value = draft.dailyPeriods.toFloat(),
+                                range = 8..16,
+                                valueText = "${draft.dailyPeriods} 节",
+                                onValueChange = { draft = draft.copy(periodsPerDay = it.roundToInt()) },
+                                onValueChangeFinished = { onSave(draft) },
+                            )
                         }
-                        AppearanceSwitch("显示当前时间线", draft.showNowLine) {
-                            commit(draft.copy(showNowLine = it))
+                        if (onEditPeriodTimes != null) {
+                            TextButton(onClick = onEditPeriodTimes) { Text("课表时间设置") }
+                        }
+                    }
+                }
+
+                item(key = "CardText") {
+                    AppearanceGroup("文字") {
+                        AppearanceSlider(
+                            title = "课程卡字号",
+                            value = draft.cardFontSizeSp.toFloat(),
+                            range = ScheduleAppearanceLimits.CARD_FONT_SIZE,
+                            valueText = "${draft.cardFontSizeSp} sp",
+                            onValueChange = { draft = draft.copy(cardFontSize = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSlider(
+                            title = "文字缩放比例",
+                            value = (draft.cardScale * 100f),
+                            range = ScheduleAppearanceLimits.TEXT_SCALE,
+                            valueText = "${(draft.cardScale * 100).roundToInt()}%",
+                            onValueChange = { draft = draft.copy(cardTextScale = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSwitch("隐藏上课地点", draft.hideLocation) {
+                            commit(draft.copy(hideLocation = it))
+                        }
+                        AppearanceSwitch("隐藏授课老师", draft.hideTeacher) {
+                            commit(draft.copy(hideTeacher = it))
+                        }
+                        AppearanceSwitch("文字水平居中", draft.centerTextHorizontally) {
+                            commit(draft.copy(centerTextHorizontally = it))
+                        }
+                        AppearanceSwitch("文字垂直居中", draft.centerTextVertically) {
+                            commit(draft.copy(centerTextVertically = it))
+                        }
+                    }
+                }
+
+                item(key = "CardStyle") {
+                    AppearanceGroup("课程卡") {
+                        Text("边框样式", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(0 to "无", 1 to "实线", 2 to "虚线").forEach { (value, label) ->
+                                FilterChip(
+                                    selected = draft.borderStyle == value,
+                                    onClick = { commit(draft.copy(cardBorderStyle = value)) },
+                                    label = { Text(label) },
+                                )
+                            }
                         }
                         AppearanceSlider(
-                            title = "默认每日节数",
-                            value = draft.dailyPeriods.toFloat(),
-                            range = 8..16,
-                            valueText = "${draft.dailyPeriods} 节",
-                            onValueChange = { draft = draft.copy(periodsPerDay = it.roundToInt()) },
+                            title = "圆角半径",
+                            value = draft.cornerRadiusDp.toFloat(),
+                            range = ScheduleAppearanceLimits.CORNER_RADIUS,
+                            valueText = "${draft.cornerRadiusDp} dp",
+                            onValueChange = { draft = draft.copy(cardCornerRadius = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSlider(
+                            title = "内部填充",
+                            value = draft.innerPaddingDp.toFloat(),
+                            range = ScheduleAppearanceLimits.INNER_PADDING,
+                            valueText = "${draft.innerPaddingDp} dp",
+                            onValueChange = { draft = draft.copy(cardInnerPadding = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSlider(
+                            title = "外部间距",
+                            value = draft.outerSpacingDp.toFloat(),
+                            range = ScheduleAppearanceLimits.OUTER_SPACING,
+                            valueText = "${draft.outerSpacingDp} dp",
+                            onValueChange = { draft = draft.copy(cardOuterSpacing = it.roundToInt()) },
+                            onValueChangeFinished = { onSave(draft) },
+                        )
+                        AppearanceSlider(
+                            title = "不透明度",
+                            value = draft.opacityFraction * 100f,
+                            range = ScheduleAppearanceLimits.OPACITY,
+                            valueText = "${(draft.opacityFraction * 100).roundToInt()}%",
+                            onValueChange = { draft = draft.copy(cardOpacity = it.roundToInt()) },
                             onValueChangeFinished = { onSave(draft) },
                         )
                     }
-                    if (onEditPeriodTimes != null) {
-                        TextButton(onClick = onEditPeriodTimes) { Text("课表时间设置") }
-                    }
                 }
-            }
 
-            item {
-                AppearanceGroup("文字") {
-                    AppearanceSlider(
-                        title = "课程卡字号",
-                        value = draft.cardFontSizeSp.toFloat(),
-                        range = ScheduleAppearanceLimits.CARD_FONT_SIZE,
-                        valueText = "${draft.cardFontSizeSp} sp",
-                        onValueChange = { draft = draft.copy(cardFontSize = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSlider(
-                        title = "文字缩放比例",
-                        value = (draft.cardScale * 100f),
-                        range = ScheduleAppearanceLimits.TEXT_SCALE,
-                        valueText = "${(draft.cardScale * 100).roundToInt()}%",
-                        onValueChange = { draft = draft.copy(cardTextScale = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSwitch("隐藏上课地点", draft.hideLocation) {
-                        commit(draft.copy(hideLocation = it))
-                    }
-                    AppearanceSwitch("隐藏授课老师", draft.hideTeacher) {
-                        commit(draft.copy(hideTeacher = it))
-                    }
-                    AppearanceSwitch("文字水平居中", draft.centerTextHorizontally) {
-                        commit(draft.copy(centerTextHorizontally = it))
-                    }
-                    AppearanceSwitch("文字垂直居中", draft.centerTextVertically) {
-                        commit(draft.copy(centerTextVertically = it))
-                    }
-                }
-            }
-
-            item {
-                AppearanceGroup("课程卡") {
-                    Text("边框样式", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(0 to "无", 1 to "实线", 2 to "虚线").forEach { (value, label) ->
-                            FilterChip(
-                                selected = draft.borderStyle == value,
-                                onClick = { commit(draft.copy(cardBorderStyle = value)) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    AppearanceSlider(
-                        title = "圆角半径",
-                        value = draft.cornerRadiusDp.toFloat(),
-                        range = ScheduleAppearanceLimits.CORNER_RADIUS,
-                        valueText = "${draft.cornerRadiusDp} dp",
-                        onValueChange = { draft = draft.copy(cardCornerRadius = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSlider(
-                        title = "内部填充",
-                        value = draft.innerPaddingDp.toFloat(),
-                        range = ScheduleAppearanceLimits.INNER_PADDING,
-                        valueText = "${draft.innerPaddingDp} dp",
-                        onValueChange = { draft = draft.copy(cardInnerPadding = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSlider(
-                        title = "外部间距",
-                        value = draft.outerSpacingDp.toFloat(),
-                        range = ScheduleAppearanceLimits.OUTER_SPACING,
-                        valueText = "${draft.outerSpacingDp} dp",
-                        onValueChange = { draft = draft.copy(cardOuterSpacing = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                    AppearanceSlider(
-                        title = "不透明度",
-                        value = draft.opacityFraction * 100f,
-                        range = ScheduleAppearanceLimits.OPACITY,
-                        valueText = "${(draft.opacityFraction * 100).roundToInt()}%",
-                        onValueChange = { draft = draft.copy(cardOpacity = it.roundToInt()) },
-                        onValueChangeFinished = { onSave(draft) },
-                    )
-                }
-            }
-
-            item {
-                AppearanceGroup("课表背景") {
-                    Text(
-                        "从相册选择后可拖动、缩放并裁剪；只会读取你选中的图片。",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    draft.backgroundImagePath?.takeIf { File(it).isFile }?.let { path ->
-                        AsyncImage(
-                            model = File(path),
-                            contentDescription = "当前课表背景",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth().height(96.dp).padding(top = 10.dp)
-                                .clip(RoundedCornerShape(10.dp)),
+                item(key = "ScheduleBackground") {
+                    AppearanceGroup("课表背景") {
+                        Text(
+                            "从相册选择后可拖动、缩放并裁剪；只会读取你选中的图片。",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                            enabled = !decodingImage,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                when {
-                                    decodingImage -> "正在读取图片"
-                                    draft.backgroundImagePath.isNullOrBlank() -> "选择图片"
-                                    else -> "更换图片"
-                                },
+                        draft.backgroundImagePath?.takeIf { File(it).isFile }?.let { path ->
+                            AsyncImage(
+                                model = File(path),
+                                contentDescription = "当前课表背景",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().height(96.dp).padding(top = 10.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
                             )
                         }
-                        if (!draft.backgroundImagePath.isNullOrBlank()) {
-                            TextButton(
+                        Column(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
                                 onClick = {
-                                    ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
-                                    commit(draft.copy(backgroundImagePath = null))
+                                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 },
+                                enabled = !decodingImage,
                                 modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("移除背景", color = MaterialTheme.colorScheme.error) }
+                            ) {
+                                Text(
+                                    when {
+                                        decodingImage -> "正在读取图片"
+                                        draft.backgroundImagePath.isNullOrBlank() -> "选择图片"
+                                        else -> "更换图片"
+                                    },
+                                )
+                            }
+                            if (!draft.backgroundImagePath.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
+                                        commit(draft.copy(backgroundImagePath = null))
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) { Text("移除背景", color = MaterialTheme.colorScheme.error) }
+                            }
                         }
                     }
                 }
             }
-            item {
-                AppearanceGroup("恢复默认") {
-                    TextButton(
-                        onClick = { dialog = PersonalizationDialog.GeneralReset },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("恢复通用个性化") }
-                    TextButton(
-                        onClick = { dialog = PersonalizationDialog.AppearanceReset },
-                        modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
-                    ) { Text("恢复当前课表外观", color = MaterialTheme.colorScheme.error) }
+
+            sectionHeader(PersonalizationSection.Reset)
+            if (expandedSection == PersonalizationSection.Reset) {
+                item(key = "ResetOptions") {
+                    SectionContent {
+                        TextButton(
+                            onClick = { dialog = PersonalizationDialog.GeneralReset },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("恢复通用个性化") }
+                        TextButton(
+                            onClick = { dialog = PersonalizationDialog.AppearanceReset },
+                            modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+                        ) { Text("恢复当前课表外观", color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
         }
@@ -610,13 +645,46 @@ internal fun ScheduleWeekHeader(
 }
 
 @Composable
-private fun AppearanceGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun PersonalizationSectionHeader(
+    section: PersonalizationSection,
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.large
-    Column(
-        Modifier.fillMaxWidth().background(colors.surface, shape)
-            .border(1.dp, colors.outlineVariant, shape).padding(12.dp),
+    val shape = MaterialTheme.shapes.medium
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)
+            .background(if (expanded) colors.primaryContainer else colors.surface)
+            .border(1.dp, if (expanded) colors.primary else colors.outlineVariant, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                heading()
+                stateDescription = if (expanded) "已展开" else "已收起"
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Text(section.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Icon(
+            AppIcons.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp).rotate(if (expanded) 90f else 0f),
+            tint = if (expanded) colors.primary else colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SectionContent(content: @Composable ColumnScope.() -> Unit) {
+    SapSectionCard {
+        Column(Modifier.fillMaxWidth().padding(12.dp), content = content)
+    }
+}
+
+@Composable
+private fun AppearanceGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    SectionContent {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(8.dp))
         content()
