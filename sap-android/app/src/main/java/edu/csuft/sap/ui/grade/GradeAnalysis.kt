@@ -70,14 +70,13 @@ fun GradeAnalysis(grades: List<GradeDto>, modifier: Modifier = Modifier) {
 @Composable
 private fun OverviewCard(s: GradeStats) {
     SapCard {
-        Text("成绩概览", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text("成绩概览", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
-        // 第一行：核心三项
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            BigStat("平均绩点", d2(s.gpa))
-            BigStat("加权均分", if (s.hasScored) d1(s.avgScore) else "—")
-            BigStat("课程门数", s.totalCourses.toString())
-        }
+        GradeMetrics(listOf(
+            "平均绩点" to d2(s.gpa),
+            "加权均分" to if (s.hasScored) d1(s.avgScore) else "—",
+            "课程门数" to s.totalCourses.toString(),
+        ))
         Spacer(Modifier.height(14.dp))
         FlowStats(
             listOfNotNull(
@@ -108,31 +107,23 @@ private fun OverviewCard(s: GradeStats) {
 }
 
 @Composable
-private fun BigStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-    }
-}
-
-/** 把若干 小标签/值 以两列网格排布。 */
-@Composable
 private fun FlowStats(items: List<Pair<String, String>>) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.chunked(2).forEach { rowItems ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowItems.forEach { (label, value) ->
-                    Row(
-                        Modifier.weight(1f)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth / LocalDensity.current.fontScale >= 224.dp) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(columns).forEach { rowItems ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems.forEach { (label, value) ->
+                        Box(
+                            Modifier.weight(1f)
+                                .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+                                .padding(8.dp),
+                        ) {
+                            GradeMetricLine(label, value)
+                        }
                     }
+                    if (rowItems.size < columns) Spacer(Modifier.weight(1f))
                 }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -142,15 +133,8 @@ private fun FlowStats(items: List<Pair<String, String>>) {
 
 @Composable
 private fun ScoreBandCard(s: GradeStats) {
-    val barColor = MaterialTheme.colorScheme.primary
-    val failColor = MaterialTheme.colorScheme.error
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val maxCount = max(1, s.bands.maxOf { it.second })
-    val density = LocalDensity.current
-    val labelPx = with(density) { 11.sp.toPx() }
-    val valuePx = with(density) { 12.sp.toPx() }
+    val fontScale = LocalDensity.current.fontScale
 
     SapCard {
         Text("分数段分布", fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -159,35 +143,54 @@ private fun ScoreBandCard(s: GradeStats) {
             fontSize = 11.5.sp, color = labelColor, modifier = Modifier.padding(top = 2.dp),
         )
         Spacer(Modifier.height(14.dp))
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
-            val n = s.bands.size
-            val bottomPad = labelPx + 14f      // 给 x 轴文字留空
-            val topPad = valuePx + 8f          // 给柱顶数字留空
-            val chartH = size.height - bottomPad - topPad
-            val slot = size.width / n
-            val barW = slot * 0.5f
-
-            // 基线
-            drawLine(
-                color = gridColor,
-                start = Offset(0f, topPad + chartH),
-                end = Offset(size.width, topPad + chartH),
-                strokeWidth = 1f,
-            )
-            s.bands.forEachIndexed { i, (band, count) ->
-                val cx = slot * i + slot / 2f
-                val h = chartH * (count.toFloat() / maxCount)
-                val top = topPad + (chartH - h)
-                val color = if (band == ScoreBand.FAIL && count > 0) failColor else barColor
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(cx - barW / 2f, top),
-                    size = Size(barW, h.coerceAtLeast(if (count > 0) 3f else 0f)),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f),
-                )
-                drawTextCentered(count.toString(), cx, top - 6f, valuePx, onSurface)
-                drawTextCentered(band.label, cx, topPad + chartH + labelPx + 6f, labelPx, labelColor)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth / fontScale >= 260.dp) {
+                ScoreBandPlot(s)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    s.bands.forEach { (band, count) -> GradeMetricLine(band.label, "$count 门") }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ScoreBandPlot(stats: GradeStats) {
+    val colors = MaterialTheme.colorScheme
+    val maxCount = max(1, stats.bands.maxOf { it.second })
+    val density = LocalDensity.current
+    val labelPx = with(density) { 11.sp.toPx() }
+    val valuePx = with(density) { 12.sp.toPx() }
+    val description = stats.bands.joinToString("，") { (band, count) -> "${band.label}：$count 门" }
+    Canvas(Modifier.fillMaxWidth().height(150.dp).clearAndSetSemantics { contentDescription = description }) {
+        val n = stats.bands.size
+        val bottomPad = labelPx + 14f      // 给 x 轴文字留空
+        val topPad = valuePx + 8f          // 给柱顶数字留空
+        val chartH = size.height - bottomPad - topPad
+        val slot = size.width / n
+        val barW = slot * 0.5f
+
+        // 基线
+        drawLine(
+            color = colors.outlineVariant,
+            start = Offset(0f, topPad + chartH),
+            end = Offset(size.width, topPad + chartH),
+            strokeWidth = 1f,
+        )
+        stats.bands.forEachIndexed { i, (band, count) ->
+            val cx = slot * i + slot / 2f
+            val h = chartH * (count.toFloat() / maxCount)
+            val top = topPad + (chartH - h)
+            val color = if (band == ScoreBand.FAIL && count > 0) colors.error else colors.primary
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(cx - barW / 2f, top),
+                size = Size(barW, h.coerceAtLeast(if (count > 0) 3f else 0f)),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f),
+            )
+            drawTextCentered(count.toString(), cx, top - 6f, valuePx, colors.onSurface)
+            drawTextCentered(band.label, cx, topPad + chartH + labelPx + 6f, labelPx, colors.onSurfaceVariant)
         }
     }
 }

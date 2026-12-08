@@ -2,6 +2,7 @@ package edu.csuft.sap.ui.grade
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -149,24 +151,51 @@ private fun GradeSummary(grades: List<GradeDto>) {
         gpaPairs.sumOf { it.first * it.second } / gpaPairs.sumOf { it.first }
     } else 0.0
     SapCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Stat("课程", grades.size.toString(), Modifier.weight(1f))
-            Stat("总学分", trim(totalCredit), Modifier.weight(1f))
-            Stat("平均绩点", "%.2f".format(gpa), Modifier.weight(1f))
+        GradeMetrics(
+            listOf("课程" to grades.size.toString(), "总学分" to trim(totalCredit), "平均绩点" to "%.2f".format(gpa)),
+        )
+    }
+}
+
+@Composable
+internal fun GradeMetrics(metrics: List<Pair<String, String>>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth / LocalDensity.current.fontScale >= 224.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                metrics.forEach { (label, value) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(value, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                metrics.forEach { (label, value) -> GradeMetricLine(label, value) }
+            }
         }
     }
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+internal fun GradeMetricLine(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
         )
+        Text(value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
     }
 }
 

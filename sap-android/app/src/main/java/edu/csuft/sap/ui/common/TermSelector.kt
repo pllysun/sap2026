@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.remote.dto.TermDto
@@ -53,7 +54,7 @@ fun TermSelector(
         AssistChip(
             onClick = { showSheet = true },
             modifier = Modifier.heightIn(min = 48.dp).semantics { onClick(label = sheetTitle, action = null) },
-            label = { Text(label) },
+            label = { Text(label, style = MaterialTheme.typography.labelLarge.copy(lineBreak = LineBreak.Heading)) },
             trailingIcon = { Icon(AppIcons.DropDown, contentDescription = null) },
         )
     }
