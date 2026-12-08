@@ -1,0 +1,1090 @@
+<!doctype html>
+<!-- Issue 36 throwaway UI prototype. Three ways to find a day, its classroom and a change.
+     Default A follows the native candidate. Open this single file, or use ?variant=B / C. -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>日历与当天安排 · #36 验收原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #faf8f3;
+        --paper: #fffefa;
+        --text: #213731;
+        --muted: #53665f;
+        --line: #d3dcd5;
+        --accent: #256455;
+        --soft: #e6eee8;
+        --error: #a23130;
+        color: var(--text);
+        font:
+          16px/1.5 system-ui,
+          "Microsoft Yahei",
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f2f2ec;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        background: none;
+        border: 0;
+        cursor: pointer;
+        border-radius: 0.65rem;
+        min-height: 44px;
+      }
+      button:hover {
+        background: var(--soft);
+      }
+      button:active {
+        background: #ccded1;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #416187;
+        outline-offset: 1px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        vertical-align: middle;
+      }
+      .desk {
+        max-width: 960px;
+        margin: auto;
+        display: grid;
+        grid-template-columns: minmax(238px, 315px) minmax(0, 410px);
+        gap: clamp(32px, 7vw, 90px);
+        justify-content: center;
+        padding: 40px 24px 108px;
+      }
+      .lab {
+        align-self: start;
+        padding: 20px 0;
+      }
+      .lab h1 {
+        font-size: 1.8rem;
+        letter-spacing: -0.04em;
+      }
+      .lab > p,
+      .readout {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .lab > p {
+        margin: 8px 0 26px;
+      }
+      .controls {
+        display: grid;
+        gap: 12px;
+      }
+      .controls label {
+        display: grid;
+        gap: 5px;
+        color: var(--muted);
+        font-size: 0.87rem;
+      }
+      .controls select {
+        width: 100%;
+        min-height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        padding: 5px 9px;
+      }
+      .readout {
+        margin-top: 22px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+      }
+      .phone {
+        font-size: var(--scale, 16px);
+        background: var(--bg);
+        border: 1px solid #c8d3cb;
+        border-radius: 22px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        height: min(820px, calc(100dvh - 120px));
+        min-height: 390px;
+        container-type: inline-size;
+      }
+      .viewport {
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 1em 0.6em;
+        flex: 1;
+      }
+      .app-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 0.45em;
+      }
+      .app-head h2 {
+        font-size: 1.5em;
+      }
+      .app-head button {
+        color: var(--accent);
+        font-size: 0.85em;
+      }
+      .tabs {
+        margin: 0.6em 0.45em;
+        display: flex;
+        padding: 4px;
+        background: #efeee8;
+        border-radius: 14px;
+      }
+      .tabs button {
+        flex: 1;
+        min-height: 48px;
+        font-weight: 600;
+        font-size: 0.87em;
+      }
+      .tabs button[aria-pressed="true"] {
+        background: var(--paper);
+        color: var(--accent);
+      }
+      .period {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        text-align: center;
+        margin: 0.6em 0;
+      }
+      .period button,
+      .switcher button {
+        min-width: 48px;
+        height: 48px;
+      }
+      .period h3,
+      .serif,
+      .daynum {
+        font-family: Georgia, "Noto Serif CJK SC", "Songti SC", serif;
+      }
+      .period h3 {
+        font-size: 1.25em;
+      }
+      .sub,
+      .stamp,
+      .muted {
+        color: var(--muted);
+      }
+      .sub,
+      .note {
+        font-size: 0.82em;
+      }
+      .note {
+        margin: 8px;
+        color: var(--muted);
+      }
+      .monthbox,
+      .course,
+      .state {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+      }
+      .legend {
+        font-size: 0.76em;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 9px;
+      }
+      .todaymark,
+      .today .daynum {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        font-weight: 700;
+        color: var(--accent);
+      }
+      .mark,
+      .date[aria-pressed="true"] .daynum {
+        color: white;
+        background: var(--accent);
+        border-radius: 6px;
+        padding: 1px 6px;
+      }
+      .week,
+      .weekhead {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        align-items: stretch;
+      }
+      .week {
+        border-top: 1px solid var(--line);
+      }
+      .weekhead {
+        font-size: 0.78em;
+        text-align: center;
+        padding: 5px 0;
+        color: var(--muted);
+      }
+      .date {
+        min-width: 0;
+        min-height: 52px;
+        padding: 4px 0;
+        text-align: center;
+      }
+      .daynum,
+      .date small {
+        display: block;
+        width: fit-content;
+        margin: auto;
+      }
+      .date small {
+        font-size: 0.69em;
+        color: var(--muted);
+      }
+      .wd {
+        display: none;
+      }
+      .course {
+        display: block;
+        text-align: left;
+        width: 100%;
+        padding: 0.9em;
+        margin: 0.55em 0;
+        overflow-wrap: anywhere;
+      }
+      .course strong {
+        font-size: 1.03em;
+        display: block;
+      }
+      .course span {
+        display: block;
+      }
+      .clock {
+        color: var(--accent);
+        font-size: 0.83em;
+        font-weight: 600;
+        margin-bottom: 0.2em;
+      }
+      .place,
+      .teacher {
+        font-size: 0.9em;
+      }
+      .teacher {
+        color: var(--muted);
+      }
+      .change {
+        color: var(--error);
+        font-size: 0.83em;
+        font-weight: 650;
+      }
+      .state {
+        text-align: center;
+        padding: 1.5em 0.9em;
+      }
+      .state p {
+        color: var(--muted);
+        font-size: 0.9em;
+      }
+      .cache {
+        padding: 0.65em 0.8em;
+        background: #f7e9df;
+        border-radius: 12px;
+        color: #683a2f;
+        font-size: 0.88em;
+      }
+      .cache button {
+        background: #683a2f;
+        color: white;
+        padding: 0.2em 0.8em;
+        margin: 0.35em 0 0 0.3em;
+      }
+      .large .cache button,
+      .narrow .cache button {
+        display: block;
+        margin-left: 0;
+      }
+      .nav {
+        display: flex;
+        justify-content: space-around;
+        border-top: 1px solid var(--line);
+        background: var(--paper);
+        padding: 6px 0;
+      }
+      .nav span {
+        display: grid;
+        justify-items: center;
+        gap: 2px;
+        font-size: 0.75em;
+      }
+      .nav i {
+        font-style: normal;
+        padding: 2px 12px;
+      }
+      .nav .current i {
+        background: var(--soft);
+        border-radius: 12px;
+      }
+      .weekline,
+      .region {
+        border-bottom: 1px solid var(--line);
+        padding: 8px;
+      }
+      .weekline > strong,
+      .region h3 {
+        font-size: 1em;
+      }
+      .weekline .week {
+        border: 0;
+      }
+      .rail {
+        display: grid;
+        grid-template-columns: 4em 1fr;
+        gap: 10px;
+        margin: 10px 0;
+        border-bottom: 1px solid var(--line);
+        padding: 6px 0;
+      }
+      .rail .stamp {
+        font-size: 0.9em;
+      }
+      .rail .course,
+      .region .course {
+        border: 0;
+        margin: 0;
+        border-radius: 8px;
+      }
+      .weekpick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        padding: 8px;
+      }
+      .weekpick button {
+        border: 1px solid var(--line);
+      }
+      .weekpick button[aria-pressed="true"] {
+        background: var(--soft);
+        border-color: var(--accent);
+      }
+      .listdate {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        padding: 8px;
+        font-size: 0.95em;
+        border-top: 1px solid var(--line);
+      }
+      .listdate[aria-pressed="true"] {
+        background: var(--soft);
+        font-weight: 700;
+      }
+      .nav,
+      dialog header,
+      .toolbar {
+        flex-shrink: 0;
+      }
+      .switcher {
+        position: fixed;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        border-radius: 30px;
+        background: #213731;
+        color: white;
+        box-shadow: 0 4px 15px #183d2d33;
+        z-index: 3;
+      }
+      .switcher button {
+        color: white;
+        border-radius: 50%;
+      }
+      .switcher button:hover {
+        background: #38564a;
+      }
+      .switcher strong {
+        text-align: center;
+        min-width: 8.5em;
+        font-size: 0.88rem;
+      }
+      .switcher .back svg,
+      .prev svg {
+        transform: rotate(180deg);
+      }
+      dialog {
+        font-size: var(--scale, 16px);
+        border: 0;
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        left: var(--sheet-left);
+        bottom: var(--sheet-bottom);
+        border-radius: 20px 20px 0 0;
+        width: var(--sheet-width);
+        max-height: var(--sheet-height);
+        overflow: auto;
+        background: var(--paper);
+        color: var(--text);
+        padding: 0;
+      }
+      dialog::backdrop {
+        background: #192c2880;
+        clip-path: inset(
+          var(--frame-top) var(--frame-right) var(--frame-bottom)
+            var(--sheet-left) round 20px
+        );
+      }
+      dialog header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.6em 1em;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+      }
+      dialog header button {
+        min-width: 48px;
+      }
+      dialog article {
+        padding: 1em;
+        overflow-wrap: anywhere;
+      }
+      dialog h2 {
+        font-size: 1.3em;
+      }
+      dialog dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.5em 1em;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+      }
+      .narrow .week,
+      .large .week {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .narrow .weekhead,
+      .large .weekhead,
+      .narrow .blank,
+      .large .blank {
+        display: none;
+      }
+      .narrow .wd,
+      .large .wd {
+        display: block;
+        font-size: 0.7em;
+      }
+      .phone.narrow {
+        max-width: 320px;
+        width: 100%;
+        justify-self: center;
+      }
+      @container (max-width:349px) {
+        .week {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .weekhead,
+        .blank {
+          display: none;
+        }
+        .wd {
+          display: block;
+          font-size: 0.7em;
+        }
+      }
+      @media (max-width: 660px) {
+        .desk {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          padding: 12px 10px 72px;
+        }
+        .lab {
+          padding: 0;
+          width: 100%;
+        }
+        .lab h1 {
+          font-size: 1.18rem;
+        }
+        .lab > p {
+          margin: 2px 0 7px;
+          font-size: 0.8rem;
+        }
+        .controls {
+          display: flex;
+          gap: 6px;
+        }
+        .controls label {
+          flex: 1;
+          min-width: 0;
+          gap: 1px;
+          font-size: 0.75rem;
+        }
+        .controls select {
+          padding: 2px;
+          font-size: 0.82rem;
+        }
+        .readout {
+          margin: 6px 0;
+          padding: 0;
+          border: 0;
+          font-size: 0.76rem;
+        }
+        .phone {
+          width: 100%;
+          align-self: center;
+          height: 76dvh;
+        }
+        .switcher {
+          bottom: 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="desk">
+      <section class="lab">
+        <h1>日历与当天安排</h1>
+        <p>#36 验收原型 · 点日期查看当天安排，再点课程查看详情。</p>
+        <div class="controls">
+          <label
+            >样例画面<select id="scene">
+              <option value="month">月历</option>
+              <option value="courses">当天有课</option>
+              <option value="empty">确认无课</option>
+              <option value="unsynced">未同步</option>
+              <option value="cache">缓存需重登</option>
+            </select></label
+          >
+          <label
+            >预览尺寸<select id="width">
+              <option value="normal">常规屏</option>
+              <option value="narrow">320 窄屏</option>
+            </select></label
+          >
+          <label
+            >文字大小<select id="font">
+              <option value="1">标准</option>
+              <option value="2">200%</option>
+            </select></label
+          >
+        </div>
+        <div class="readout" id="readout" role="status"></div>
+      </section>
+      <section class="phone" aria-label="Android 日历样例">
+        <div class="viewport" id="app"></div>
+        <div class="nav" aria-label="样例底栏"></div>
+      </section>
+    </main>
+    <div class="switcher" aria-label="验收方案">
+      <button class="back" data-switch="-1" aria-label="上一个方案"></button
+      ><strong id="variant"></strong
+      ><button data-switch="1" aria-label="下一个方案"></button>
+    </div>
+    <dialog id="sheet" aria-labelledby="course-title">
+      <header>
+        课程详情<button id="close" aria-label="关闭详情"></button>
+      </header>
+      <article id="detail"></article>
+    </dialog>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        app = $("#app"),
+        sheet = $("#sheet");
+      const paths = {
+        arrow: "M9 4l8 8-8 8",
+        close: "M6 6l12 12M18 6L6 18",
+        calendar: "M5 5h14v16H5z M5 10h14 M9 3v4 M15 3v4",
+        grid: "M4 5h16v15H4z M4 10h16 M10 10v10",
+        grades: "M4 20V9h4v11 M10 20V4h4v16 M16 20v-8h4v8",
+        profile: "M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M4 21v-2a8 6 0 0 1 16 0v2",
+      };
+      const icon = (n) =>
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+        paths[n] +
+        '"/></svg>';
+      document
+        .querySelectorAll("[data-switch]")
+        .forEach((b) => (b.innerHTML = icon("arrow")));
+      $("#close").innerHTML = icon("close");
+      $(".nav").innerHTML = ["日历", "课表", "成绩", "我的"]
+        .map(
+          (n, i) =>
+            '<span class="' +
+            (i ? "" : "current") +
+            '"><i>' +
+            icon(["calendar", "grid", "grades", "profile"][i]) +
+            "</i>" +
+            n +
+            "</span>",
+        )
+        .join("");
+      const names = { A: "月历与课卡", B: "分周与时间轴", C: "周索引与地点" },
+        today = "2026-12-07";
+      const lessons = [
+        {
+          name: "信息系统分析与设计综合课程实践",
+          room: "博文楼 402",
+          teacher: "李明远",
+          time: "08:00–09:40",
+          slot: "第1–2节",
+          changed: true,
+        },
+        {
+          name: "数据结构",
+          room: "明理楼 205",
+          teacher: "陈晓",
+          time: "14:00–15:40",
+          slot: "第5–6节",
+          changed: false,
+        },
+      ];
+      let variant = new URL(location.href).searchParams.get("variant") || "A";
+      if (!Object.hasOwn(names, variant)) variant = "A";
+      let date = "2026-12-08",
+        month = "2026-12",
+        view = "month",
+        weekIndex = 1,
+        opened = null;
+      const parse = (d) => new Date(d + "T12:00:00Z"),
+        iso = (d) => d.toISOString().slice(0, 10),
+        day = (d) => Number(d.slice(8)),
+        dow = (d) => "日一二三四五六"[parse(d).getUTCDay()],
+        label = (d) =>
+          Number(d.slice(5, 7)) + "月" + day(d) + "日 星期" + dow(d);
+      function caseOf(d) {
+        if (d < "2026-12-01" || d > "2026-12-13") return "unsynced";
+        if (d === "2026-12-10") return "cache";
+        return [1, 2, 4].includes(parse(d).getUTCDay()) ? "courses" : "empty";
+      }
+      const info = (d) =>
+        ({ courses: "2课", empty: "无课", unsynced: "未同步", cache: "2课" })[
+          caseOf(d)
+        ];
+      function weeks() {
+        const first = parse(month + "-01"),
+          n = new Date(
+            Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
+          ).getUTCDate();
+        const a = Array((first.getUTCDay() + 6) % 7).fill(null);
+        for (let i = 1; i <= n; i++)
+          a.push(month + "-" + String(i).padStart(2, "0"));
+        while (a.length % 7) a.push(null);
+        return Array.from({ length: a.length / 7 }, (_, i) =>
+          a.slice(i * 7, i * 7 + 7),
+        );
+      }
+      function dateBtn(d) {
+        if (!d) return '<span class="blank"></span>';
+        return (
+          '<button class="date ' +
+          (d === today ? "today" : "") +
+          '" data-date="' +
+          d +
+          '" aria-label="' +
+          label(d) +
+          (d === today ? " 今天" : "") +
+          " " +
+          info(d) +
+          '" aria-pressed="' +
+          (date === d) +
+          '"><span class="wd">周' +
+          dow(d) +
+          '</span><span class="daynum">' +
+          day(d) +
+          "</span><small>" +
+          info(d) +
+          "</small></button>"
+        );
+      }
+      const weekdays =
+        '<div class="weekhead">' +
+        [..."一二三四五六日"].map((x) => "<span>" + x + "</span>").join("") +
+        "</div>";
+      const legend =
+        '<div class="legend"><span class="todaymark">今天</span><span class="mark">已选日期</span></div>';
+      function monthPanel() {
+        const rows = weeks();
+        if (variant === "C") {
+          weekIndex = Math.min(weekIndex, rows.length - 1);
+          return (
+            '<div class="monthbox"><div class="weekpick">' +
+            rows
+              .map(
+                (r, i) =>
+                  '<button data-week="' +
+                  i +
+                  '" aria-pressed="' +
+                  (i === weekIndex) +
+                  '">' +
+                  day(r.filter(Boolean)[0]) +
+                  "–" +
+                  day(r.filter(Boolean).at(-1)) +
+                  "日</button>",
+              )
+              .join("") +
+            "</div>" +
+            rows[weekIndex]
+              .filter(Boolean)
+              .map(
+                (d) =>
+                  '<button class="listdate" data-date="' +
+                  d +
+                  '" aria-pressed="' +
+                  (date === d) +
+                  '"><span>' +
+                  day(d) +
+                  "日 周" +
+                  dow(d) +
+                  (d === today ? " · 今天" : "") +
+                  (d === date ? " · 已选" : "") +
+                  "</span><span>" +
+                  info(d) +
+                  "</span></button>",
+              )
+              .join("") +
+            "</div>"
+          );
+        }
+        if (variant === "B")
+          return (
+            '<div class="monthbox">' +
+            legend +
+            rows
+              .map(
+                (r, i) =>
+                  '<section class="weekline"><strong>' +
+                  day(r.filter(Boolean)[0]) +
+                  "日至" +
+                  day(r.filter(Boolean).at(-1)) +
+                  "日</strong>" +
+                  weekdays +
+                  '<div class="week">' +
+                  r.map(dateBtn).join("") +
+                  "</div></section>",
+              )
+              .join("") +
+            "</div>"
+          );
+        return (
+          '<div class="monthbox">' +
+          legend +
+          weekdays +
+          rows
+            .map(
+              (r) => '<div class="week">' + r.map(dateBtn).join("") + "</div>",
+            )
+            .join("") +
+          "</div>"
+        );
+      }
+      function course(c, i) {
+        return (
+          '<button class="course" data-detail="' +
+          i +
+          '">' +
+          (variant === "B"
+            ? ""
+            : '<span class="clock">' + c.time + " · " + c.slot + "</span>") +
+          "<strong>" +
+          c.name +
+          "</strong>" +
+          (variant === "C"
+            ? ""
+            : '<span class="place">教室 · ' + c.room + "</span>") +
+          '<span class="teacher">教师 · ' +
+          c.teacher +
+          "</span>" +
+          (c.changed ? '<span class="change">课程有变更</span>' : "") +
+          "</button>"
+        );
+      }
+      function dayPanel() {
+        const k = caseOf(date);
+        if (k === "empty" || k === "unsynced")
+          return (
+            '<div class="state"><strong>' +
+            (k === "empty" ? "当日无课" : "未同步") +
+            "</strong><p>" +
+            (k === "empty"
+              ? "已同步的课表中，这一天没有课程安排"
+              : "该周尚未缓存，联网后可获取课表") +
+            "</p></div>"
+          );
+        const banner =
+          k === "cache"
+            ? '<div class="cache">当前显示缓存课表，重新登录后可更新 <button id="login">重新登录</button></div>'
+            : "";
+        return (
+          banner +
+          lessons
+            .map((c, i) =>
+              variant === "B"
+                ? '<div class="rail"><div class="stamp">' +
+                  c.time.split("–").join("<br>") +
+                  "<br>" +
+                  c.slot +
+                  "</div>" +
+                  course(c, i) +
+                  "</div>"
+                : variant === "C"
+                  ? '<section class="region"><h3>' +
+                    c.room +
+                    "</h3>" +
+                    course(c, i) +
+                    "</section>"
+                  : course(c, i),
+            )
+            .join("")
+        );
+      }
+      function positionSheet() {
+        const frame = $(".phone").getBoundingClientRect();
+        const set = (name, value) =>
+          document.documentElement.style.setProperty(
+            name,
+            Math.max(value, 0) + "px",
+          );
+        set("--sheet-left", frame.left);
+        set("--sheet-bottom", innerHeight - frame.bottom);
+        set("--sheet-width", frame.width);
+        set(
+          "--sheet-height",
+          Math.min(innerHeight * 0.8, frame.bottom - Math.max(frame.top, 0)),
+        );
+        set("--frame-top", frame.top);
+        set("--frame-right", innerWidth - frame.right);
+        set("--frame-bottom", innerHeight - frame.bottom);
+      }
+      window.addEventListener("resize", positionSheet);
+      window.addEventListener("scroll", positionSheet);
+      function openDetail(i) {
+        const c = lessons[i];
+        opened = i;
+        const fields = (pairs) =>
+          "<dl>" +
+          pairs
+            .map(([l, v]) => "<dt>" + l + "</dt><dd>" + v + "</dd>")
+            .join("") +
+          "</dl>";
+        const dateText = label(date);
+        $("#detail").innerHTML =
+          '<h2 id="course-title">' +
+          c.name +
+          "</h2>" +
+          (c.changed ? '<p class="change">课程有变更</p>' : "") +
+          (variant === "B"
+            ? '<h3 class="serif">' +
+              c.time +
+              "</h3>" +
+              fields([
+                ["日期", dateText],
+                ["节次", c.slot],
+                ["教室", c.room],
+                ["教师", c.teacher],
+              ])
+            : variant === "C"
+              ? "<h3>" +
+                c.room +
+                "</h3>" +
+                fields([
+                  ["教师", c.teacher],
+                  ["日期", dateText],
+                  ["时间", c.time + " · " + c.slot],
+                ])
+              : fields([
+                  ["日期", dateText],
+                  ["时间", c.time + " · " + c.slot],
+                  ["教室", c.room],
+                  ["教师", c.teacher],
+                ]));
+        positionSheet();
+        sheet.showModal();
+        status();
+      }
+      function status() {
+        $("#readout").textContent =
+          "样例 · 今天 12月7日 · 已选 " +
+          label(date) +
+          " · " +
+          (opened !== null
+            ? "课程详情"
+            : view === "month"
+              ? "月历"
+              : $("#scene").selectedOptions[0].textContent) +
+          " · " +
+          variant +
+          " / " +
+          names[variant];
+      }
+      function render() {
+        const m = view === "month";
+        $(".phone").classList.toggle("narrow", $("#width").value === "narrow");
+        $(".phone").classList.toggle("large", $("#font").value === "2");
+        document.documentElement.style.setProperty(
+          "--scale",
+          $("#font").value === "2" ? "32px" : "16px",
+        );
+        $("#scene").value = m ? "month" : caseOf(date);
+        $("#variant").textContent = variant + " · " + names[variant];
+        app.innerHTML =
+          '<div class="app-head"><h2>日历</h2>' +
+          (date !== today || month !== today.slice(0, 7)
+            ? '<button data-date="' + today + '">回到今天</button>'
+            : "") +
+          '</div><div class="tabs"><button id="day" aria-pressed="' +
+          !m +
+          '">' +
+          (!m && date !== today ? "当天" : "今日") +
+          '</button><button id="month" aria-pressed="' +
+          m +
+          '">月历</button></div><div class="period"><button class="prev" data-step="-1" aria-label="上一' +
+          (m ? "月" : "天") +
+          '">' +
+          icon("arrow") +
+          "</button><div><h3>" +
+          (m
+            ? month.slice(0, 4) + "年" + Number(month.slice(5)) + "月"
+            : label(date)) +
+          "</h3>" +
+          (!m && ["cache", "courses"].includes(caseOf(date))
+            ? '<p class="sub">2 门课程</p>'
+            : "") +
+          '</div><button data-step="1" aria-label="下一' +
+          (m ? "月" : "天") +
+          '">' +
+          icon("arrow") +
+          "</button></div>" +
+          (m
+            ? '<p class="note">月历显示已缓存的周，点日期可获取该周课表</p>' +
+              monthPanel()
+            : dayPanel());
+        status();
+      }
+      function selectDate(d) {
+        date = d;
+        month = d.slice(0, 7);
+        view = "day";
+        render();
+        app.scrollTop = 0;
+      }
+      function cycle(n) {
+        if (sheet.open) return;
+        const keys = Object.keys(names);
+        variant = keys[(keys.indexOf(variant) + n + 3) % 3];
+        const u = new URL(location.href);
+        u.searchParams.set("variant", variant);
+        try {
+          history.replaceState(null, "", u);
+        } catch {
+          location.search = u.search;
+        }
+        render();
+        app.scrollTop = 0;
+      }
+      document
+        .querySelectorAll("[data-switch]")
+        .forEach((b) => (b.onclick = () => cycle(Number(b.dataset.switch))));
+      document.onkeydown = (e) => {
+        if (
+          sheet.open ||
+          /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) ||
+          e.target.isContentEditable
+        )
+          return;
+        if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+          e.preventDefault();
+          cycle(e.key === "ArrowRight" ? 1 : -1);
+        }
+      };
+      app.onclick = (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.dataset.date) selectDate(b.dataset.date);
+        else if (b.dataset.detail != null) openDetail(+b.dataset.detail);
+        else if (b.dataset.week != null) {
+          weekIndex = +b.dataset.week;
+          render();
+        } else if (b.id === "day") selectDate(today);
+        else if (b.id === "month") {
+          month = date.slice(0, 7);
+          view = "month";
+          weekIndex = weeks().findIndex((r) => r.includes(date));
+          render();
+          app.scrollTop = 0;
+        } else if (b.dataset.step) {
+          const d = parse(view === "month" ? month + "-01" : date);
+          if (view === "month") {
+            d.setUTCMonth(d.getUTCMonth() + Number(b.dataset.step));
+            month = iso(d).slice(0, 7);
+            weekIndex = 0;
+            render();
+          } else {
+            d.setUTCDate(d.getUTCDate() + Number(b.dataset.step));
+            selectDate(iso(d));
+          }
+        } else if (b.id === "login") {
+          $("#detail").innerHTML =
+            '<h2 id="course-title">重新登录学校门户</h2><p>这是缓存状态样例。关闭后可继续查看当天课程。</p>';
+          positionSheet();
+          sheet.showModal();
+        }
+      };
+      $("#scene").onchange = (e) => {
+        const k = e.target.value;
+        if (k === "month") {
+          view = "month";
+          month = date.slice(0, 7);
+          weekIndex = weeks().findIndex((r) => r.includes(date));
+          render();
+        } else
+          selectDate(
+            "2026-12-" +
+              { courses: "08", empty: "09", unsynced: "21", cache: "10" }[k],
+          );
+        app.scrollTop = 0;
+      };
+      $("#width").onchange = $("#font").onchange = render;
+      $("#close").onclick = () => sheet.close();
+      sheet.onclose = () => {
+        opened = null;
+        status();
+      };
+      sheet.onclick = (e) => {
+        if (
+          e.target === sheet &&
+          !(
+            e.clientX >= sheet.getBoundingClientRect().left &&
+            e.clientX <= sheet.getBoundingClientRect().right &&
+            e.clientY >= sheet.getBoundingClientRect().top &&
+            e.clientY <= sheet.getBoundingClientRect().bottom
+          )
+        )
+          sheet.close();
+      };
+      render();
+    </script>
+  </body>
+</html>
