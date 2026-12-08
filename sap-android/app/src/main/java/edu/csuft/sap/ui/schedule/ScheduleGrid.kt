@@ -1,5 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,11 +117,12 @@ internal fun scheduleGridRows(
 internal fun ScheduleGridViewport(
     modifier: Modifier = Modifier,
     showAddButton: Boolean = false,
+    scrollState: ScrollState = rememberScrollState(),
     beforeGrid: @Composable ColumnScope.() -> Unit = {},
     afterGrid: @Composable ColumnScope.() -> Unit = {},
     grid: @Composable (minimumHeight: Dp) -> Unit,
 ) {
-    SubcomposeLayout(modifier.fillMaxSize().verticalScroll(rememberScrollState())) { constraints ->
+    SubcomposeLayout(modifier.fillMaxSize().verticalScroll(scrollState)) { constraints ->
         val loose = constraints.copy(minHeight = 0)
         val before = subcompose("before") { Column(content = beforeGrid) }.single().measure(loose)
         val after = subcompose("after") { Column(content = afterGrid) }.single().measure(loose)

@@ -90,6 +90,7 @@ class DesignGalleryActivity : ComponentActivity() {
             }
             SapTheme {
                 when {
+                    screen.startsWith("personalization-home") -> HomeScreen(onLoggedOut = {})
                     screen.startsWith("personalization") -> PersonalizationPreview(screen)
                     screen == "mode-switch" -> ModeSwitchPreview()
                     screen.startsWith("calendar") -> CalendarPreview(screen == "calendar-month")

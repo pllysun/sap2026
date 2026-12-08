@@ -30,8 +30,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -86,14 +88,19 @@ private data class QuickEditTarget(
 )
 
 @Composable
-internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modifier: Modifier = Modifier) {
+internal fun QuickScheduleScreen(
+    owner: String,
+    vm: QuickScheduleViewModel,
+    modifier: Modifier = Modifier,
+    savedScrollOffsets: MutableMap<LocalDate, Int> = remember { mutableStateMapOf() },
+) {
     val current by vm.state.collectAsState()
     val state = current.takeIf { it.owner == owner } ?: LocalDate.now(PORTAL_ZONE).let { today ->
         QuickScheduleWeeks.State(week = PortalWeek.onDate(today), today = today)
     }
     val currentWeek = PortalWeek.onDate(state.today)
     var loginMethod by remember(owner) { mutableStateOf<QuickPortalLoginMethod?>(null) }
-    var showSettings by remember(owner) { mutableStateOf(false) }
+    var showSettings by rememberSaveable(owner) { mutableStateOf(false) }
     var showWeekPicker by remember(owner) { mutableStateOf(false) }
     var detail by remember(owner, state.identity, state.week) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
     var editingPortal by remember(owner, state.identity, state.week) { mutableStateOf<QuickCourseEntry?>(null) }
@@ -172,10 +179,17 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
                 week != currentWeek -> ({ vm.goToCurrentWeek(owner) })
                 else -> null
             }
+            val pageScrollState = rememberScrollState(initial = savedScrollOffsets[pageWeek.monday] ?: 0)
+            LaunchedEffect(pageScrollState, pageWeek.monday) {
+                snapshotFlow { pageScrollState.value }.collect { offset ->
+                    savedScrollOffsets[pageWeek.monday] = offset
+                }
+            }
             QuickScheduleWeekPage(
                 state = pageState,
                 presentation = pagePresentation,
                 showAddButton = state.hasIdentity,
+                scrollState = pageScrollState,
                 onWeekTitleClick = onWeekTitleClick,
                 onShare = {
                     if (isDisplayed) quickScheduleShareContent(state, presentation)?.let {
@@ -381,6 +395,7 @@ private fun QuickScheduleWeekPage(
     state: QuickScheduleWeeks.State,
     presentation: QuickWeekPresentation,
     showAddButton: Boolean,
+    scrollState: androidx.compose.foundation.ScrollState,
     onWeekTitleClick: (() -> Unit)?,
     onShare: () -> Unit,
     onSettings: () -> Unit,
@@ -475,6 +490,7 @@ private fun QuickScheduleWeekPage(
         ScheduleGridViewport(
             modifier = Modifier.weight(1f),
             showAddButton = showAddButton && state.hasIdentity,
+            scrollState = scrollState,
             beforeGrid = {
                 statusMessage?.let {
                     Text(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)

@@ -229,7 +229,9 @@ class ScheduleViewModel : ViewModel() {
     fun saveSettings(settings: ScheduleSettings) {
         val account = acc.activeAccount ?: return
         val id = _state.value.activeProfileId ?: return
-        userPickedWeek = false
+        if (shouldResetPickedWeekOnSettingsSave(_state.value.settings, settings)) {
+            userPickedWeek = false
+        }
         store.updateSettings(account, id, settings)
     }
 
