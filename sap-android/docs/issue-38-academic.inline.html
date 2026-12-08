@@ -1,0 +1,310 @@
+<div id="sap38-review">
+<style>
+@scope (#sap38-review) {
+:scope{color-scheme:light;--bg:#faf8f3;--paper:#fffefa;--ink:#243b35;--sub:#52635c;--line:#cdd5cc;--accent:#256455;--selected:#eaf1ec;--on-accent:#fff;--error:#a03932;--panel:#efede7;--gutter:1rem;color:var(--ink);font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+
+*{box-sizing:border-box}
+button,input,select,textarea{font:inherit}
+
+button{min-height:44px;padding:.4rem .85rem;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-weight:650}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:active:not(:disabled){background:var(--selected);color:var(--ink)}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--selected);color:var(--ink);border-color:var(--accent)}
+button:disabled{cursor:default;background:var(--panel);color:var(--sub)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+::selection{background:var(--selected);color:var(--ink)}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-size:1.65em;line-height:1.25;letter-spacing:-.02em}
+h2{font-size:1.25em;line-height:1.3}
+h3{font-size:1em;line-height:1.4}
+small,.meta,dt{color:var(--sub);font-size:.875em}
+.review{container-type:inline-size;width:min(100%,34rem);margin-inline:auto;display:grid;gap:.75rem}
+.phone{min-width:0;background:var(--bg);border-radius:16px;border:1px solid var(--line);overflow:clip}
+.app-title{padding:.85rem var(--gutter);background:var(--paper);border-bottom:1px solid var(--line)}
+.app-tabs{padding:.75rem var(--gutter) 0}
+.tabs,.tools,.stats,.split-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.tabs button{flex:1 1 3.5em;padding-inline:.35rem}
+.content{padding:.75rem var(--gutter) 1em;display:grid;gap:.65rem}
+.sync,.status-line,.field-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.sync>span,.status-line>div,.field-row>div{min-width:0;overflow-wrap:anywhere}
+.sync button{flex-shrink:0}
+.solid{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.surface{background:var(--paper);border-radius:16px;padding:1em}
+.surface h3{overflow-wrap:anywhere}
+.stack{display:grid;gap:.55rem}
+.status{text-align:center;justify-items:center;padding:1.5rem 1em}
+.error{color:var(--error)}
+.progress{width:1.25em;height:1.25em;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.progress{animation:none;border-color:var(--accent)}}
+.stats>div{flex:1 1 3.5em;text-align:center}.stats h3{flex:0 0 100%}
+.stats strong,.mark strong{display:block;font-size:1.35em;line-height:1.25;font-variant-numeric:tabular-nums}
+.mark{text-align:end;max-width:35%;overflow-wrap:anywhere}
+.mark strong{color:var(--accent)}
+.mark.error strong{color:var(--error)}
+.group{margin:.45rem 0 .05rem}
+.grouped{padding:0;overflow:clip}
+.grouped article{border-bottom:1px solid var(--line);padding:.85rem 1em}
+.grouped article:last-child{border:0}
+.summary{background:var(--selected)}
+.exam-fields{display:grid;gap:.5rem}
+.exam-fields.inline{grid-template-columns:repeat(2,minmax(0,1fr))}
+.exam-fields dd{overflow-wrap:anywhere}
+.section-label{margin-top:.4rem}
+.exam-timeline{border-top:1px solid var(--line);padding:.75rem 0}
+.exam-timeline .date{font-weight:750;color:var(--accent)}
+.disclosure{background:var(--paper);border-top:1px solid var(--line);padding:.7rem .25rem}
+.disclosure summary{display:flex;align-items:center;justify-content:space-between;gap:.8rem;;min-height:44px}
+.disclosure[open] summary{margin-bottom:.55rem}
+.disclosure .stack{padding-inline:.5rem}
+.aside{order:-1;background:var(--paper);border-radius:12px;display:grid;gap:.65rem;padding:.65rem .85rem}
+.aside label{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:.65rem;font-weight:600}
+select,input:not([type=radio]):not([type=checkbox]),textarea{width:100%;min-height:44px;padding:.5rem .65rem;border:1px solid #7d847a;border-radius:10px;background:var(--paper);color:var(--ink)}
+textarea{resize:vertical}
+.state-output{color:var(--sub);font-size:.875em;overflow-wrap:anywhere}
+dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px;width:min(100% - 1.5rem,31em);max-height:calc(100% - 1.5rem);padding:1em;overflow:auto}
+dialog::backdrop{background:rgb(18 28 21 / 58%)}
+dialog[open]{display:grid;gap:.75rem}
+.form-grid{display:grid;gap:.75rem}
+.form-grid label:not(.option){display:grid;gap:.35rem}
+.form-grid fieldset{min-width:0;margin:0;border:1px solid var(--line);border-radius:12px;padding:.5rem}
+.option{display:flex;align-items:center;min-height:44px;gap:.5rem;padding-inline:.35rem;}
+.option input{accent-color:var(--accent)}
+[aria-invalid=true]{border-color:var(--error)!important}
+[hidden]{display:none!important}
+@media(max-width:360px){:scope{--gutter:.65rem}.surface{padding:.75rem}.exam-fields.inline{grid-template-columns:1fr}}
+@container (max-width:360px){.review[data-large] .stats>div{flex-basis:100%;text-align:start}.review[data-large] .stats strong{display:inline-block;margin-inline-end:.5em}.review[data-large] .aside label{grid-template-columns:minmax(0,1fr)}}
+
+}
+</style>
+<div class="viz-carousel viz-dotted-background" aria-label="教务页面排版" data-previous-label="上一种排版" data-next-label="下一种排版">
+<section data-variant="原生分区" data-variant-key="A" aria-label="原生分区">
+<main class="review">
+  <section class="phone" aria-label="Android 页面预览">
+    <header class="app-title"><h2 id="page-title"></h2></header>
+    <nav class="app-tabs tabs" aria-label="教务页面" id="page-tabs"></nav>
+    <section id="app-content" class="content" aria-labelledby="page-title"></section>
+  </section>
+  <aside class="aside" aria-label="样例设置">
+    <label>样例状态 <select id="scenario" class="cursor-interaction"></select></label>
+    <output class="state-output" id="state-output" aria-live="polite"></output>
+  </aside>
+</main>
+</section>
+<section data-variant="任务优先" data-variant-key="B" aria-label="任务优先" hidden></section>
+<section data-variant="展开式清单" data-variant-key="C" aria-label="展开式清单" hidden></section>
+</div>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<script>
+(() => {
+
+/* 教务页验收样例 */
+const variants={A:'原生分区',B:'任务优先',C:'展开式清单'};
+const pages={grade:'成绩',exam:'考试',eval:'评教'};
+const states={ready:'已有数据',unqueried:'尚未同步',loading:'加载中',empty:'已同步但无数据',error:'同步失败',stale:'同步失败，保留上次数据',auth:'需绑定教务账号',form:'手动填写',invalid:'表单字段错误',submitting:'提交中',submitError:'提交失败',results:'评价结果'};
+const evalStates=['form','invalid','submitting','submitError','results'];
+const palettes={forest:['#faf8f3','#256455','#dcece3'],blue:['#f5f7fb','#416187','#dfebf8'],amber:['#faf7f0','#765923','#efe6cf']};
+const root=document.getElementById('sap38-review');
+let variant='A', page='grade';
+let scenario='ready', view='list', term='current', round='current', activeDialog='none', timer, savedForm;
+const $=id=>root.querySelector('#'+id);
+const course='数据结构与算法设计综合实验';
+const termName='2026–2027 学年第一学期';
+const roundName='2026 年秋季教学评价';
+const records=[
+  {name:course,detail:'学分 3 · 绩点 4.2 · 必修',score:'92',term:termName},
+  {name:'大学英语（四）',detail:'学分 2 · 绩点 0 · 必修',score:'58',term:termName},
+  {name:'线性代数',detail:'学分 2.5 · 绩点 3.8 · 必修',score:'88',term:'2025–2026 学年第二学期'}
+];
+const exams=[
+  {name:course,time:'12 月 18 日 09:00–11:00',room:'博文楼 207',seat:'18',ticket:'202612180207018'},
+  {name:'大学英语（四）',time:'12 月 22 日 14:00–16:00',room:'博文楼 318',seat:'07'}
+];
+const tab=(key,label,active)=>'<button class="cursor-interaction" type="button" data-do="'+key+'" aria-pressed="'+active+'">'+label+'</button>';
+const action=(key,label,css='')=>'<button type="button" data-do="'+key+'" class="cursor-interaction '+css+'">'+label+'</button>';
+const surface=body=>'<section class="surface stack">'+body+'</section>';
+const status=(title,detail='',button='',kind='')=>'<section class="surface stack status" role="status">'+(kind==='loading'?'<span class="progress" aria-hidden="true"></span>':'')+'<h3 class="'+(kind==='error'?'error':'')+'">'+title+'</h3>'+(detail?'<p class="meta">'+detail+'</p>':'')+button+'</section>';
+const gradeRow=g=>'<article class="field-row"><div><h3>'+g.name+'</h3><p class="meta">'+g.detail+'</p></div><div class="mark '+(g.score==='58'?'error':'')+'"><strong>'+g.score+'</strong><small>'+(g.score==='58'?'未通过':'成绩')+'</small></div></article>';
+const stats=(data,cls='',title='')=>'<section class="surface stats '+cls+'">'+(title?'<h3>'+title+'</h3>':'')+data.map(([n,t])=>'<div><strong>'+n+'</strong><small>'+t+'</small></div>').join('')+'</section>';
+const gradeTabs=()=>'<div class="tabs" aria-label="成绩视图">'+tab('list','列表',view==='list')+tab('analysis','分析',view==='analysis')+'</div>';
+function GradeContent(){
+  const totals=stats([['3','课程'],['7.5','总学分'],['2.95','平均绩点']]);
+  if(view==='analysis')return gradeTabs()+stats([['2.95','平均绩点'],['81.6','加权均分'],['3','课程门数']],'summary','成绩概览')+
+    surface('<h3>分数段分布</h3><p>90 分及以上 · 1 门</p><p>80–89 分 · 1 门</p><p>60 分以下 · 1 门</p>')+
+    surface('<h3>学期绩点与均分趋势</h3><p>2026 年秋季 · 2.52 / 78.4</p><p>2026 年春季 · 3.80 / 88.0</p>')+
+    surface('<h3>课程属性学分占比</h3><p>必修 · 7.5 学分</p>');
+  const grouped=[termName,'2025–2026 学年第二学期'].map(t=>{
+    const rows=records.filter(g=>g.term===t);
+    if(variant==='C')return '<details class="disclosure" '+(t===termName?'open':'')+'><summary><strong>'+t+'</strong><small>'+rows.length+' 门</small></summary><div class="stack">'+rows.map(g=>surface(gradeRow(g))).join('')+'</div></details>';
+    if(variant==='B')return '<h3 class="group">'+t+'</h3><section class="surface grouped">'+rows.map(gradeRow).join('')+'</section>';
+    return '<h3 class="group">'+t+'</h3>'+rows.map(g=>surface(gradeRow(g))).join('');
+  }).join('');
+  return variant==='B'?gradeTabs()+grouped+totals:gradeTabs()+totals+grouped;
+}
+const examFields=(e,inline=false,includeTime=true)=>'<dl class="exam-fields '+(inline?'inline':'')+'">'+
+  [[includeTime?'时间':'',e.time],['考场',e.room],['座位',e.seat],['准考证',e.ticket]].filter(([n,v])=>n&&v).map(([n,v])=>'<div><dt>'+n+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>';
+function ExamContent(){
+  if(term==='previous')return status('该学期暂无考试安排');
+  if(variant==='B')return exams.map(e=>'<article class="exam-timeline stack"><div class="date">'+e.time+'</div><h3>'+e.name+'</h3>'+examFields(e,true,false)+'</article>').join('');
+  if(variant==='C')return exams.map((e,i)=>'<details class="disclosure" '+(!i?'open':'')+'><summary><span><strong>'+e.name+'</strong><br><small>'+e.time+'</small></span><span class="meta">'+e.room+'</span></summary>'+examFields(e,true)+'</details>').join('');
+  return exams.map(e=>surface('<h3>'+e.name+'</h3>'+examFields(e))).join('');
+}
+function EvalContent(){
+  if(round==='previous')return status('暂无评教');
+  const task='<h3>'+course+'</h3><p class="meta">陈老师 · 理论课 · 计算机与信息工程学院</p>';
+  const manual=action('manual','手动填写',variant==='B'?'solid':'');
+  const auto=scenario==='submitting'?'<button class="solid" disabled>提交中…</button>':action('auto','一键满评全部待评课程',variant==='A'?'solid':'');
+  const waiting='<h3>大学英语（四）</h3><p class="meta">林老师 · 评价中</p>';
+  const done='<h3>线性代数</h3><p class="meta">周老师 · 已评价 96</p>';
+  if(variant==='B')return '<h3>待评价 1 门</h3>'+surface(task+'<div class="tools">'+manual+'</div>')+
+    surface(waiting)+'<div class="tools">'+auto+'</div><h3 class="section-label">已评价</h3>'+surface(done);
+  if(variant==='C')return '<details class="disclosure" open><summary><strong>待评价</strong><small>1 门待填写</small></summary><div class="stack">'+surface(task+'<div class="tools">'+manual+'</div>')+surface(waiting)+'<div class="tools">'+auto+'</div></div></details>'+
+    '<details class="disclosure"><summary><strong>已评价</strong><small>1 门</small></summary>'+surface(done)+'</details>';
+  return '<h3>待评价 1 门</h3>'+surface('<p class="meta">一键提交满分和默认好评，也可逐门手动填写。</p>'+auto)+
+    surface(task+'<div class="tools">'+manual+'</div>')+surface(waiting)+'<h3 class="section-label">已评价</h3>'+surface(done);
+}
+function showState(){
+  $('state-output').textContent=pages[page]+' · '+variants[variant]+' · '+states[scenario]+
+    (page==='grade'&&view==='analysis'?' · 分析':'')+
+    (page==='exam'?(term==='current'?' · 当前学期':' · 上一学期'):'')+
+    (page==='eval'?(round==='current'?' · 秋季评价':' · 春季评价'):'')+
+    (activeDialog!=='none'?' · '+({form:'手动填写',filter:'选择范围',confirm:'确认提交',auto:'一键满评',results:'评价结果'}[activeDialog]||''):'');
+}
+function render(){
+  $('page-title').textContent=pages[page];
+  $('page-tabs').innerHTML=Object.entries(pages).map(([id,label])=>tab(id,label,page===id)).join('');
+  $('scenario').innerHTML=Object.entries(states).filter(([id])=>page==='eval'||!evalStates.includes(id)).map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('');
+  $('scenario').value=scenario;
+  const empty={grade:'暂无成绩',exam:'该学期暂无考试安排',eval:'暂无评教'};
+  const filters=page==='exam'?action('filter',term==='current'?termName:'2025–2026 学年第二学期'):
+    page==='eval'?action('filter',round==='current'?roundName:'2026 年春季教学评价'):'';
+  const sync='<div class="sync"><span class="meta '+(scenario==='stale'?'error':'')+'">'+(scenario==='stale'?'连接教务平台超时，请稍后重试。':scenario==='loading'?'同步中…':scenario==='unqueried'?'尚未同步':'上次同步 12-07 09:40')+'</span>'+
+    (scenario==='loading'?'<button type="button" disabled>同步</button>':action('sync','同步'))+'</div>';
+  let content;
+  switch(scenario){
+    case 'auth':content=status('需要绑定教务账号','请先在「我的」里绑定教务账号');break;
+    case 'error':content=(filters?'<div>'+filters+'</div>':'')+status('同步失败','连接教务平台超时，请稍后重试。',action('sync','重试'),'error');break;
+    case 'unqueried':content=sync+status(page==='grade'?'暂无成绩，请点击同步':page==='eval'?'暂无内容，请点击同步获取评教信息':empty.exam);break;
+    case 'loading':content=sync+(filters?'<div>'+filters+'</div>':'')+status('正在同步','','','loading');break;
+    default:content=sync+(filters?'<div>'+filters+'</div>':'')+
+      (scenario==='empty'?status(empty[page]):({grade:GradeContent,exam:ExamContent,eval:EvalContent}[page])());
+  }
+  $('app-content').innerHTML=content;
+  showState();
+}
+function openDialog(kind,html){
+  activeDialog=kind;$('modal').innerHTML=html;
+  if(!$('modal').open)$('modal').showModal();
+  showState();
+}
+function form(kind='form'){
+  savedForm=null;
+  const invalid=kind==='invalid', submitting=kind==='submitting', bad=kind==='submitError';
+  openDialog('form','<h2 id="modal-title">手动填写</h2><div><h3>'+course+'</h3><p class="meta">陈老师 · 理论课</p></div>'+
+    (bad?'<p class="error" role="alert">提交失败，当前填写内容已保留。</p>':'')+
+    '<form class="form-grid" id="eval-form" novalidate><p class="meta" id="total">当前总分 '+(bad?94:0)+' / 100</p><fieldset '+(submitting?'disabled':'')+'>'+
+    '<legend>教学内容与授课组织（必填）</legend><label>0～80 分<input type="number" min="0" max="80" name="score" '+(bad?'value="74" ':'')+
+    'inputmode="decimal" required aria-describedby="score-error" aria-invalid="'+invalid+'"></label><p class="error" role="alert" id="score-error" '+(!invalid?'hidden':'')+'>第 1 题为必填项</p></fieldset>'+
+    '<fieldset '+(submitting?'disabled':'')+'><legend>反馈是否及时（必填）</legend><label class="option"><input type="radio" name="timing" value="20" '+(bad?'checked':'')+'>及时（20 分）</label>'+
+    '<label class="option"><input type="radio" name="timing" value="15">基本及时（15 分）</label><p class="error" role="alert" id="timing-error" hidden>请选择第 2 题</p></fieldset>'+
+    '<fieldset '+(submitting?'disabled':'')+'><legend>哪些环节有帮助</legend><label class="option"><input type="checkbox">案例讲解</label><label class="option"><input type="checkbox">课堂练习</label></fieldset>'+
+    '<label>关键词 <input '+(submitting?'disabled':'')+' aria-describedby="keyword-help"><small id="keyword-help">多个空请用 | 分隔</small></label>'+
+    '<label>意见与建议<textarea '+(submitting?'disabled':'')+' rows="3">'+(bad?'建议补充编程案例。':'')+'</textarea></label>'+
+    '<div class="split-actions">'+action('close','取消')+'<button class="solid" '+(submitting?'disabled':'')+'>'+(submitting?'提交中…':bad?'重新提交':'提交评价')+'</button></div></form>');
+  const element=$('eval-form');
+  element.addEventListener('input',()=>{
+    const choices=new FormData(element);
+    $('total').textContent='当前总分 '+((Number(choices.get('score'))||0)+(Number(choices.get('timing'))||0))+' / 100';
+  });
+  element.addEventListener('submit',event=>{
+    event.preventDefault();
+    const score=element.elements.score;
+    const message=score.value===''?'第 1 题为必填项':!score.validity.valid?'第 1 题应在 0～80 分之间':'';
+    score.setAttribute('aria-invalid',Boolean(message));
+    $('score-error').hidden=!message;$('score-error').textContent=message;
+    if(message){score.focus();return;}
+    const timing=element.elements.timing;
+    $('timing-error').hidden=Boolean(timing.value);
+    if(!timing.value){timing[0].focus();return;}
+    savedForm=[...$('modal').children];
+    confirm('confirm');
+  });
+}
+function confirm(kind){
+  openDialog(kind,'<h2 id="modal-title">'+(kind==='auto'?'一键满评':'确认提交评价')+'</h2><p>'+(kind==='auto'?'将对 1 门待评课程提交满分和默认好评。':'提交后通常无法修改，确定继续？')+'</p><div class="tools">'+(kind==='auto'?action('close','取消'):action('backToForm','返回检查'))+action('complete','确认提交','solid')+'</div>');
+}
+function restoreForm(){
+  activeDialog='form';$('modal').replaceChildren(...savedForm);savedForm=null;
+  $('eval-form').querySelector('button[type=submit],button:not([type])').focus();showState();
+}
+function results(){
+  openDialog('results','<h2 id="modal-title">评价结果</h2><p role="status">成功 1 · 共 1</p><div class="surface"><h3>'+course+'</h3><p class="meta">陈老师 · 评价成功</p></div>'+action('close','知道了'));
+}
+root.addEventListener('click',event=>{
+  const btn=event.target.closest('[data-do]');
+  if(!btn)return;
+  const key=btn.dataset.do;
+  if(Object.hasOwn(pages,key)){
+    page=key;scenario='ready';clearTimeout(timer);render();
+    $('page-tabs').querySelector('[data-do="'+key+'"]').focus();
+  }else if(key==='list'||key==='analysis'){
+    view=key;render();$('app-content').querySelector('[data-do="'+key+'"]').focus();
+  }else if(key==='sync'){
+    scenario='loading';render(); clearTimeout(timer);
+    timer=setTimeout(()=>{scenario='ready';render();},650);
+  }else if(key==='filter'){
+    openDialog('filter','<h2 id="modal-title">'+(page==='exam'?'选择学期':'选择评教年份')+'</h2><div class="stack">'+
+    tab('current',page==='exam'?termName:roundName,(page==='exam'?term:round)==='current')+
+    tab('previous',page==='exam'?'2025–2026 学年第二学期':'2026 年春季教学评价',(page==='exam'?term:round)==='previous')+'</div>'+action('close','取消'));
+  }else if(key==='current'||key==='previous'){
+    if(page==='exam')term=key;else round=key;$('modal').close();render();
+    $('app-content').querySelector('[data-do="filter"]').focus();
+  }else if(key==='manual')form();
+  else if(key==='auto')confirm('auto');
+  else if(key==='backToForm')restoreForm();
+  else if(key==='complete'){savedForm=null;scenario='results';render();results();}
+  else if(key==='close')$('modal').close();
+});
+$('modal').addEventListener('cancel',event=>{
+  if(activeDialog==='confirm'&&savedForm){event.preventDefault();restoreForm();}
+});
+$('modal').addEventListener('close',()=>{activeDialog='none';showState();});
+$('scenario').addEventListener('change',event=>{
+  clearTimeout(timer);scenario=event.target.value;render();
+  if(['form','invalid','submitting','submitError'].includes(scenario))form(scenario);
+  if(scenario==='results')results();
+});
+render();
+
+const stage=root.querySelector('.viz-carousel');
+const liveReview=root.querySelector('.review');
+const panels=[...stage.querySelectorAll('[data-variant-key]')];
+new MutationObserver(()=>{
+  const current=panels.find(panel=>!panel.hidden);
+  if(!current||current.dataset.variantKey===variant)return;
+  variant=current.dataset.variantKey;
+  current.append(liveReview);
+  render();
+}).observe(stage,{subtree:true,attributes:true,attributeFilter:['hidden']});
+
+if(globalThis.Tweak){
+  const preview=root.querySelector('.phone');
+  const appearance={palette:'forest',font:100};
+  const tweak=new Tweak({
+    container:preview,
+    onChange(){
+      const colors=palettes[appearance.palette];
+      ['--bg','--accent','--selected'].forEach((token,i)=>root.style.setProperty(token,colors[i]));
+      root.style.fontSize=(appearance.font * .16)+'px';
+      liveReview.toggleAttribute('data-large',appearance.font>=160);
+    }
+  });
+  tweak.addSelect(appearance,'palette',{label:'主体配色',options:[
+    {label:'墨绿',value:'forest'},{label:'雾蓝',value:'blue'},{label:'琥珀',value:'amber'}
+  ]});
+  tweak.addSlider(appearance,'font',{label:'字体大小',min:100,max:200,step:5,unit:'%'});
+}
+
+})();
+</script>
+</div>
