@@ -158,7 +158,7 @@ object Graph {
         updateRepository = UpdateRepository(api, BuildConfig.BASE_URL) { tokenStore.token }
         Periods.load(context.applicationContext) // 载入自定义节次时间
         PersonalizationState.loadLayout(context.applicationContext)
-        ThemeState.load(context.applicationContext) // 载入自定义辅色（主题色）
+        ThemeState.load(context.applicationContext)
         MemberState.load(context.applicationContext) // 恢复本账号模式；全新账号默认班级课表
         appScope.launch(Dispatchers.Main.immediate) {
             var previousMode = MemberState.mode

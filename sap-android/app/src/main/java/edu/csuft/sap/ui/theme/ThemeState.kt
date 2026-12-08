@@ -6,20 +6,33 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import edu.csuft.sap.widget.ScheduleWidgetProvider
 
-/**
- * 全局「辅色 / 强调色」：B 版纸白主题中的强调色。
- * 改后整个 App 的 `colorScheme.primary`（底栏选中/FAB/今日高亮/开关/选周/选中态…）随之变。
- * 用 Compose 快照状态 + SharedPreferences 持久化。
- */
-object ThemeState {
+internal data class ThemePreference(
+    val palette: SapPalette = SapPalette.Forest,
+    val customAccent: Color? = null,
+) {
+    val accent: Color get() = customAccent ?: palette.accent
+
+    fun selectPalette(next: SapPalette): ThemePreference =
+        if (next == palette) this else ThemePreference(next)
+
+    companion object {
+        fun fromSaved(paletteId: String?, accent: Int?): ThemePreference = ThemePreference(
+            palette = SapPalette.entries.firstOrNull { it.name == paletteId } ?: SapPalette.Forest,
+            customAccent = accent?.let { Color(it) },
+        )
+    }
+}
+
+/** 主体配色和可选的辅色覆盖是全 App 共用的本机偏好。 */
+internal object ThemeState {
     private const val PREFS = "sap_theme"
-    private const val KEY = "accent"
+    private const val PALETTE = "palette"
+    // 旧版本已用此键保存用户选择。缺少键表示使用预设辅色。
+    private const val ACCENT = "accent"
 
-    /** 默认辅色：墨绿。 */
-    val DEFAULT = SapPalette.Forest.accent
-
-    /** 现有的辅色选择。主体配色由个性化页面接入。 */
+    /** 旧主题色入口的辅色快捷项，与主体配色各自独立。 */
     val PRESETS: List<Pair<String, Color>> = listOf(
         "晴蓝" to Color(0xFF3564DC),
         "宝蓝" to Color(0xFF3B5BDB),
@@ -33,18 +46,43 @@ object ThemeState {
         "墨黑" to Color(0xFF2B2F38),
     )
 
-    var accent by mutableStateOf(DEFAULT)
+    var preference by mutableStateOf(ThemePreference())
         private set
 
+    val accent: Color get() = preference.accent
+
     fun load(context: Context) {
-        val v = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY, DEFAULT.toArgb())
-        accent = Color(v)
-        edu.csuft.sap.ui.schedule.PersonalizationState.syncFromLoadedAccent(accent)
+        preference = read(context)
+    }
+
+    fun read(context: Context): ThemePreference {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return ThemePreference.fromSaved(
+            paletteId = preferences.getString(PALETTE, null),
+            accent = if (preferences.contains(ACCENT)) preferences.getInt(ACCENT, 0) else null,
+        )
+    }
+
+    fun setPalette(context: Context, palette: SapPalette) {
+        save(context, preference.selectPalette(palette))
     }
 
     fun setAccent(context: Context, color: Color) {
-        accent = color
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, color.toArgb()).apply()
-        edu.csuft.sap.widget.ScheduleWidgetProvider.notifyChanged(context)
+        save(context, preference.copy(customAccent = color))
+    }
+
+    fun reset(context: Context) {
+        save(context, ThemePreference())
+    }
+
+    private fun save(context: Context, next: ThemePreference) {
+        if (next == preference) return
+        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(PALETTE, next.palette.name)
+        val override = next.customAccent
+        if (override == null) edit.remove(ACCENT) else edit.putInt(ACCENT, override.toArgb())
+        edit.apply()
+        preference = next
+        ScheduleWidgetProvider.notifyChanged(context)
     }
 }

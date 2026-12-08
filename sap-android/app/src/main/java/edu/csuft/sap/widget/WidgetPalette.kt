@@ -2,11 +2,12 @@ package edu.csuft.sap.widget
 
 import android.content.Context
 import android.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import edu.csuft.sap.ui.theme.ThemeState
 
 internal class WidgetPalette(context: Context) {
-    private val accent = context.getSharedPreferences("sap_theme", Context.MODE_PRIVATE)
-        .getInt("accent", 0xFF3564DC.toInt())
+    private val accent = ThemeState.read(context).accent.toArgb()
     val tint = ColorUtils.blendARGB(accent, Color.WHITE, .88f)
     val ink: Int = run {
         var value = accent

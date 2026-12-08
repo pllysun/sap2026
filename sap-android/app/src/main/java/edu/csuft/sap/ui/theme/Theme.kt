@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 
 internal enum class SapPalette(
@@ -57,7 +58,8 @@ internal fun sapColorScheme(palette: SapPalette, accent: Color = palette.accent)
     val field = lerp(palette.ink, palette.background, 0.94f)
     val muted = readableAccent(lerp(palette.ink, palette.paper, 0.29f), field)
     val line = lerp(palette.ink, palette.background, 0.82f)
-    val action = readableAccent(fill, palette.background)
+    val actionSurface = if (selection.luminance() < field.luminance()) selection else field
+    val action = readableAccent(fill, actionSurface)
     return lightColorScheme(
         primary = action,
         onPrimary = Color.White,
@@ -99,11 +101,8 @@ internal fun sapColorScheme(palette: SapPalette, accent: Color = palette.accent)
 
 @Composable
 fun SapTheme(content: @Composable () -> Unit) {
-    SapTheme(
-        edu.csuft.sap.ui.schedule.PersonalizationState.palette,
-        edu.csuft.sap.ui.schedule.PersonalizationState.effectiveAccent,
-        content,
-    )
+    val preference = ThemeState.preference
+    SapTheme(preference.palette, preference.accent, content)
 }
 
 @Composable
