@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -165,6 +166,7 @@ internal fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDis
     var hexInput by rememberSaveable { mutableStateOf<String?>(null) }
     val validRgb = hexInput?.let(::parseRgbHex)
     val invalidHex = hexInput != null && validRgb == null
+    val compactHeight = LocalConfiguration.current.screenHeightDp <= 420
 
     fun updateColorFromHex(text: String) {
         hexInput = text
@@ -174,6 +176,26 @@ internal fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDis
         hue = next[0]
         sat = next[1]
         value = next[2]
+    }
+
+    val hexField: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(32.dp).background(color, MaterialTheme.shapes.small)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small),
+            )
+            OutlinedTextField(
+                value = hexInput ?: hexOf(color),
+                onValueChange = ::updateColorFromHex,
+                modifier = Modifier.weight(1f),
+                label = { Text("辅色色值") },
+                singleLine = true,
+                isError = invalidHex,
+                supportingText = if (invalidHex) {
+                    { Text("输入 6 位十六进制色值，例如 256455。") }
+                } else null,
+            )
+        }
     }
 
     AlertDialog(
@@ -186,33 +208,18 @@ internal fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDis
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (compactHeight) hexField()
                 SatValPanel(
                     hue = hue, sat = sat, value = value,
                     onChange = { s, v -> hexInput = null; sat = s; value = v },
-                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (compactHeight) 72.dp else 104.dp),
                 )
                 HueBar(
                     hue = hue,
                     onChange = { hexInput = null; hue = it },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier.size(32.dp).background(color, MaterialTheme.shapes.small)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small),
-                    )
-                    OutlinedTextField(
-                        value = hexInput ?: hexOf(color),
-                        onValueChange = ::updateColorFromHex,
-                        modifier = Modifier.weight(1f),
-                        label = { Text("辅色色值") },
-                        singleLine = true,
-                        isError = invalidHex,
-                        supportingText = if (invalidHex) {
-                            { Text("输入 6 位十六进制色值，例如 256455。") }
-                        } else null,
-                    )
-                }
+                if (!compactHeight) hexField()
             }
         },
         confirmButton = {
