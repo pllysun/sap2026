@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** 我的页 VM：会员信息 + 多教务学号的绑定/切换/备注/解绑。 */
@@ -29,6 +31,8 @@ class ProfileViewModel : ViewModel() {
         val accounts: List<BoundAccount> = emptyList(),
         val activeAccount: String? = null,
         val bindLoading: Boolean = false,
+        val bindResending: Boolean = false,
+        val bindNotice: String? = null,
         val bindError: String? = null,
         val bindSuccess: Boolean = false,
         val captchaImage: String? = null,   // base64，非空=需手动输入验证码
@@ -118,7 +122,7 @@ class ProfileViewModel : ViewModel() {
             _state.value = _state.value.copy(bindError = "请输入学校账号和密码")
             return
         }
-        submitBindRequest(account.trim()) { Graph.jwRepository.bind(account, password) }
+        submitBindRequest(account.trim()) { Graph.jwRepository.bind(account.trim(), password) }
     }
 
     /** 提交手动输入的验证码续登。 */
@@ -146,14 +150,19 @@ class ProfileViewModel : ViewModel() {
     /** 重新发送短信验证码。 */
     fun resendMfa() {
         val cid = _state.value.mfaChallenge ?: return
-        if (!MemberState.canUseAcademicServices) return
+        if (!MemberState.canUseAcademicServices || bindJob?.isActive == true) return
         val owner = CurrentAccount.key
-        viewModelScope.launch {
+        _state.value = _state.value.copy(bindResending = true, bindError = null, bindNotice = null)
+        bindJob = viewModelScope.launch {
             val result = Graph.jwRepository.bindMfaResend(cid)
-            if (!canFinishBind(owner) || cid != _state.value.mfaChallenge) return@launch
-            when (result) {
-                is Outcome.Success -> _state.value = _state.value.copy(bindError = "验证码已重新发送")
-                is Outcome.Error -> _state.value = _state.value.copy(bindError = result.message)
+            ensureActive()
+            if (!canFinishBind(owner)) {
+                if (CurrentAccount.key == owner) consumeBindResult()
+                return@launch
+            }
+            _state.value = when (result) {
+                is Outcome.Success -> _state.value.copy(bindResending = false, bindNotice = "验证码已重新发送")
+                is Outcome.Error -> _state.value.copy(bindResending = false, bindError = result.message)
             }
         }
     }
@@ -161,9 +170,10 @@ class ProfileViewModel : ViewModel() {
     private fun submitBindRequest(account: String, request: suspend () -> Outcome<BindResult>) {
         if (!MemberState.canUseAcademicServices || bindJob?.isActive == true) return
         val owner = CurrentAccount.key
-        _state.value = _state.value.copy(bindLoading = true, bindError = null, bindSuccess = false)
+        _state.value = _state.value.copy(bindLoading = true, bindError = null, bindNotice = null, bindSuccess = false)
         bindJob = viewModelScope.launch {
             val result = request()
+            ensureActive()
             if (!canFinishBind(owner)) {
                 if (CurrentAccount.key == owner) consumeBindResult()
                 return@launch
@@ -178,7 +188,7 @@ class ProfileViewModel : ViewModel() {
     private fun canFinishBind(owner: String): Boolean =
         CurrentAccount.key == owner && MemberState.canUseAcademicServices
 
-    private suspend fun handleBindResult(data: BindResult, owner: String, account: String) {
+    private suspend fun CoroutineScope.handleBindResult(data: BindResult, owner: String, account: String) {
         when {
             data.needCaptcha -> {
                 pendingAccount = account
@@ -198,6 +208,7 @@ class ProfileViewModel : ViewModel() {
             }
             else -> {
                 if (MemberState.isJw) acc.refresh()
+                ensureActive()
                 if (!canFinishBind(owner)) {
                     if (CurrentAccount.key == owner) consumeBindResult()
                     return
@@ -283,10 +294,15 @@ class ProfileViewModel : ViewModel() {
         _state.value = _state.value.copy(nicknameError = null)
     }
 
+    internal fun clearBindError() {
+        if (_state.value.bindError != null) _state.value = _state.value.copy(bindError = null)
+    }
+
     fun consumeBindResult() {
         pendingAccount = null
         _state.value = _state.value.copy(
-            bindLoading = false, bindSuccess = false, bindError = null, captchaImage = null, captchaChallenge = null,
+            bindLoading = false, bindResending = false, bindSuccess = false, bindError = null, bindNotice = null,
+            captchaImage = null, captchaChallenge = null,
             mfaPhone = null, mfaChallenge = null,
         )
     }

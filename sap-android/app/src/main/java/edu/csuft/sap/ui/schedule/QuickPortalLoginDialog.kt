@@ -185,11 +185,13 @@ internal fun QuickPortalLoginDialog(
             restartLogin = restartLogin,
         ),
         onDismiss = cancel,
-        onUsernameChange = { username = it },
-        onPasswordChange = { password = it },
+        onUsernameChange = { username = it; error = null; restartLogin = false },
+        onPasswordChange = { password = it; error = null; restartLogin = false },
         onMobileChange = {
-            if (it.all { ch -> ch in '0'..'9' } && it.length <= 11) {
+            if (it != mobile && it.all { ch -> ch in '0'..'9' } && it.length <= 11) {
                 mobile = it
+                error = null
+                restartLogin = false
                 challenge = null
                 code = ""
             }
