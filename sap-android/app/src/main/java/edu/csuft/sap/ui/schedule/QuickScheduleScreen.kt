@@ -92,6 +92,7 @@ internal fun QuickScheduleScreen(
     vm: QuickScheduleViewModel,
     modifier: Modifier = Modifier,
     savedScrollOffsets: MutableMap<Triple<WeekLayout, String?, LocalDate>, Int> = remember { mutableStateMapOf() },
+    onOpenDate: ((LocalDate) -> Unit)? = null,
 ) {
     val layout = PersonalizationState.layout
     val current by vm.state.collectAsState()
@@ -102,7 +103,6 @@ internal fun QuickScheduleScreen(
     var loginMethod by remember(owner) { mutableStateOf<QuickPortalLoginMethod?>(null) }
     var showSettings by rememberSaveable(owner) { mutableStateOf(false) }
     var showWeekPicker by remember(owner) { mutableStateOf(false) }
-    var dayDate by rememberSaveable(owner, state.identity) { mutableStateOf<String?>(null) }
     var detail by remember(owner, state.identity, state.week) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
     var editingPortal by remember(owner, state.identity, state.week) { mutableStateOf<QuickCourseEntry?>(null) }
     var editingCustom by remember(owner, state.identity) { mutableStateOf<QuickEditTarget?>(null) }
@@ -196,8 +196,8 @@ internal fun QuickScheduleScreen(
                 showAddButton = state.hasIdentity,
                 scrollState = pageScrollState,
                 onWeekTitleClick = onWeekTitleClick,
-                onDateClick = if (isDisplayed) {
-                    { date -> if (!pager.isScrollInProgress) dayDate = date.toString() }
+                onDateClick = if (isDisplayed && onOpenDate != null) {
+                    { date -> if (!pager.isScrollInProgress) onOpenDate(date) }
                 } else null,
                 onShare = {
                     if (isDisplayed) quickScheduleShareContent(state, presentation)?.let {
@@ -223,13 +223,6 @@ internal fun QuickScheduleScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ) { Icon(AppIcons.Add, "添加课程") }
-        }
-    }
-
-    dayDate?.let { value ->
-        val close = { dayDate = null }
-        FullScreenDialogSurface(onDismiss = close) {
-            QuickCalendarScreen(owner, vm, initialDate = LocalDate.parse(value), onBack = close)
         }
     }
 

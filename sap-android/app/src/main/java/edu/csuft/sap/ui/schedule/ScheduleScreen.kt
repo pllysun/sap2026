@@ -1,7 +1,5 @@
 package edu.csuft.sap.ui.schedule
 
-import android.os.Build
-import android.view.WindowManager.LayoutParams
 import edu.csuft.sap.ui.common.SapScheduleTopBar
 import edu.csuft.sap.ui.theme.SapDateFont
 import androidx.compose.foundation.background
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -111,6 +108,7 @@ internal fun ScheduleScreen(
     modifier: Modifier = Modifier,
     vm: ScheduleViewModel = viewModel(),
     savedScrollOffsets: MutableMap<Triple<WeekLayout, String?, Int>, Int> = remember { mutableStateMapOf() },
+    onOpenDate: ((LocalDate) -> Unit)? = null,
 ) {
     val state by vm.state.collectAsState()
     val accounts by Graph.accountManager.accounts.collectAsState()
@@ -118,7 +116,6 @@ internal fun ScheduleScreen(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var settingsSubRoute by rememberSaveable { mutableStateOf(ScheduleSettingsSubRoute.None) }
     var detail by remember(state.account, state.activeProfileId) { mutableStateOf<List<DisplayCourse>?>(null) }
-    var dayDate by rememberSaveable(state.account, state.activeProfileId) { mutableStateOf<String?>(null) }
     var showWeekPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
@@ -141,8 +138,8 @@ internal fun ScheduleScreen(
     // 顶部周数与日期跟随正在滑过的页实时变化；ViewModel 的选周只在手势结束后持久化。
     val visibleWeek = pagerState.currentPage + 1
     val visibleDates = WeekUtil.datesOfWeek(s.semesterStartDate, visibleWeek)
-    val openDay: ((LocalDate) -> Unit)? = if (hasSchedule) {
-        { date -> if (!pagerState.isScrollInProgress) dayDate = date.toString() }
+    val openDay: ((LocalDate) -> Unit)? = if (hasSchedule && onOpenDate != null) {
+        { date -> if (!pagerState.isScrollInProgress) onOpenDate(date) }
     } else null
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -287,13 +284,6 @@ internal fun ScheduleScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ) { Icon(AppIcons.Add, "添加课程") }
-        }
-    }
-
-    dayDate?.let { value ->
-        val close = { dayDate = null }
-        FullScreenDialogSurface(onDismiss = close) {
-            CalendarScreen(vm = vm, initialDate = LocalDate.parse(value), onBack = close)
         }
     }
 
@@ -456,14 +446,9 @@ internal fun FullScreenDialogSurface(onDismiss: () -> Unit, content: @Composable
         val view = androidx.compose.ui.platform.LocalView.current
         androidx.compose.runtime.SideEffect {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    window.attributes = window.attributes.apply {
-                        layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                }
-                window.clearFlags(LayoutParams.FLAG_DIM_BEHIND)
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 window.setDimAmount(0f)
-                window.addFlags(LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 @Suppress("DEPRECATION")
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
@@ -479,7 +464,6 @@ internal fun FullScreenDialogSurface(onDismiss: () -> Unit, content: @Composable
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
-                .displayCutoutPadding()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             color = MaterialTheme.colorScheme.background,
