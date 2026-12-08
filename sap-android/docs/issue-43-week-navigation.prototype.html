@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#43 · 课表浏览逻辑原型</title>
+<style>
+:root{font:16px/1.55 system-ui,sans-serif;color:#202c26;background:#faf8f3;--accent:#256455;--paper:#fffefa;--line:#c9d1c8}
+*{box-sizing:border-box}body{max-width:960px;margin:auto;padding:24px 16px 48px}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(1.5rem,4vw,2.2rem)}h2{font-size:1.18rem}section{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+button,select{min-height:44px;padding:6px 12px;font:inherit;color:var(--accent);background:white;border:1px solid #778c81;border-radius:8px;cursor:pointer}
+button[aria-pressed="true"], [role="tab"][aria-selected="true"],.primary{background:var(--accent);color:white}
+button:focus-visible,select:focus-visible{outline:3px solid #416187;outline-offset:2px}button:disabled{cursor:default;color:#56645d;background:#eff1ec;border-color:var(--line)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions + .actions{margin-top:8px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:12px 0}dt{font-weight:650}dd{margin:0}.hint{color:#43584d}.change{color:#a22625;font-weight:650}.course{text-align:left}.days{display:grid;gap:8px;margin-top:12px;touch-action:pan-y}.grid{grid-template-columns:repeat(7,minmax(0,1fr))}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.day{min-width:0;display:grid;align-content:start;gap:5px;padding:6px;border:1px solid var(--line);border-radius:8px}.timeline .day{grid-template-columns:minmax(5rem,auto) 1fr;align-items:start}.days button{min-width:0;padding-inline:4px;overflow-wrap:anywhere}.grid .day{padding:2px}.picked{font-weight:700}.walk{margin-top:12px}.walk button{margin:4px 6px 4px 0}.month{grid-template-columns:repeat(7,minmax(0,1fr))}.month button{padding-inline:0}.month .blank{min-height:44px}.detail{padding:12px;background:#eff4ee;margin-top:12px;border-radius:8px}
+@media(max-width:540px){.grid{gap:2px}.grid .weekday{display:none}.grid .course{font-size:.75rem}dl{grid-template-columns:1fr;gap:0}dd{margin:0 0 6px}.days .day{padding:2px}}
+</style>
+<header>
+  <h1>三种布局的课表浏览</h1>
+  <p>逻辑验收原型 · 使用示例数据。验收时请确认三个布局是否总是打开所点的日期和课程，以及返回时是否回到原周和原浏览位置。</p>
+</header>
+<section aria-labelledby="state-title">
+  <h2 id="state-title">当前状态</h2>
+  <div id="state" aria-live="polite"></div>
+</section>
+<section aria-labelledby="free-title">
+  <h2 id="free-title">自由操作</h2>
+  <div id="free"></div>
+  <div id="view"></div>
+</section>
+<section aria-labelledby="guide-title">
+  <h2 id="guide-title">引导验收</h2>
+  <div id="tabs" class="actions" role="tablist" aria-label="验收场景"></div>
+  <div id="guide" class="walk" role="tabpanel"></div>
+</section>
+<script>
+const layoutNames = {grid:"七列周表",cards:"双栏周卡",timeline:"日期轴周程"};
+const weekdays = ["一","二","三","四","五","六","日"];
+const monday = new Date(Date.UTC(2026,11,7));
+const dayAt = (week,day) => new Date(monday.getTime() + (week * 7 + day) * 86400000);
+const shortDate = date => (date.getUTCMonth()+1)+"月"+date.getUTCDate()+"日";
+const courses = {
+  "-1":[{id:"os",day:1,name:"操作系统",room:"明理楼 205",time:"10:00–11:40"}],
+  0:[
+    {id:"design",day:0,name:"信息系统分析与设计",room:"树人楼 602",time:"08:00–09:40",changed:true},
+    {id:"mobile",day:4,name:"移动开发课程综合实践",room:"软件楼 503",time:"19:00–20:40"}
+  ],
+  1:[]
+};
+const dayLabel = (week,day) => shortDate(dayAt(week,day))+" 周"+weekdays[day];
+const start = options => ({
+  layout:"grid",week:0,positions:{},calendar:true,offline:false,expired:false,
+  surface:"week",day:null,month:11,detail:null,picker:false,...options
+});
+const position = s => s.positions[s.layout+"/"+s.week] || "上午";
+const title = s => !s.calendar ? "课表" : s.week < -7 || s.week > 2 ? "非教学周" : "第 "+(s.week+8)+" 周";
+const weeklyCourses = s => courses[s.week] || [];
+const dayCourses = day => (courses[day.week] || []).filter(course => course.day === day.day);
+const status = (week,items) => !Object.hasOwn(courses,week) ? "未同步" : items.length ? "已同步 · 有课" : "已确认无课";
+const selectDay = (s,week,day) => ({...s,day:{week,day},month:dayAt(week,day).getUTCMonth()});
+function reduce(s,{type,value}) {
+  switch(type) {
+    case "layout": return {...s,layout:value};
+    case "shift": return s.surface === "week" ? {...s,week:s.week+value,picker:false} : s;
+    case "picker": return s.surface === "week" && s.calendar ? {...s,picker:!s.picker} : s;
+    case "pick": return s.picker ? {...s,week:value,picker:false} : s;
+    case "today": return {...s,week:0,picker:false};
+    case "position": return {...s,positions:{...s.positions,[s.layout+"/"+s.week]:value}};
+    case "day": return s.surface === "week" ? selectDay({...s,surface:"day"},s.week,value) : s;
+    case "calendar": return selectDay({...s,surface:"calendar",detail:null,picker:false},0,1);
+    case "month": return {...s,surface:"month"};
+    case "monthDay": return selectDay({...s,surface:"calendar"},value.week,value.day);
+    case "course": return {...s,detail:value};
+    case "back":
+      if(s.detail) return {...s,detail:null};
+      if(s.picker) return {...s,picker:false};
+      return {...s,surface:"week",day:null};
+    case "offline": return {...s,offline:!s.offline};
+    case "expired": return {...s,expired:!s.expired};
+    case "schoolCalendar": return {...s,calendar:!s.calendar,picker:false};
+    default: return s;
+  }
+}
+</script>
+<script>
+const scenarios = [
+  {name:"翻周与回到本周",desc:"滑到空周，再用周次选择器打开历史周。核对标题、日期和课程一起变化。",
+   steps:[["向左翻到下周","shift",1],["打开周次选择","picker"],["选第 7 周","pick",-1],["打开周次选择","picker"],["回到本周","today"]]},
+  {name:"三种布局的返回",desc:"先从七列周表打开周五，再在双栏周卡和日期轴分别验证点课、点日与返回。留意原浏览位置。",
+   steps:[["浏览到晚课","position","晚课"],["打开周五","day",4],["打开晚课详情","course",courses[0][1]],["返回当天","back"],["返回原周","back"],
+    ["切到双栏周卡","layout","cards"],["浏览到晚课","position","晚课"],["打开课程详情","course",courses[0][1]],["返回双栏原位置","back"],
+    ["切到日期轴周程","layout","timeline"],["浏览到晚课","position","晚课"],["打开周五","day",4],["返回日期轴原位置","back"]]},
+  {name:"空周、未同步与变更",desc:"离线仍可查看已缓存课程和变更原因。向后翻周，区分已确认无课、未同步和非教学周。",
+   options:{offline:true,expired:true},
+   steps:[["查看变更课程","course",courses[0][0]],["返回缓存周","back"],["下周（已确认无课）","shift",1],["下周（未同步）","shift",1],["再翻到非教学周","shift",1],["回到本周","today"]]},
+  {name:"缺校历与独立月历",desc:"快速课表缺少教学周编号时，仍能按实际日期浏览。从底栏进入独立日历，切月历并选日期。",
+   options:{calendar:false},
+   steps:[["向右翻上一周","shift",-1],["打开周二","day",1],["返回原周","back"],["回到本周","today"],["从底栏进入日历","calendar"],["切到月历","month"],
+    ["点 12 月 7 日","monthDay",{week:0,day:0}],["从月历所选日期打开课程","course",courses[0][0]],["返回当天","back"],["回课表","back"]]}
+];
+const el=id=>document.getElementById(id);
+let tab=0,step=0,state=start();
+function dispatch(type,value) { state=reduce(state,{type,value}); render(); }
+function text(tag,value,className) {
+  const node=document.createElement(tag); node.textContent=value;
+  if(className) node.className=className;
+  return node;
+}
+function button(label,type,value,target,disabled=false,pressed) {
+  const node=text("button",label);
+  node.disabled=disabled;
+  if(pressed!==undefined) node.setAttribute("aria-pressed",pressed);
+  node.dataset.action=type+"/"+JSON.stringify(value??null);
+  node.onclick=()=>dispatch(type,value);
+  target.append(node);
+  return node;
+}
+function courseButton(course,target) {
+  const node=button(course.name+" · "+course.room,"course",course,target);
+  node.className="course";
+  if(course.changed) node.append(text("span"," · 课程有变更","change"));
+}
+function row(target) {const node=text("div","","actions");target.append(node);return node;}
+function render() {
+  const focus=document.activeElement?.dataset.action;
+  const s=state;
+  const isWeek=s.surface==="week";
+  const info=el("state"), free=el("free"), view=el("view");
+  const currentCourses=isWeek ? weeklyCourses(s) : s.day ? dayCourses(s.day) : [];
+  info.replaceChildren();
+  const list=text("dl","");
+  const fields=[
+    ["布局",layoutNames[s.layout]],["课表周",title(s)+" · "+shortDate(dayAt(s.week,0))+"—"+shortDate(dayAt(s.week,6))],
+    ["原周浏览位置",position(s)],["当前页面",s.detail?"课程详情":s.picker?"周次选择":({week:"周课表",day:"周表进入的当天",calendar:"独立日历 · 当天",month:"独立日历 · 月历"})[s.surface]],
+    ["所选日期",s.day ? dayLabel(s.day.week,s.day.day) : "—"],
+    ["课表数据",status(s.day?.week??s.week,currentCourses)+" · "+(s.offline?"离线":"在线")+(s.expired?" · 需要重新登录":"")],
+    ["当前课程",s.detail?s.detail.name+" · "+s.detail.room:currentCourses.map(c=>c.name).join("、")||"—"]
+  ];
+  fields.forEach(([name,value])=>list.append(text("dt",name),text("dd",value)));
+  info.append(list);
+  free.replaceChildren();
+  const layouts=row(free);
+  for(const [key,label] of Object.entries(layoutNames)) button(label,"layout",key,layouts,!isWeek,s.layout===key);
+  const nav=row(free);
+  button("上一周","shift",-1,nav,!isWeek);
+  button("下一周","shift",1,nav,!isWeek);
+  button("选择教学周","picker",null,nav,!isWeek||!s.calendar,s.picker);
+  button("回到本周","today",null,nav,!isWeek);
+  button("底栏 · 日历","calendar",null,nav);
+  button("返回","back",null,nav,isWeek&&!s.detail&&!s.picker);
+  const fixture=row(free);
+  button("模拟离线","offline",null,fixture,false,s.offline);
+  button("模拟登录失效","expired",null,fixture,false,s.expired);
+  button("模拟缺校历","schoolCalendar",null,fixture,false,!s.calendar);
+  if(s.picker) {
+    const choices=row(free);
+    for(let w=-7;w<=2;w++) button("第 "+(w+8)+" 周","pick",w,choices,false,s.week===w);
+  }
+  view.replaceChildren();
+  if(isWeek) {
+    const scroll=row(view);
+    button("定位上午","position","上午",scroll,false,position(s)==="上午");
+    button("定位晚课","position","晚课",scroll,false,position(s)==="晚课");
+    const days=text("div","","days "+s.layout);
+    days.onpointerdown=event=>days.dataset.start=event.clientX;
+    days.onpointerup=event=>{
+      if(days.dataset.start && Math.abs(event.clientX-Number(days.dataset.start))>60) {
+        dispatch("shift",event.clientX<Number(days.dataset.start)?1:-1);
+      }
+      delete days.dataset.start;
+    };
+    weekdays.forEach((weekday,day)=>{
+      const cell=text("div","","day");
+      const date=dayAt(s.week,day);
+      const dateButton=button(String(date.getUTCDate()),"day",day,cell);
+      dateButton.append(text("span"," 周"+weekday,"weekday"));
+      dateButton.setAttribute("aria-label",dayLabel(s.week,day)+" · 查看当天");
+      weeklyCourses(s).filter(course=>course.day===day).forEach(course=>courseButton(course,cell));
+      days.append(cell);
+    });
+    view.append(days);
+  } else if(s.surface==="month") {
+    const month=text("div","","days month");
+    const first=new Date(Date.UTC(2026,s.month,1));
+    const dayCount=new Date(Date.UTC(2026,s.month+1,0)).getUTCDate();
+    for(let i=0;i<(first.getUTCDay()+6)%7;i++) month.append(text("span","","blank"));
+    for(let d=1;d<=dayCount;d++){
+      const offset=Math.round((Date.UTC(2026,s.month,d)-monday.getTime())/86400000);
+      const week=Math.floor(offset/7);
+      const day=offset-week*7;
+      const btn=button(String(d),"monthDay",{week,day},month);
+      btn.setAttribute("aria-label",shortDate(dayAt(week,day)));
+    }
+    view.append(month);
+  } else {
+    const controls=row(view);
+    if(s.surface==="calendar") button("月历","month",null,controls);
+    const dayTitle=text("h2",dayLabel(s.day.week,s.day.day));
+    view.append(dayTitle);
+    currentCourses.forEach(course=>courseButton(course,view));
+    if(!currentCourses.length) view.append(text("p",status(s.day.week,currentCourses),"hint"));
+  }
+  if(s.detail){
+    const box=text("div","","detail");
+    box.append(text("h2",s.detail.name),text("p",s.detail.time+" · "+s.detail.room));
+    if(s.detail.changed) box.append(text("p","课程有变更","change"));
+    button("关闭详情","back",null,box);
+    view.append(box);
+  }
+  renderGuide();
+  if(focus) [...document.querySelectorAll("[data-action]")].find(n=>n.dataset.action===focus)?.focus({preventScroll:true});
+}
+function renderGuide() {
+  const tabs=el("tabs"), panel=el("guide"), scenario=scenarios[tab];
+  if(!tabs.children.length) scenarios.forEach((item,index)=>{
+    const node=text("button",item.name);
+    node.id="tab-"+index; node.setAttribute("role","tab"); node.setAttribute("aria-controls","guide");
+    node.onclick=()=>{tab=index;step=0;state=start(scenarios[tab].options);render();node.focus();};
+    node.onkeydown=event=>{
+      const direction=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0;
+      if(direction){event.preventDefault();tabs.children[(index+direction+scenarios.length)%scenarios.length].click();}
+    };
+    tabs.append(node);
+  });
+  [...tabs.children].forEach((node,index)=>{node.setAttribute("aria-selected",index===tab);node.tabIndex=index===tab?0:-1;});
+  panel.setAttribute("aria-labelledby","tab-"+tab);
+  panel.replaceChildren(text("p",scenario.desc));
+  const restart=text("button","从头演练");
+  restart.onclick=()=>{step=0;state=start(scenario.options);render();el("guide").querySelector(".primary")?.focus();};
+  panel.append(restart);
+  scenario.steps.forEach(([label,type,value],index)=>{
+    const node=text("button",(index+1)+" · "+label,index===step?"primary":"");
+    node.disabled=index!==step;
+    node.onclick=()=>{step++;dispatch(type,value);(panel.querySelector(".primary")||panel.querySelector("button")).focus();};
+    panel.append(node);
+  });
+  if(step===scenario.steps.length) panel.append(text("p","引导已完成。可继续自由操作，或切换其他场景。"));
+}
+render();
+</script>
+</html>
