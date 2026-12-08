@@ -3,6 +3,7 @@ package edu.csuft.sap.ui.schedule
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
 import edu.csuft.sap.ui.theme.SapDateFont
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +34,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -522,11 +524,10 @@ internal fun ScheduleWeekHeader(
     val colors = MaterialTheme.colorScheme
     val weekdaySize = (12f * settings.cardScale).sp
     val dateSize = (11f * settings.cardScale).sp
-    BoxWithConstraints(modifier.fillMaxWidth().background(colors.surface.copy(alpha = 0.94f))) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         val columnWidth = (maxWidth - settings.sidebarWidthDp.dp) / days.size.coerceAtLeast(1)
-        val fullDateWidth = with(LocalDensity.current) { dateSize.toDp() * 3.4f }
-        val weekdayWidth = with(LocalDensity.current) { weekdaySize.toDp() * 2f }
-        val abbreviated = columnWidth < maxOf(fullDateWidth, weekdayWidth) + 4.dp
+            val weekdayWidth = with(LocalDensity.current) { weekdaySize.toDp() * 2f }
+        val abbreviated = columnWidth < weekdayWidth + 4.dp
         Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.width(settings.sidebarWidthDp.dp).height(settings.headerHeightDp.dp),
@@ -540,8 +541,6 @@ internal fun ScheduleWeekHeader(
                 val weekday = scheduleDayNames[day - 1]
                 Column(
                     Modifier.weight(1f).padding(horizontal = 1.dp, vertical = 4.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(if (isToday) colors.secondaryContainer else Color.Transparent)
                         .padding(vertical = 2.dp)
                         .clearAndSetSemantics {
                             contentDescription = if (date == null) weekday
@@ -559,15 +558,20 @@ internal fun ScheduleWeekHeader(
                         maxLines = 1,
                     )
                     if (date != null) {
-                        Text(
-                            if (abbreviated) date.dayOfMonth.toString()
-                            else "${date.monthValue}/${date.dayOfMonth.toString().padStart(2, '0')}",
-                            fontFamily = SapDateFont,
-                            fontSize = dateSize,
-                            color = if (isToday) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 1.dp),
-                            maxLines = 1,
-                        )
+                        Box(
+                            Modifier.padding(top = 1.dp).defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+                                .background(if (isToday) colors.primary else Color.Transparent, CircleShape)
+                                .padding(horizontal = 3.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                date.dayOfMonth.toString(),
+                                fontFamily = SapDateFont,
+                                fontSize = dateSize,
+                                color = if (isToday) colors.onPrimary else colors.onSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

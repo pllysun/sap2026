@@ -103,7 +103,19 @@ fun ScheduleGrid(
     val tops = remember(count, rowHeight) { nodeTops(count, rowHeight) }
     val totalH = tops[count - 1] + rowHeight
 
-    Box(modifier.fillMaxWidth().height(totalH)) {
+    // 每分钟刷新一次，让“此刻”线与正在上课高亮自动更新
+    var nowTick by remember(timeZone) { mutableStateOf(ZonedDateTime.now(timeZone)) }
+    LaunchedEffect(timeZone) {
+        while (true) {
+            nowTick = ZonedDateTime.now(timeZone)
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+    val now = nowTick.toLocalTime()
+    val today = nowTick.toLocalDate()
+    val colors = MaterialTheme.colorScheme
+
+    Box(modifier.fillMaxWidth().padding(horizontal = 8.dp).height(totalH)) {
         // 背景层：时间列 + 空格 + 午休/晚分隔。
         // 整层一个 detectTapGestures 按坐标命中“空格”，取代每格一个 clickable（省去上百个交互节点）。
         Column(
@@ -128,10 +140,17 @@ fun ScheduleGrid(
                 Row(Modifier.fillMaxWidth().height(rowHeight)) {
                     TimeCell(node, Periods.period(node, periods), rowHeight, timeColWidth, settings.cardScale)
                     for (day in days) {
+                        val columnColor = when {
+                            settings.backgroundImagePath != null -> Color.Transparent
+                            weekDates?.getOrNull(day - 1) == today -> colors.secondaryContainer
+                            day >= 6 -> colors.background
+                            else -> colors.surface
+                        }
                         Box(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .background(columnColor)
                                 .drawBehind {
                                     val w = size.width
                                     val h = size.height
@@ -145,17 +164,6 @@ fun ScheduleGrid(
                 if (node < count && node == Periods.EVENING_AFTER_NODE) DividerRow("晚")
             }
         }
-        // 每分钟刷新一次，让“此刻”线与正在上课高亮自动更新
-        var nowTick by remember(timeZone) { mutableStateOf(ZonedDateTime.now(timeZone)) }
-        LaunchedEffect(timeZone) {
-            while (true) {
-                nowTick = ZonedDateTime.now(timeZone)
-                kotlinx.coroutines.delay(60_000L)
-            }
-        }
-        val now = nowTick.toLocalTime()
-        val today = nowTick.toLocalDate()
-
         // 课卡层：与背景同样的列结构，卡片在各天列内按偏移绝对定位
         Row(Modifier.fillMaxSize()) {
             Spacer(Modifier.width(timeColWidth))

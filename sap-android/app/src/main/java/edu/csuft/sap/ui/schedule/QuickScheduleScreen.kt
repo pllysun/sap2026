@@ -403,6 +403,7 @@ private fun QuickScheduleWeekPage(
     Column(Modifier.fillMaxSize()) {
         SapScheduleTopBar(
             title = weekHeaderTitle(calendar),
+            visibleDates = days.mapNotNull { dates.getOrNull(it - 1) },
             showPicker = calendar.hasCalendar,
             canShare = snapshot != null,
             onShare = onShare,

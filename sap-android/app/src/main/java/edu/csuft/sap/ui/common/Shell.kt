@@ -1,5 +1,9 @@
 package edu.csuft.sap.ui.common
 
+import java.time.LocalDate
+import edu.csuft.sap.ui.icons.AppLogo
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +33,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AnimatedAppIcon
 import edu.csuft.sap.ui.icons.AppIcons
@@ -133,6 +136,7 @@ internal fun SapTopBarLayout(
 @Composable
 internal fun SapScheduleTopBar(
     title: String,
+    visibleDates: List<LocalDate>,
     showPicker: Boolean,
     onWeekClick: (() -> Unit)?,
     onShare: () -> Unit,
@@ -140,36 +144,68 @@ internal fun SapScheduleTopBar(
     canShare: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    SapTopBarLayout(
-        leading = {
-            IconButton(onClick = onShare, enabled = canShare) {
-                Icon(AppIcons.Share, "分享课表", tint = if (canShare) colors.onSurfaceVariant else LocalContentColor.current)
-            }
-        },
-        actions = {
-            IconButton(onClick = onSettings) {
-                Icon(AppIcons.Settings, "课表设置", tint = colors.onSurfaceVariant)
-            }
-        },
-    ) {
-        val action = if (onWeekClick == null) Modifier else Modifier.clickable(
-            role = Role.Button,
-            onClickLabel = if (showPicker) "选择教学周" else "回到本周",
-            onClick = onWeekClick,
-        )
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.small).then(action).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+    Column(Modifier.fillMaxWidth().background(colors.background)) {
+        SapTopBarLayout(
+            actions = {
+                IconButton(onClick = onShare, enabled = canShare) {
+                    Icon(AppIcons.Share, "分享课表")
+                }
+                IconButton(onClick = onSettings) {
+                    Icon(AppIcons.Settings, "课表设置", tint = colors.primary)
+                }
+            },
         ) {
-            Text(
-                title.withSapDateDigits(),
-                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-            )
-            if (showPicker) Icon(AppIcons.DropDown, null, tint = colors.onSurfaceVariant)
+            Row(
+                Modifier.padding(start = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppLogo(Modifier.size(24.dp), description = null)
+                Text("软协课表", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("课表", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.semantics { heading() })
+                scheduleDateRange(visibleDates)?.let {
+                    Text(it.withSapDateDigits(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+            if (title != "课表" || onWeekClick != null) {
+                val action = if (onWeekClick == null) Modifier else Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel = if (showPicker) "选择教学周" else "回到本周",
+                    onClick = onWeekClick,
+                )
+                val shape = MaterialTheme.shapes.small
+                Row(
+                    Modifier.widthIn(max = 144.dp).heightIn(min = 48.dp).clip(shape)
+                        .background(colors.secondaryContainer).then(action).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        (if (title == "课表") "选周" else title).withSapDateDigits(),
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSecondaryContainer,
+                    )
+                    if (showPicker) Icon(AppIcons.DropDown, null, Modifier.size(18.dp), tint = colors.onSecondaryContainer)
+                }
+            }
         }
     }
+}
+
+private fun scheduleDateRange(dates: List<LocalDate>): String? {
+    val first = dates.minOrNull() ?: return null
+    val last = dates.maxOrNull() ?: return null
+    fun fullDate(date: LocalDate) = "${date.monthValue} 月 ${date.dayOfMonth} 日"
+    if (first == last) return fullDate(first)
+    val end = if (first.month == last.month) "${last.dayOfMonth} 日" else fullDate(last)
+    return "${fullDate(first)} — $end"
 }

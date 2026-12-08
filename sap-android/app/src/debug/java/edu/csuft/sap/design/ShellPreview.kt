@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.ui.common.SapConfirmDialog
 import edu.csuft.sap.ui.common.SapContentState
@@ -36,6 +37,7 @@ import edu.csuft.sap.ui.common.SapStateContent
 import edu.csuft.sap.ui.common.SapTextField
 import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
+import edu.csuft.sap.ui.schedule.ScheduleGrid
 import edu.csuft.sap.ui.schedule.ScheduleWeekHeader
 import edu.csuft.sap.ui.schedule.ScheduleWeekState
 import edu.csuft.sap.ui.schedule.WeekPickerDialog
@@ -55,6 +57,10 @@ internal fun ShellPreview(start: String) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     var showWeeks by rememberSaveable { mutableStateOf(false) }
     var selectedWeek by rememberSaveable { mutableStateOf(15) }
+    var courseDetails by rememberSaveable { mutableStateOf<String?>(null) }
+    val dates = List(7) { weekStart.plusWeeks((selectedWeek - 15).toLong()).plusDays(it.toLong()) }
+    val settings = ScheduleSettings(showWeekend = true, rowHeight = 40, sidebarWidth = 32, hideTeacher = true, cardColorIntensityPercent = 32)
+    val timetable = !form && destination == SapDestination.Schedule
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -63,6 +69,7 @@ internal fun ShellPreview(start: String) {
                 else if (destination == SapDestination.Schedule) {
                     SapScheduleTopBar(
                         title = "第 $selectedWeek 周",
+                        visibleDates = dates,
                         showPicker = true,
                         onWeekClick = { showWeeks = true },
                         canShare = false,
@@ -83,18 +90,32 @@ internal fun ShellPreview(start: String) {
             Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (!form && destination == SapDestination.Schedule) {
+            if (timetable) {
                 ScheduleWeekHeader(
                     days = (1..7).toList(),
-                    dates = List(7) { weekStart.plusWeeks((selectedWeek - 15).toLong()).plusDays(it.toLong()) },
-                    settings = ScheduleSettings(),
+                    dates = dates,
+                    settings = settings,
                     today = today,
                     leadingContent = if (start == "refresh") {
                         { IconButton(onClick = { loading = true }) { Icon(AppIcons.Refresh, "刷新课表") } }
                     } else null,
                 )
             }
-            Column(
+            if (timetable) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (loading) SapStateContent("正在加载…", state = SapContentState.Loading)
+                    ScheduleGrid(
+                        days = (1..7).toList(),
+                        courses = sampleCourses,
+                        periodCount = 12,
+                        showNowLine = false,
+                        settings = settings,
+                        weekDates = dates,
+                        onCourseClick = { courseDetails = "${it.name}\n${it.location}" },
+                        onEmptyClick = { _, _ -> },
+                    )
+                }
+            } else Column(
                 Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -124,16 +145,15 @@ internal fun ShellPreview(start: String) {
                     destination == SapDestination.Calendar -> {
                         SapStateContent("这一天没有课程安排")
                     }
-                    else -> {
-                        Text("周二", style = MaterialTheme.typography.titleMedium)
-                        SapListRow("数据结构", { confirm = true }, supporting = "08:00–09:35 · 博文楼 402")
-                        if (loading) SapStateContent("正在加载…", state = SapContentState.Loading)
-                        else SapStateContent("样例课表", detail = "展示共享顶栏、周次和日期")
-                    }
+
                 }
             }
         }
     }
+    if (courseDetails != null) SapConfirmDialog(
+        title = "课程详情", message = courseDetails.orEmpty(), confirmLabel = "知道了",
+        onDismiss = { courseDetails = null }, onConfirm = { courseDetails = null },
+    )
     if (showWeeks) WeekPickerDialog(
         state = ScheduleWeekState.fromTeachingWeek(weekStart.minusWeeks(14), 20, 15),
         selected = selectedWeek,
@@ -150,3 +170,26 @@ internal fun ShellPreview(start: String) {
         onConfirm = { confirm = false },
     )
 }
+
+
+private val sampleCourses = listOf(
+    sampleCourse("数据结构", "博文楼 402", 1, 1, 2, 0),
+    sampleCourse("大学英语", "博文楼 203", 1, 4, 5, 6),
+    sampleCourse("思想道德与法治", "逸夫楼 108", 1, 7, 8, 9),
+    sampleCourse("离散数学", "博文楼 302", 2, 3, 4, 4),
+    sampleCourse("体育", "东区田径场", 2, 6, 7, 6),
+    sampleCourse("数据库原理", "博文楼 309", 2, 10, 11, 0),
+    sampleCourse("高等数学", "逸夫楼 210", 3, 1, 2, 4),
+    sampleCourse("数据结构", "博文楼 402", 3, 5, 6, 0),
+    sampleCourse("计算机组成原理", "实验楼 305", 4, 3, 4, 8),
+    sampleCourse("计算机网络", "博文楼 506", 4, 8, 9, 6),
+    sampleCourse("大学英语", "博文楼 203", 5, 1, 2, 6),
+    sampleCourse("软件工程实践", "实验楼 504", 5, 6, 8, 0),
+    sampleCourse("程序设计实训", "实验楼 206", 6, 5, 6, 0),
+)
+
+private fun sampleCourse(name: String, room: String, day: Int, start: Int, end: Int, color: Int) =
+    DisplayCourse(
+        name = name, teacher = "", location = room, day = day, startNode = start, endNode = end,
+        weeks = listOf(15), colorIndex = color, isCustom = false,
+    )

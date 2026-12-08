@@ -126,12 +126,14 @@ fun ScheduleScreen(
     }
     // 顶部周数与日期跟随正在滑过的页实时变化；ViewModel 的选周只在手势结束后持久化。
     val visibleWeek = pagerState.currentPage + 1
+    val visibleDates = WeekUtil.datesOfWeek(s.semesterStartDate, visibleWeek)
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             val shareCtx = LocalContext.current
             SapScheduleTopBar(
                 title = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
+                visibleDates = days.mapNotNull { visibleDates?.getOrNull(it - 1) },
                 onSettings = { route = Route.Settings },
                 onWeekClick = { showWeekPicker = true },
                 showPicker = true,
@@ -150,7 +152,7 @@ fun ScheduleScreen(
                     )
                 },
             )
-            ScheduleWeekHeader(days, WeekUtil.datesOfWeek(s.semesterStartDate, visibleWeek), s)
+            ScheduleWeekHeader(days, visibleDates, s)
             if (state.scanning && hasSchedule) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 when {
