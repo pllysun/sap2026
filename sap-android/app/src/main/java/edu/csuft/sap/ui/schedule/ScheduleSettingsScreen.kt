@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -57,6 +58,7 @@ import edu.csuft.sap.notify.ReminderPermissions
 import edu.csuft.sap.notify.ReminderPrefs
 import edu.csuft.sap.notify.ReminderScheduler
 import edu.csuft.sap.ui.common.OptionSheet
+import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.icons.ChevronIcon
 import edu.csuft.sap.widget.ScheduleWidgetProvider
@@ -69,7 +71,7 @@ import java.time.ZoneOffset
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleSettingsScreen(
+internal fun ScheduleSettingsScreen(
     settings: ScheduleSettings,
     accounts: List<BoundAccount>,
     activeAccount: String?,
@@ -87,14 +89,20 @@ fun ScheduleSettingsScreen(
     previewWeek: Int,
     onSave: (ScheduleSettings) -> Unit,
     onBack: () -> Unit,
+    previewContext: PersonalizationPreviewContext? = null,
+    subRoute: ScheduleSettingsSubRoute = ScheduleSettingsSubRoute.None,
+    onSubRouteChange: ((ScheduleSettingsSubRoute) -> Unit)? = null,
 ) {
     val periodCount = remember(settings.dailyPeriods, previewCourses) { settings.displayPeriodCount(previewCourses) }
-    var showSwitcher by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    var localSubRoute by remember { mutableStateOf(ScheduleSettingsSubRoute.None) }
+    val activeSubRoute = if (onSubRouteChange != null) subRoute else localSubRoute
+    val setSubRoute: (ScheduleSettingsSubRoute) -> Unit = { next ->
+        if (onSubRouteChange != null) onSubRouteChange(next) else localSubRoute = next
+    }
     var showDate by remember { mutableStateOf(false) }
     var showWeeks by remember { mutableStateOf(false) }
     var showPeriods by remember { mutableStateOf(false) }
-    var showPeriodTimes by remember { mutableStateOf(false) }
-    var showPersonalization by remember { mutableStateOf(false) }
     var showRescanConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     if (showRescanConfirm) {
@@ -109,38 +117,60 @@ fun ScheduleSettingsScreen(
         )
     }
 
-    if (showSwitcher) {
-        ProfileSwitcher(
-            profiles = profiles,
-            activeProfileId = activeProfileId,
-            onSelect = { onSelectProfile(it); showSwitcher = false },
-            onBack = { showSwitcher = false },
-        )
-        return
-    }
-    if (showPeriodTimes) {
-        PeriodTimesScreen(
-            initial = Periods.tableFor(periodCount), // 包括课程自动扩展出来的晚课时间
-            onSave = { Periods.save(context, it); ScheduleWidgetProvider.notifyChanged(context); ReminderScheduler.reschedule(context) },
-            onReset = { Periods.resetDefault(context); ScheduleWidgetProvider.notifyChanged(context); ReminderScheduler.reschedule(context) },
-            onBack = { showPeriodTimes = false },
-        )
-        return
-    }
-    if (showPersonalization) {
-        SchedulePersonalizationScreen(
-            settings = settings,
-            courses = previewCourses,
-            selectedWeek = previewWeek,
-            onSave = onSave,
-            onBack = { showPersonalization = false },
-        )
-        return
+    when (activeSubRoute) {
+        ScheduleSettingsSubRoute.Switcher -> {
+            ProfileSwitcher(
+                profiles = profiles,
+                activeProfileId = activeProfileId,
+                onSelect = { onSelectProfile(it); setSubRoute(ScheduleSettingsSubRoute.None) },
+                onBack = { setSubRoute(ScheduleSettingsSubRoute.None) },
+            )
+            return
+        }
+        ScheduleSettingsSubRoute.PeriodTimes -> {
+            PeriodTimesScreen(
+                initial = Periods.tableFor(periodCount), // 包括课程自动扩展出来的晚课时间
+                onSave = { Periods.save(context, it); ScheduleWidgetProvider.notifyChanged(context); ReminderScheduler.reschedule(context) },
+                onReset = { Periods.resetDefault(context); ScheduleWidgetProvider.notifyChanged(context); ReminderScheduler.reschedule(context) },
+                onBack = { setSubRoute(ScheduleSettingsSubRoute.None) },
+            )
+            return
+        }
+        ScheduleSettingsSubRoute.Personalization -> {
+            val resolved = previewContext ?: PersonalizationPreviewContext(
+                settings = settings,
+                courses = previewCourses,
+                selectedWeek = previewWeek,
+                previewSource = when {
+                    activeProfileId == null -> PersonalizationPreviewSource.Example
+                    previewCourses.any { it.occursInWeek(previewWeek) } ||
+                        (settings.showNonWeek && previewCourses.isNotEmpty()) -> PersonalizationPreviewSource.Schedule
+                    else -> PersonalizationPreviewSource.Empty
+                },
+                canEditAppearance = activeProfileId != null,
+                contextDetail = if (activeProfileId == null) "当前缺少可预览课表" else "第 $previewWeek 周",
+            )
+            SchedulePersonalizationScreen(
+                settings = resolved.settings,
+                courses = resolved.courses,
+                selectedWeek = resolved.selectedWeek,
+                onSave = onSave,
+                fixedWeekStart = resolved.fixedWeekStart,
+                periods = resolved.periods,
+                previewSource = resolved.previewSource,
+                highlightedCourseIds = resolved.highlightedCourseIds,
+                canEditAppearance = resolved.canEditAppearance,
+                contextDetail = resolved.contextDetail,
+                onBack = { setSubRoute(ScheduleSettingsSubRoute.None) },
+            )
+            return
+        }
+        ScheduleSettingsSubRoute.None -> Unit
     }
 
     val currentName = profiles.firstOrNull { it.id == activeProfileId }?.name ?: "未选择"
 
-    ScheduleSettingsPage(onBack) {
+    ScheduleSettingsPage(onBack, scrollState) {
 
         // 教务账号多账号切换：仅教务模式，且只列真实教务账号（不含本地网页/班级缓存源）
         val jwAccounts = accounts.filter { !it.isLocal }
@@ -165,14 +195,14 @@ fun ScheduleSettingsScreen(
                 ClassScheduleRow(currentName, onClassPicker)
                 ScheduleSettingsDivider()
                 if (profiles.size > 1) {
-                    ScheduleSettingsNavRow("切换已下载学期", currentName) { showSwitcher = true }
+                    ScheduleSettingsNavRow("切换已下载学期", currentName) { setSubRoute(ScheduleSettingsSubRoute.Switcher) }
                     ScheduleSettingsDivider()
                 }
                 ScheduleSettingsActionRow("清除当前班级缓存", "仅删除本机缓存，之后仍可重新选择", onDelete)
             } else {
             // 已有课表始终可切换与管理；新增副本只在完整能力下开放。
             if (profiles.isNotEmpty()) {
-                ScheduleSettingsNavRow("切换课表", currentName) { showSwitcher = true }
+                ScheduleSettingsNavRow("切换课表", currentName) { setSubRoute(ScheduleSettingsSubRoute.Switcher) }
                 ScheduleSettingsDivider()
                 if (MemberState.hasFullAppFeatures) {
                     ScheduleSettingsActionRow("另存为新课表", "把当前课表（含自建课）冻结成独立课表", onSaveAs)
@@ -221,9 +251,11 @@ fun ScheduleSettingsScreen(
             ScheduleSettingsDivider()
             ScheduleSettingsValueRow("课表时间设置", "自定义每节的起止时间，提醒/课表按新时间生效",
                 value = Periods.tableFor(periodCount).let { "${it.first().start}–${it.last().end}" },
-                onClick = { showPeriodTimes = true })
+                onClick = { setSubRoute(ScheduleSettingsSubRoute.PeriodTimes) })
             ScheduleSettingsDivider()
-            ScheduleSettingsNavRow("个性化", "课表外观与布局") { showPersonalization = true }
+            ScheduleSettingsNavRow("个性化", PersonalizationState.summaryLabel) {
+                setSubRoute(ScheduleSettingsSubRoute.Personalization)
+            }
             ScheduleSettingsDivider()
             SwitchRow("点课显示其他周课程", "点某节课时，一并列出该时段在其他周的不同课程（方便对照修改）；关闭则只看本周",
                 checked = settings.showOtherWeekInDetail, onChange = { onSave(settings.copy(showOtherWeekInDetail = it)) })
@@ -354,16 +386,12 @@ internal fun ScheduleSettingsPage(
     scrollState: ScrollState = rememberScrollState(),
     content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).verticalScroll(scrollState)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
-            Text("课表设置", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SapTopBar("课表设置", onBack = onBack)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)) {
+            content()
+            Spacer(Modifier.height(24.dp))
         }
-        content()
-        Spacer(Modifier.height(24.dp))
     }
 }
 

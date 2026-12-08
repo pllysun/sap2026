@@ -126,30 +126,60 @@ internal fun SchedulePersonalizationScreen(
         PersonalizationPreviewSource.Schedule
     },
     highlightedCourseIds: Set<String> = emptySet(),
+    canEditAppearance: Boolean = true,
+    contextDetail: String? = null,
+    useSharedState: Boolean = true,
     onBack: () -> Unit,
 ) {
-    var layout by rememberSaveable { mutableStateOf(PersonalizationLayout.Grid) }
-    var palette by rememberSaveable { mutableStateOf(SapPalette.Forest) }
-    var accentArgb by rememberSaveable {
+    val context = LocalContext.current
+    var localLayout by rememberSaveable { mutableStateOf(PersonalizationLayout.Grid) }
+    var localPalette by rememberSaveable { mutableStateOf(SapPalette.Forest) }
+    var localAccentArgb by rememberSaveable {
         mutableStateOf(ThemeState.accent.takeUnless { it == ThemeState.DEFAULT }?.toArgb())
     }
-    SapTheme(palette, accentArgb?.let { Color(it) } ?: palette.accent) {
+    val layout = if (useSharedState) PersonalizationState.layout else localLayout
+    val palette = if (useSharedState) PersonalizationState.palette else localPalette
+    val customAccent = if (useSharedState) PersonalizationState.customAccent else localAccentArgb?.let { Color(it) }
+    SapTheme(palette, customAccent ?: palette.accent) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             SchedulePersonalizationContent(
-                settings, courses, selectedWeek, onSave, fixedWeekStart, onEditPeriodTimes, periods,
-                previewSource, highlightedCourseIds, layout, palette, accentArgb?.let { Color(it) },
-                onLayout = { layout = it },
+                settings = settings,
+                courses = courses,
+                selectedWeek = selectedWeek,
+                onSave = onSave,
+                fixedWeekStart = fixedWeekStart,
+                onEditPeriodTimes = onEditPeriodTimes,
+                periods = periods,
+                previewSource = previewSource,
+                highlightedCourseIds = highlightedCourseIds,
+                canEditAppearance = canEditAppearance,
+                contextDetail = contextDetail,
+                layout = layout,
+                palette = palette,
+                customAccent = customAccent,
+                onLayout = {
+                    if (useSharedState) PersonalizationState.selectLayout(it) else localLayout = it
+                },
                 onPalette = {
-                    if (it != palette) {
-                        palette = it
-                        accentArgb = null
+                    if (useSharedState) {
+                        PersonalizationState.selectPalette(context, it)
+                    } else if (it != localPalette) {
+                        localPalette = it
+                        localAccentArgb = null
                     }
                 },
-                onAccent = { accentArgb = it.toArgb() },
+                onAccent = {
+                    if (useSharedState) PersonalizationState.selectCustomAccent(context, it)
+                    else localAccentArgb = it.toArgb()
+                },
                 onResetGeneral = {
-                    layout = PersonalizationLayout.Grid
-                    palette = SapPalette.Forest
-                    accentArgb = null
+                    if (useSharedState) {
+                        PersonalizationState.resetGeneral(context)
+                    } else {
+                        localLayout = PersonalizationLayout.Grid
+                        localPalette = SapPalette.Forest
+                        localAccentArgb = null
+                    }
                 },
                 onBack = onBack,
             )
@@ -178,6 +208,8 @@ private fun SchedulePersonalizationContent(
     periods: List<Period>,
     previewSource: PersonalizationPreviewSource,
     highlightedCourseIds: Set<String>,
+    canEditAppearance: Boolean,
+    contextDetail: String?,
     layout: PersonalizationLayout,
     palette: SapPalette,
     customAccent: Color?,
@@ -192,6 +224,11 @@ private fun SchedulePersonalizationContent(
     var decodingImage by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<PersonalizationDialog?>(null) }
     var expandedSection by rememberSaveable { mutableStateOf<PersonalizationSection?>(PersonalizationSection.Layout) }
+    val activeExpanded = if (!canEditAppearance && expandedSection == PersonalizationSection.Appearance) {
+        PersonalizationSection.Layout
+    } else {
+        expandedSection
+    }
     val accent = customAccent ?: palette.accent
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -208,6 +245,7 @@ private fun SchedulePersonalizationContent(
     }
 
     fun commit(next: ScheduleSettings) {
+        if (!canEditAppearance) return
         draft = next
         onSave(next)
     }
@@ -224,8 +262,8 @@ private fun SchedulePersonalizationContent(
         ) {
             fun sectionHeader(section: PersonalizationSection) {
                 item(key = section.name) {
-                    PersonalizationSectionHeader(section, expandedSection == section) {
-                        expandedSection = if (expandedSection == section) null else section
+                    PersonalizationSectionHeader(section, activeExpanded == section) {
+                        expandedSection = if (activeExpanded == section) null else section
                     }
                 }
             }
@@ -240,24 +278,25 @@ private fun SchedulePersonalizationContent(
                     source = previewSource,
                     layout = layout,
                     highlightedCourseIds = highlightedCourseIds,
+                    contextDetail = contextDetail,
                 )
             }
             sectionHeader(PersonalizationSection.Layout)
-            if (expandedSection == PersonalizationSection.Layout) {
+            if (activeExpanded == PersonalizationSection.Layout) {
                 item(key = "LayoutOptions") {
                     SectionContent { PersonalizationLayoutOptions(layout, onLayout) }
                 }
             }
 
             sectionHeader(PersonalizationSection.Palette)
-            if (expandedSection == PersonalizationSection.Palette) {
+            if (activeExpanded == PersonalizationSection.Palette) {
                 item(key = "PaletteOptions") {
                     SectionContent { PersonalizationPaletteOptions(palette, onPalette) }
                 }
             }
 
             sectionHeader(PersonalizationSection.Accent)
-            if (expandedSection == PersonalizationSection.Accent) {
+            if (activeExpanded == PersonalizationSection.Accent) {
                 item(key = "AccentOptions") {
                     SectionContent {
                         PersonalizationAccentRow(accent, hexOf(accent), customAccent != null) {
@@ -267,8 +306,10 @@ private fun SchedulePersonalizationContent(
                 }
             }
 
-            sectionHeader(PersonalizationSection.Appearance)
-            if (expandedSection == PersonalizationSection.Appearance) {
+            if (canEditAppearance) {
+                sectionHeader(PersonalizationSection.Appearance)
+            }
+            if (canEditAppearance && activeExpanded == PersonalizationSection.Appearance) {
                 item(key = "CourseColors") {
                     AppearanceGroup("课程颜色") {
                         AppearanceSlider(
@@ -488,17 +529,19 @@ private fun SchedulePersonalizationContent(
             }
 
             sectionHeader(PersonalizationSection.Reset)
-            if (expandedSection == PersonalizationSection.Reset) {
+            if (activeExpanded == PersonalizationSection.Reset) {
                 item(key = "ResetOptions") {
                     SectionContent {
                         TextButton(
                             onClick = { dialog = PersonalizationDialog.GeneralReset },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) { Text("恢复通用个性化") }
-                        TextButton(
-                            onClick = { dialog = PersonalizationDialog.AppearanceReset },
-                            modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
-                        ) { Text("恢复当前课表外观", color = MaterialTheme.colorScheme.error) }
+                        if (canEditAppearance) {
+                            TextButton(
+                                onClick = { dialog = PersonalizationDialog.AppearanceReset },
+                                modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+                            ) { Text("恢复当前课表外观", color = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             }

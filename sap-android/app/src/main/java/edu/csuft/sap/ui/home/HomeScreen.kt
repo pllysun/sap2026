@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,18 +37,31 @@ import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.data.account.ModeGuideKind
 import edu.csuft.sap.data.account.ModeGuideState
 import edu.csuft.sap.data.schedule.AccountData
+import edu.csuft.sap.data.schedule.PORTAL_ZONE
+import edu.csuft.sap.data.schedule.Periods
+import edu.csuft.sap.data.schedule.PortalWeek
+import edu.csuft.sap.data.schedule.QuickScheduleWeeks
+import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
+import edu.csuft.sap.data.schedule.withDisplaySettings
 import edu.csuft.sap.di.Graph
 import edu.csuft.sap.ui.grade.GradeScreen
 import edu.csuft.sap.ui.grade.QuickGradeScreen
 import edu.csuft.sap.ui.profile.ProfileScreen
 import edu.csuft.sap.ui.profile.ProfileViewModel
+import edu.csuft.sap.ui.schedule.PeriodTimesScreen
 import edu.csuft.sap.ui.schedule.QuickCalendarScreen
 import edu.csuft.sap.ui.schedule.QuickPortalLoginDialog
 import edu.csuft.sap.ui.schedule.QuickScheduleScreen
 import edu.csuft.sap.ui.schedule.QuickScheduleViewModel
+import edu.csuft.sap.ui.schedule.SchedulePersonalizationScreen
 import edu.csuft.sap.ui.schedule.ScheduleScreen
+import edu.csuft.sap.ui.schedule.ScheduleViewModel
+import edu.csuft.sap.ui.schedule.quickWeekPresentation
+import edu.csuft.sap.ui.schedule.resolveQuickPersonalizationContext
+import edu.csuft.sap.ui.schedule.resolveStandardPersonalizationContext
 import edu.csuft.sap.update.UpdateDialog
 import edu.csuft.sap.update.UpdateViewModel
+import java.time.LocalDate
 
 /** 选择降级快照来源；仅“从未导入过”的空 Web 空间允许用上次教务缓存做旧版本兼容恢复。 */
 internal fun downgradeSnapshotSource(active: String?, lastJw: String?, web: AccountData): String? =
@@ -60,7 +75,10 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     var guide by remember { mutableStateOf<ModeGuideKind?>(null) }
     // 进首页即恢复已缓存的头像，首次点“我的”时也无需等待图片解码。
     val profileVm: ProfileViewModel = viewModel()
+    val scheduleVm: ScheduleViewModel = viewModel()
     val quickScheduleVm: QuickScheduleViewModel = viewModel()
+    val scheduleScrollOffsets = remember { mutableStateMapOf<Int, Int>() }
+    val quickScrollOffsets = remember { mutableStateMapOf<LocalDate, Int>() }
 
     val mode = MemberState.effectiveMode
     val canShowGrades = MemberState.canShowGrades
@@ -72,7 +90,14 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     }
     val idx = visibleTabs.indexOfFirst { it.name == current }.takeIf { it >= 0 } ?: visibleTabs.indexOf(Tab.Schedule)
     val owner = CurrentAccount.uid.collectAsState().value
-    LaunchedEffect(mode, owner) { current = Tab.Schedule.name }
+    var lastTabContext by rememberSaveable { mutableStateOf("${mode.name}|${owner.orEmpty()}") }
+    LaunchedEffect(mode, owner) {
+        val nextContext = "${mode.name}|${owner.orEmpty()}"
+        if (nextContext != lastTabContext) {
+            lastTabContext = nextContext
+            current = Tab.Schedule.name
+        }
+    }
     LaunchedEffect(canShowGrades) {
         if (!canShowGrades && current == Tab.Grade.name) current = Tab.Schedule.name
     }
@@ -194,9 +219,18 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                     Tab.Schedule -> {
                         val activeOwner = owner
                         if (mode == AppMode.QUICK && activeOwner != null) {
-                            QuickScheduleScreen(activeOwner, quickScheduleVm, Modifier.fillMaxSize())
+                            QuickScheduleScreen(
+                                owner = activeOwner,
+                                vm = quickScheduleVm,
+                                modifier = Modifier.fillMaxSize(),
+                                savedScrollOffsets = quickScrollOffsets,
+                            )
                         } else {
-                            ScheduleScreen(Modifier.fillMaxSize())
+                            ScheduleScreen(
+                                modifier = Modifier.fillMaxSize(),
+                                vm = scheduleVm,
+                                savedScrollOffsets = scheduleScrollOffsets,
+                            )
                         }
                     }
                     Tab.Grade -> if (canShowGrades && current == Tab.Grade.name) {
@@ -206,8 +240,22 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                             GradeScreen(Modifier.fillMaxSize())
                         }
                     }
-                    Tab.Profile -> ProfileScreen(Modifier.fillMaxSize(), onLoggedOut = onLoggedOut, vm = profileVm,
-                        openModePicker = openModePicker, onModePickerOpened = { openModePicker = false })
+                    Tab.Profile -> ProfileScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        onLoggedOut = onLoggedOut,
+                        vm = profileVm,
+                        openModePicker = openModePicker,
+                        onModePickerOpened = { openModePicker = false },
+                        personalizationContent = { onBack ->
+                            UnifiedPersonalizationHost(
+                                mode = mode,
+                                owner = owner,
+                                scheduleVm = scheduleVm,
+                                quickScheduleVm = quickScheduleVm,
+                                onBack = onBack,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -222,5 +270,91 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     guide?.let { kind ->
         ModeGuideOverlay(kind, MemberState.availableModes,
             onDismiss = { finishGuide(false) }, onOpenModePicker = { finishGuide(true) })
+    }
+}
+
+/**
+ * 「我的 → 设置 → 个性化」（及非教务快捷磁贴）的统一宿主：
+ * 复用同一个原生 SchedulePersonalizationScreen，按当前模式和实际浏览周解析预览来源与保存路径。
+ */
+@Composable
+private fun UnifiedPersonalizationHost(
+    mode: AppMode,
+    owner: String?,
+    scheduleVm: ScheduleViewModel,
+    quickScheduleVm: QuickScheduleViewModel,
+    onBack: () -> Unit,
+) {
+    if (mode == AppMode.QUICK) {
+        val current by quickScheduleVm.state.collectAsState()
+        val quickState = current.takeIf { it.owner == owner } ?: LocalDate.now(PORTAL_ZONE).let { today ->
+            QuickScheduleWeeks.State(week = PortalWeek.onDate(today), today = today)
+        }
+        val scheduleRoot by Graph.scheduleStore.root.collectAsState()
+        val legacySettings = scheduleRoot.displaySettings?.let(defaultQuickScheduleSettings::withDisplaySettings)
+            ?.copy(showWeekend = true)
+        val baseSettings = quickState.settings ?: legacySettings ?: defaultQuickScheduleSettings
+        val fallbackPeriods = Periods.current
+        val presentation = remember(quickState, baseSettings, fallbackPeriods) {
+            quickWeekPresentation(quickState, baseSettings, fallbackPeriods)
+        }
+        val previewContext = remember(owner, quickState, presentation) {
+            resolveQuickPersonalizationContext(owner, quickState, presentation)
+        }
+        val identity = quickState.identity
+        var showPeriodTimes by remember(owner, identity) { mutableStateOf(false) }
+        BackHandler(enabled = showPeriodTimes) { showPeriodTimes = false }
+        if (showPeriodTimes && owner != null && identity != null) {
+            val periods = presentation.periods
+            val periodTable = Periods.tableFor(presentation.settings.dailyPeriods, periods)
+            PeriodTimesScreen(
+                initial = periodTable,
+                onSave = { edited ->
+                    if (edited != periodTable) {
+                        quickScheduleVm.savePeriodTimes(owner, identity, edited + periods.drop(edited.size))
+                    }
+                },
+                onReset = { quickScheduleVm.savePeriodTimes(owner, identity, Periods.FULL_TEMPLATE) },
+                onBack = { showPeriodTimes = false },
+                saveOnSystemBack = true,
+            )
+            return
+        }
+        SchedulePersonalizationScreen(
+            settings = previewContext.settings,
+            courses = previewContext.courses,
+            selectedWeek = previewContext.selectedWeek,
+            onSave = { updated ->
+                if (owner != null && identity != null) {
+                    quickScheduleVm.saveSettings(owner, identity, updated)
+                }
+            },
+            fixedWeekStart = previewContext.fixedWeekStart,
+            onEditPeriodTimes = if (owner != null && identity != null) ({ showPeriodTimes = true }) else null,
+            periods = previewContext.periods,
+            previewSource = previewContext.previewSource,
+            highlightedCourseIds = previewContext.highlightedCourseIds,
+            canEditAppearance = previewContext.canEditAppearance,
+            contextDetail = previewContext.contextDetail,
+            onBack = onBack,
+        )
+    } else {
+        val scheduleState by scheduleVm.state.collectAsState()
+        val previewContext = remember(scheduleState) {
+            resolveStandardPersonalizationContext(scheduleState, scheduleState.selectedWeek)
+        }
+        SchedulePersonalizationScreen(
+            settings = previewContext.settings,
+            courses = previewContext.courses,
+            selectedWeek = previewContext.selectedWeek,
+            onSave = scheduleVm::saveSettings,
+            fixedWeekStart = previewContext.fixedWeekStart,
+            periods = previewContext.periods,
+            previewSource = previewContext.previewSource,
+            highlightedCourseIds = previewContext.highlightedCourseIds,
+            canEditAppearance = previewContext.canEditAppearance,
+            contextDetail = previewContext.contextDetail,
+            onBack = onBack,
+        )
     }
 }

@@ -66,6 +66,8 @@ class DesignGalleryActivity : ComponentActivity() {
         if (screen == "profile-avatar") seedProfileAvatarPreview(this)
         if (screen == "class-schedules") prepareClassSchedulesPreview(this, intent.getBooleanExtra("reset", false))
         if (screen == "course-colors") prepareScheduleColorsPreview(this, intent.getBooleanExtra("reset", false))
+        if (savedInstanceState == null && screen == "personalization-home") seedPersonalizationHomePreview(this, withSchedule = true)
+        if (savedInstanceState == null && screen == "personalization-home-no-schedule") seedPersonalizationHomePreview(this, withSchedule = false)
         val palette = SapPalette.entries.firstOrNull {
             it.name.equals(intent.getStringExtra("palette"), ignoreCase = true)
         } ?: SapPalette.Forest
@@ -80,6 +82,7 @@ class DesignGalleryActivity : ComponentActivity() {
             }
             SapTheme {
                 when {
+                    screen.startsWith("personalization-home") -> HomeScreen(onLoggedOut = {})
                     screen.startsWith("personalization") -> PersonalizationPreview(screen)
                     screen == "mode-switch" -> ModeSwitchPreview()
                     screen.startsWith("calendar") -> CalendarPreview(screen == "calendar-month")

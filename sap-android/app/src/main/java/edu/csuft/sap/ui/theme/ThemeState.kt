@@ -39,6 +39,7 @@ object ThemeState {
     fun load(context: Context) {
         val v = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY, DEFAULT.toArgb())
         accent = Color(v)
+        edu.csuft.sap.ui.schedule.PersonalizationState.syncFromLoadedAccent(accent)
     }
 
     fun setAccent(context: Context, color: Color) {

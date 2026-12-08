@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +49,8 @@ internal fun QuickScheduleSettingsDialog(
     val identity = state.identity
     val calendar = state.calendar
     val scrollState = rememberScrollState()
-    var showAppearance by remember(owner, identity) { mutableStateOf(false) }
-    var showPeriodTimes by remember(owner, identity) { mutableStateOf(false) }
+    var showAppearance by rememberSaveable(owner, identity) { mutableStateOf(false) }
+    var showPeriodTimes by rememberSaveable(owner, identity) { mutableStateOf(false) }
     var showStudents by remember(owner) { mutableStateOf(false) }
     var removingStudent by remember(owner) { mutableStateOf<PortalIdentity?>(null) }
     var removalFailed by remember(owner) { mutableStateOf(false) }
@@ -60,20 +61,21 @@ internal fun QuickScheduleSettingsDialog(
     var showCopies by remember(owner, identity) { mutableStateOf(false) }
     var copyMessage by remember(owner, identity) { mutableStateOf<String?>(null) }
 
-    Dialog(
-        onDismissRequest = {
+    FullScreenDialogSurface(
+        onDismiss = {
             when {
                 showPeriodTimes -> showPeriodTimes = false
                 showAppearance -> showAppearance = false
                 else -> onBack()
             }
         },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            val settings = presentation.settings
+        val settings = presentation.settings
             val periods = presentation.periods
             val periodTable = Periods.tableFor(settings.dailyPeriods, periods)
+            val previewContext = remember(owner, state, presentation) {
+                resolveQuickPersonalizationContext(owner, state, presentation)
+            }
             when {
                 showPeriodTimes && identity != null -> PeriodTimesScreen(
                     initial = periodTable,
@@ -84,14 +86,18 @@ internal fun QuickScheduleSettingsDialog(
                     onBack = { showPeriodTimes = false },
                     saveOnSystemBack = true,
                 )
-                showAppearance && identity != null -> SchedulePersonalizationScreen(
-                    settings = settings,
-                    courses = presentation.placed,
-                    selectedWeek = presentation.customWeekDisplay.editorWeek,
-                    onSave = { vm.saveSettings(owner, identity, it) },
-                    fixedWeekStart = state.week.monday,
-                    onEditPeriodTimes = { showPeriodTimes = true },
-                    periods = periods,
+                showAppearance -> SchedulePersonalizationScreen(
+                    settings = previewContext.settings,
+                    courses = previewContext.courses,
+                    selectedWeek = previewContext.selectedWeek,
+                    onSave = { updated -> if (identity != null) vm.saveSettings(owner, identity, updated) },
+                    fixedWeekStart = previewContext.fixedWeekStart,
+                    onEditPeriodTimes = if (identity != null) ({ showPeriodTimes = true }) else null,
+                    periods = previewContext.periods,
+                    previewSource = previewContext.previewSource,
+                    highlightedCourseIds = previewContext.highlightedCourseIds,
+                    canEditAppearance = previewContext.canEditAppearance,
+                    contextDetail = previewContext.contextDetail,
                     onBack = { showAppearance = false },
                 )
                 else -> ScheduleSettingsPage(onBack, scrollState) {
@@ -157,13 +163,17 @@ internal fun QuickScheduleSettingsDialog(
                                 onClick = { showPeriodTimes = true },
                             )
                             ScheduleSettingsDivider()
-                            ScheduleSettingsNavRow("个性化", "课表外观与布局") { showAppearance = true }
+                            ScheduleSettingsNavRow("个性化", PersonalizationState.summaryLabel) { showAppearance = true }
+                        }
+                    } else {
+                        ScheduleSettingsHeader("显示设置")
+                        ScheduleSettingsCard {
+                            ScheduleSettingsNavRow("个性化", PersonalizationState.summaryLabel) { showAppearance = true }
                         }
                     }
                     ScheduleReminderSettings(showLeadWhenOff = true)
                 }
             }
-        }
     }
 
     if (showTermPicker) {

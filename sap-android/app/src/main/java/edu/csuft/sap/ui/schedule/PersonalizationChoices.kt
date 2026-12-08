@@ -39,6 +39,8 @@ internal enum class PersonalizationLayout(val label: String, val description: St
     Timeline("日期轴周程", "沿日期纵向浏览"),
 }
 
+internal fun paletteLabel(palette: SapPalette): String = paletteLabels.getValue(palette)
+
 private val paletteLabels = mapOf(
     SapPalette.Forest to "墨绿",
     SapPalette.Moss to "苔绿",

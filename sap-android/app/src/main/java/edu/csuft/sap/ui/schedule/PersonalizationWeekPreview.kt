@@ -48,6 +48,7 @@ internal fun PersonalizationWeekPreview(
     source: PersonalizationPreviewSource,
     layout: PersonalizationLayout,
     highlightedCourseIds: Set<String>,
+    contextDetail: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.large
@@ -69,6 +70,9 @@ internal fun PersonalizationWeekPreview(
     }
     val days = settings.displayDays()
     val visibleCourses = courses.filter { it.day in days }
+    val visibleDates = remember(dates, days) {
+        days.mapNotNull { dates?.getOrNull(it - 1) }.takeIf { it.isNotEmpty() } ?: dates
+    }
     val timeZone = if (fixedWeekStart != null) PORTAL_ZONE else ZoneId.systemDefault()
     Column(
         Modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.outlineVariant, shape),
@@ -78,17 +82,31 @@ internal fun PersonalizationWeekPreview(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text("实时预览", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            val dateRange = dates?.let { "${it.first().monthValue}月${it.first().dayOfMonth}日 — ${it.last().monthValue}月${it.last().dayOfMonth}日" }
-            val context = if (source == PersonalizationPreviewSource.Example) "示例课表" else "当前浏览周"
+            val dateRange = visibleDates?.let {
+                "${it.first().monthValue}月${it.first().dayOfMonth}日 — ${it.last().monthValue}月${it.last().dayOfMonth}日"
+            }
+            val subtitle = when (source) {
+                PersonalizationPreviewSource.Example -> listOfNotNull(
+                    "示例课表",
+                    dateRange,
+                    contextDetail ?: if (dateRange == null) "当前缺少可预览课表" else null,
+                ).joinToString(" · ")
+                PersonalizationPreviewSource.Schedule,
+                PersonalizationPreviewSource.Empty -> listOfNotNull(
+                    "当前浏览周",
+                    contextDetail,
+                    dateRange,
+                ).joinToString(" · ")
+            }
             Text(
-                listOfNotNull(context, dateRange).joinToString(" · ").withSapDateDigits(),
+                subtitle.withSapDateDigits(),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
         }
         HorizontalDivider(color = colors.outlineVariant)
 
-        if (visibleCourses.isEmpty()) {
+        if (source == PersonalizationPreviewSource.Empty || visibleCourses.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),

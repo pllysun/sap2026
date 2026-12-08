@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -106,11 +107,12 @@ internal fun scheduleGridRows(
 internal fun ScheduleGridViewport(
     modifier: Modifier = Modifier,
     showAddButton: Boolean = false,
+    scrollState: ScrollState = rememberScrollState(),
     beforeGrid: @Composable ColumnScope.() -> Unit = {},
     afterGrid: @Composable ColumnScope.() -> Unit = {},
     grid: @Composable (minimumHeight: Dp) -> Unit,
 ) {
-    SubcomposeLayout(modifier.fillMaxSize().verticalScroll(rememberScrollState())) { constraints ->
+    SubcomposeLayout(modifier.fillMaxSize().verticalScroll(scrollState)) { constraints ->
         val loose = constraints.copy(minHeight = 0)
         val before = subcompose("before") { Column(content = beforeGrid) }.single().measure(loose)
         val after = subcompose("after") { Column(content = afterGrid) }.single().measure(loose)

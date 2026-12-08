@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -44,8 +46,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -102,10 +106,13 @@ private sealed interface Route {
 fun ScheduleScreen(
     modifier: Modifier = Modifier,
     vm: ScheduleViewModel = viewModel(),
+    savedScrollOffsets: MutableMap<Int, Int> = remember { mutableStateMapOf() },
 ) {
     val state by vm.state.collectAsState()
     val accounts by Graph.accountManager.accounts.collectAsState()
     var route by remember { mutableStateOf<Route>(Route.None) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsSubRoute by rememberSaveable { mutableStateOf(ScheduleSettingsSubRoute.None) }
     var detail by remember { mutableStateOf<List<DisplayCourse>?>(null) }
     var showWeekPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
@@ -135,7 +142,7 @@ fun ScheduleScreen(
             SapScheduleTopBar(
                 title = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
                 visibleDates = days.mapNotNull { visibleDates?.getOrNull(it - 1) },
-                onSettings = { route = Route.Settings },
+                onSettings = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = true },
                 onWeekClick = { showWeekPicker = true },
                 showPicker = true,
                 onShare = {
@@ -209,10 +216,20 @@ fun ScheduleScreen(
                                         weeks.isEmpty() || week in weeks
                                     }
                                 }
+                                val pageScrollState = rememberScrollState(initial = savedScrollOffsets[week] ?: 0)
+                                LaunchedEffect(pageScrollState, week) {
+                                    snapshotFlow { pageScrollState.value }.collect { offset ->
+                                        savedScrollOffsets[week] = offset
+                                    }
+                                }
                                 ScheduleGridViewport(
                                     showAddButton = showAddButton,
+                                    scrollState = pageScrollState,
                                     beforeGrid = {
-                                        if (s.semesterStartDate == null) SetupHint { route = Route.Settings }
+                                        if (s.semesterStartDate == null) SetupHint {
+                                            settingsSubRoute = ScheduleSettingsSubRoute.None
+                                            showSettings = true
+                                        }
                                     },
                                     afterGrid = {
                                         if (weekRemarks.isNotEmpty()) WeekRemarks(weekRemarks) { remark ->
@@ -307,7 +324,30 @@ fun ScheduleScreen(
                 onBack = { route = Route.None },
             )
         }
-        Route.Settings -> FullScreen(onDismiss = { route = Route.None }) {
+        Route.Settings -> Unit
+        Route.WebImport -> FullScreen(onDismiss = { route = Route.None }) {
+            WebImportScreen(onClose = { route = Route.None }, onImported = { route = Route.None })
+        }
+        Route.ClassPicker -> FullScreen(onDismiss = { route = Route.None }) {
+            ClassSchedulePickerScreen(onBack = { route = Route.None }, onSelected = { route = Route.None })
+        }
+        Route.None -> Unit
+    }
+
+    if (showSettings) {
+        FullScreen(
+            onDismiss = {
+                val previous = resolveScheduleSettingsBack(settingsSubRoute)
+                if (previous != null) {
+                    settingsSubRoute = previous
+                } else {
+                    showSettings = false
+                }
+            },
+        ) {
+            val previewContext = remember(state, visibleWeek) {
+                resolveStandardPersonalizationContext(state, visibleWeek)
+            }
             ScheduleSettingsScreen(
                 settings = s,
                 accounts = accounts,
@@ -316,25 +356,21 @@ fun ScheduleScreen(
                 profiles = state.profiles,
                 activeProfileId = state.activeProfileId,
                 onSelectProfile = vm::selectProfile,
-                onSaveAs = { route = Route.None; showSaveAs = true },
-                onRename = { route = Route.None; showRename = true },
-                onDelete = { route = Route.None; showDelete = true },
-                onRescan = { route = Route.None; vm.rescan() },
-                onWebImport = { route = Route.WebImport },
-                onClassPicker = { route = Route.ClassPicker },
+                onSaveAs = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false; showSaveAs = true },
+                onRename = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false; showRename = true },
+                onDelete = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false; showDelete = true },
+                onRescan = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false; vm.rescan() },
+                onWebImport = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false; route = Route.WebImport },
+                onClassPicker = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false; route = Route.ClassPicker },
                 previewCourses = state.display,
-                previewWeek = state.selectedWeek,
+                previewWeek = visibleWeek,
                 onSave = vm::saveSettings,
-                onBack = { route = Route.None },
+                onBack = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false },
+                previewContext = previewContext,
+                subRoute = settingsSubRoute,
+                onSubRouteChange = { settingsSubRoute = it },
             )
         }
-        Route.WebImport -> FullScreen(onDismiss = { route = Route.None }) {
-            WebImportScreen(onClose = { route = Route.None }, onImported = { route = Route.None })
-        }
-        Route.ClassPicker -> FullScreen(onDismiss = { route = Route.None }) {
-            ClassSchedulePickerScreen(onBack = { route = Route.None }, onSelected = { route = Route.None })
-        }
-        Route.None -> Unit
     }
 
     if (showWeekPicker) {
@@ -386,10 +422,42 @@ private fun DisplayCourse.toCustom(): CustomCourse? =
     ) }
 
 @Composable
-private fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+internal fun FullScreenDialogSurface(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(0f)
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = true
+                    isAppearanceLightNavigationBars = true
+                }
+            }
+        }
+        Surface(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            color = MaterialTheme.colorScheme.background,
+        ) { content() }
     }
+}
+
+@Composable
+private fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    FullScreenDialogSurface(onDismiss = onDismiss, content = content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

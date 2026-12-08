@@ -99,7 +99,11 @@ internal fun sapColorScheme(palette: SapPalette, accent: Color = palette.accent)
 
 @Composable
 fun SapTheme(content: @Composable () -> Unit) {
-    SapTheme(SapPalette.Forest, ThemeState.accent, content)
+    SapTheme(
+        edu.csuft.sap.ui.schedule.PersonalizationState.palette,
+        edu.csuft.sap.ui.schedule.PersonalizationState.effectiveAccent,
+        content,
+    )
 }
 
 @Composable

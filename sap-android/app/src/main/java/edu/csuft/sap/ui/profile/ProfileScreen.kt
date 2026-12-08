@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,9 +83,10 @@ import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.feedback.FeedbackScreen
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.icons.IconBadge
+import edu.csuft.sap.ui.schedule.PersonalizationState
 import kotlinx.coroutines.launch
 
-private enum class ProfileRoute { NONE, PROFILE_EDIT, JW_ACCOUNTS, FEEDBACK, SETTINGS, MCP_KEYS, THEME, ANNOUNCEMENTS, PRIVACY, CHANGELOG, ABOUT }
+private enum class ProfileRoute { NONE, PROFILE_EDIT, JW_ACCOUNTS, FEEDBACK, SETTINGS, MCP_KEYS, PERSONALIZATION, ANNOUNCEMENTS, PRIVACY, CHANGELOG, ABOUT }
 
 @Composable
 fun ProfileScreen(
@@ -93,21 +95,26 @@ fun ProfileScreen(
     vm: ProfileViewModel = viewModel(),
     openModePicker: Boolean = false,
     onModePickerOpened: () -> Unit = {},
+    personalizationContent: @Composable (onBack: () -> Unit) -> Unit = { onBack ->
+        ThemeScreen(modifier = modifier, onBack = onBack)
+    },
 ) {
     val state by vm.state.collectAsState()
     val avatarBitmap by vm.avatar.collectAsState()
     LaunchedEffect(vm) { vm.refresh() }
     val ctx = LocalContext.current
-    var route by remember { mutableStateOf(ProfileRoute.NONE) }
+    var route by rememberSaveable { mutableStateOf(ProfileRoute.NONE) }
+    var personalizationReturnRoute by rememberSaveable { mutableStateOf(ProfileRoute.SETTINGS) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     LaunchedEffect(openModePicker) {
         if (openModePicker) route = ProfileRoute.SETTINGS
     }
 
-    // 拦截系统返回键：子页逐级回退（主题/隐私/关于→设置，设置→我的），避免一按返回就退到桌面
+    // 拦截系统返回键：子页逐级回退（个性化返回原入口；其余设置子页→设置，设置→我的），避免一按返回就退到桌面
     BackHandler(enabled = route != ProfileRoute.NONE) {
         route = when (route) {
-            ProfileRoute.MCP_KEYS, ProfileRoute.THEME, ProfileRoute.ANNOUNCEMENTS, ProfileRoute.PRIVACY,
+            ProfileRoute.PERSONALIZATION -> personalizationReturnRoute
+            ProfileRoute.MCP_KEYS, ProfileRoute.ANNOUNCEMENTS, ProfileRoute.PRIVACY,
             ProfileRoute.CHANGELOG, ProfileRoute.ABOUT -> ProfileRoute.SETTINGS
             else -> ProfileRoute.NONE
         }
@@ -157,7 +164,10 @@ fun ProfileScreen(
                     onSelectMode = { selected ->
                         MemberState.requestMode(ctx, selected)
                     },
-                    onTheme = { route = ProfileRoute.THEME },
+                    onTheme = {
+                        personalizationReturnRoute = ProfileRoute.SETTINGS
+                        route = ProfileRoute.PERSONALIZATION
+                    },
                     onMcpKeys = { route = ProfileRoute.MCP_KEYS },
                     onAnnouncements = { route = ProfileRoute.ANNOUNCEMENTS },
                     onPrivacy = { route = ProfileRoute.PRIVACY },
@@ -165,9 +175,10 @@ fun ProfileScreen(
                     onAbout = { route = ProfileRoute.ABOUT },
                     onLogout = { showLogoutConfirm = true },
                     onBack = { route = ProfileRoute.NONE },
+                    personalizationSummary = PersonalizationState.summaryLabel,
                 )
                 ProfileRoute.MCP_KEYS -> McpKeysScreen(modifier = modifier, onBack = { route = ProfileRoute.SETTINGS })
-                ProfileRoute.THEME -> ThemeScreen(modifier = modifier, onBack = { route = ProfileRoute.SETTINGS })
+                ProfileRoute.PERSONALIZATION -> personalizationContent { route = personalizationReturnRoute }
                 ProfileRoute.ANNOUNCEMENTS -> AnnouncementScreen(modifier = modifier, onBack = { route = ProfileRoute.SETTINGS })
                 ProfileRoute.PRIVACY -> PrivacyScreen(
                     modifier = modifier,
@@ -206,7 +217,10 @@ fun ProfileScreen(
         online = ConnectivityState.online,
         onEditProfile = { route = ProfileRoute.PROFILE_EDIT },
         onJwAccounts = { route = ProfileRoute.JW_ACCOUNTS },
-        onPersonalization = { route = ProfileRoute.THEME },
+        onPersonalization = {
+            personalizationReturnRoute = ProfileRoute.NONE
+            route = ProfileRoute.PERSONALIZATION
+        },
         onFeedback = { route = ProfileRoute.FEEDBACK },
         onSettings = { route = ProfileRoute.SETTINGS },
     )
