@@ -399,7 +399,7 @@ private fun DayCards(
             teacher = "${group.arrangements.size} 组安排 · 点按查看",
             location = group.locationSummary,
         )
-        PlacedCourseCard(representative, highlighted = group.courses.any(::isHighlighted))
+        PlacedCourseCard(representative, detailCourse = group.first, highlighted = group.courses.any(::isHighlighted))
     }
     val ordered = summaries.sortedWith(
         compareByDescending<PlacedCourseCard> { it.course.isThisWeek }.thenBy { it.course.startNode },
@@ -428,13 +428,14 @@ private fun DayCards(
             highlighted = card.highlighted,
             settings = settings,
             compactText = compactText,
-            onClick = onCourseClick?.let { open -> { open(c) } },
+            onClick = onCourseClick?.let { open -> { open(card.detailCourse) } },
         )
     }
 }
 
 private data class PlacedCourseCard(
     val course: DisplayCourse,
+    val detailCourse: DisplayCourse,
     val highlighted: Boolean,
     val hasOverlap: Boolean = false,
     val changedOverlap: Boolean = false,

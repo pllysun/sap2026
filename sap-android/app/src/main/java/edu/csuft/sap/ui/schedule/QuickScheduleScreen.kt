@@ -554,6 +554,7 @@ private fun QuickScheduleWeekPage(
                     timeZone = PORTAL_ZONE,
                     today = state.today,
                     onDateClick = onDateClick,
+                    showEmptyDayLabel = snapshot != null,
                 )
             }
         }

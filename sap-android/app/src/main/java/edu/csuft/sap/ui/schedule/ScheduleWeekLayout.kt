@@ -165,6 +165,7 @@ internal fun ScheduleWeekLayout(
     layout: WeekLayout = WeekLayout.Grid,
     today: LocalDate? = null,
     onDateClick: ((LocalDate) -> Unit)? = null,
+    showEmptyDayLabel: Boolean = true,
 ) {
     if (layout == WeekLayout.Grid) {
         ScheduleGrid(
@@ -213,6 +214,7 @@ internal fun ScheduleWeekLayout(
                                     WeekDayCourses(
                                         byDay[day].orEmpty(), periods, settings, highlightedCourseIds,
                                         stackTime = stackTime, timeline = false, onCourseClick = onCourseClick,
+                                        showEmptyDayLabel = showEmptyDayLabel,
                                     )
                                 }
                             }
@@ -237,6 +239,7 @@ internal fun ScheduleWeekLayout(
                             WeekDayCourses(
                                 byDay[day].orEmpty(), periods, settings, highlightedCourseIds,
                                 stackTime = stackTime, timeline = true, onCourseClick = onCourseClick,
+                                showEmptyDayLabel = showEmptyDayLabel,
                             )
                         }
                     }
@@ -314,9 +317,10 @@ private fun WeekDayCourses(
     stackTime: Boolean,
     timeline: Boolean,
     onCourseClick: (DisplayCourse) -> Unit,
+    showEmptyDayLabel: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    if (courses.isEmpty()) {
+    if (courses.isEmpty() && showEmptyDayLabel) {
         Text(
             "无课",
             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
