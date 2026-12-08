@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,6 +83,7 @@ import edu.csuft.sap.ui.theme.paletteColor
 import java.time.LocalDate
 import edu.csuft.sap.webview.WebImportScreen
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 private sealed interface Route {
     data object None : Route
@@ -114,7 +114,8 @@ internal fun ScheduleScreen(
     var route by remember { mutableStateOf<Route>(Route.None) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var settingsSubRoute by rememberSaveable { mutableStateOf(ScheduleSettingsSubRoute.None) }
-    var detail by remember { mutableStateOf<List<DisplayCourse>?>(null) }
+    var detail by remember(state.account, state.activeProfileId) { mutableStateOf<List<DisplayCourse>?>(null) }
+    var dayDate by rememberSaveable(state.account, state.activeProfileId) { mutableStateOf<String?>(null) }
     var showWeekPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
@@ -137,6 +138,9 @@ internal fun ScheduleScreen(
     // 顶部周数与日期跟随正在滑过的页实时变化；ViewModel 的选周只在手势结束后持久化。
     val visibleWeek = pagerState.currentPage + 1
     val visibleDates = WeekUtil.datesOfWeek(s.semesterStartDate, visibleWeek)
+    val openDay: ((LocalDate) -> Unit)? = if (hasSchedule) {
+        { date -> if (!pagerState.isScrollInProgress) dayDate = date.toString() }
+    } else null
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -151,7 +155,7 @@ internal fun ScheduleScreen(
                     {
                         ScheduleWeekSummary(
                             layout, "第 $visibleWeek 周", days, visibleDates, s, LocalDate.now(),
-                            showPicker = true, onWeekClick = { showWeekPicker = true },
+                            showPicker = true, onWeekClick = { showWeekPicker = true }, onDateClick = openDay,
                         )
                     }
                 } else null,
@@ -170,7 +174,9 @@ internal fun ScheduleScreen(
                     )
                 },
             )
-            if (layout == WeekLayout.Grid || !hasSchedule) ScheduleWeekHeader(days, visibleDates, s)
+            if (layout == WeekLayout.Grid || !hasSchedule) {
+                ScheduleWeekHeader(days, visibleDates, s, onDateClick = openDay)
+            }
             if (state.scanning && hasSchedule) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 when {
@@ -182,23 +188,17 @@ internal fun ScheduleScreen(
                         LocalImportHint { route = Route.WebImport }
                     state.error != null && state.display.isEmpty() -> ErrorRetry(state.error!!, vm::retry)
                     else -> {
-                        val dragged by pagerState.interactionSource.collectIsDraggedAsState()
-                        // 仅真实拖动才回写选周；恢复/程序滚动绝不标记成手动操作。
-                        LaunchedEffect(pagerState) {
-                            var userDrag = false
-                            snapshotFlow { Triple(dragged, pagerState.isScrollInProgress, pagerState.settledPage) }
-                                .collect { (dragging, scrolling, page) ->
-                                    if (dragging) userDrag = true
-                                    if (userDrag && !dragging && !scrolling) {
-                                        userDrag = false
-                                        vm.selectWeek(page + 1)
-                                    }
-                                }
-                        }
-                        // 选周/回到本周等外部改周 → 平滑翻到对应页
                         LaunchedEffect(pagerState, state.selectedWeek) {
                             val target = (state.selectedWeek - 1).coerceIn(0, totalWeeks - 1)
-                            if (pagerState.currentPage != target) pagerState.scrollToPage(target)
+                            if (pagerState.settledPage != target) pagerState.scrollToPage(target)
+                            // Settled page also covers accessibility paging. A cancelled gesture keeps the same week.
+                            val page = snapshotFlow { pagerState.settledPage }.first { it != target }
+                            val current = vm.state.value
+                            if (current.account == state.account && current.activeProfileId == state.activeProfileId &&
+                                current.selectedWeek == state.selectedWeek
+                            ) {
+                                vm.selectWeek(page + 1)
+                            }
                         }
                         Box(Modifier.fillMaxSize()) {
                             ScheduleBackgroundLayer(s, Modifier.fillMaxSize())
@@ -267,6 +267,7 @@ internal fun ScheduleScreen(
                                         modifier = Modifier.padding(top = 2.dp),
                                         minimumHeight = (minimumHeight - 2.dp).coerceAtLeast(0.dp),
                                         layout = layout,
+                                        onDateClick = openDay,
                                     )
                                 }
                             }
@@ -283,6 +284,13 @@ internal fun ScheduleScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ) { Icon(AppIcons.Add, "添加课程") }
+        }
+    }
+
+    dayDate?.let { value ->
+        val close = { dayDate = null }
+        FullScreenDialogSurface(onDismiss = close) {
+            CalendarScreen(vm = vm, initialDate = LocalDate.parse(value), onBack = close)
         }
     }
 
@@ -425,8 +433,9 @@ private fun slotCourses(
 ): List<DisplayCourse> =
     all.filter { it.day == clicked.day && it.startNode <= clicked.endNode && clicked.startNode <= it.endNode }
         .map { it.copy(isThisWeek = it.occursInWeek(week)) }
-        .filter { showOtherWeeks || it.isThisWeek } // 关掉"点课显示其他周课程"时只看本周
+        .filter { showOtherWeeks || it.isThisWeek }
         .sortedByDescending { it.isThisWeek }
+        .withClickedCourseFirst(clicked)
 
 private fun DisplayCourse.toCustom(): CustomCourse? =
     (customId ?: sourceId)?.let { id -> CustomCourse(

@@ -511,6 +511,15 @@ private fun CourseCard(
             horizontalAlignment = horizontalAlignment,
             verticalArrangement = verticalArrangement,
         ) {
+            if (highlighted || changedOverlap) {
+                Text(
+                    "变更",
+                    color = fg,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
             Text(
                 course.name,
                 fontSize = nameSize.sp,

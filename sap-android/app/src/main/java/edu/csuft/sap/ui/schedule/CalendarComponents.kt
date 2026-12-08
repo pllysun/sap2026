@@ -43,6 +43,7 @@ internal fun CalendarPage(
     date: LocalDate, today: LocalDate, month: YearMonth, monthView: Boolean,
     onView: (Boolean) -> Unit, onStep: (Long) -> Unit, onToday: () -> Unit,
     modifier: Modifier = Modifier, profile: String? = null, summary: String? = null,
+    onBack: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -56,6 +57,9 @@ internal fun CalendarPage(
             item {
                 Column(Modifier.padding(horizontal = if (monthView) 8.dp else 0.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回课表") }
+                        }
                         Column(Modifier.weight(1f)) {
                             Text("日历", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                             if (!profile.isNullOrBlank()) Text(profile, style = MaterialTheme.typography.bodySmall,

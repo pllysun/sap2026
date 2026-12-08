@@ -624,6 +624,7 @@ internal fun ScheduleWeekHeader(
     today: LocalDate = LocalDate.now(),
     hasPeriodAxis: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
+    onDateClick: ((LocalDate) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val weekdaySize = (12f * settings.cardScale).sp
@@ -649,7 +650,8 @@ internal fun ScheduleWeekHeader(
                 val isToday = date != null && date == today
                 val weekday = scheduleDayNames[day - 1]
                 Column(
-                    Modifier.weight(1f).padding(horizontal = 1.dp, vertical = 4.dp)
+                    Modifier.weight(1f).then(scheduleDateAction(date, onDateClick))
+                        .padding(horizontal = 1.dp, vertical = 4.dp)
                         .padding(vertical = 2.dp)
                         .clearAndSetSemantics {
                             contentDescription = if (date == null) weekday

@@ -102,6 +102,7 @@ internal fun QuickScheduleScreen(
     var loginMethod by remember(owner) { mutableStateOf<QuickPortalLoginMethod?>(null) }
     var showSettings by rememberSaveable(owner) { mutableStateOf(false) }
     var showWeekPicker by remember(owner) { mutableStateOf(false) }
+    var dayDate by rememberSaveable(owner, state.identity) { mutableStateOf<String?>(null) }
     var detail by remember(owner, state.identity, state.week) { mutableStateOf<List<DisplayCourse>>(emptyList()) }
     var editingPortal by remember(owner, state.identity, state.week) { mutableStateOf<QuickCourseEntry?>(null) }
     var editingCustom by remember(owner, state.identity) { mutableStateOf<QuickEditTarget?>(null) }
@@ -195,6 +196,9 @@ internal fun QuickScheduleScreen(
                 showAddButton = state.hasIdentity,
                 scrollState = pageScrollState,
                 onWeekTitleClick = onWeekTitleClick,
+                onDateClick = if (isDisplayed) {
+                    { date -> if (!pager.isScrollInProgress) dayDate = date.toString() }
+                } else null,
                 onShare = {
                     if (isDisplayed) quickScheduleShareContent(state, presentation)?.let {
                         ScheduleShareRenderer.renderAndShare(shareContext, it)
@@ -219,6 +223,13 @@ internal fun QuickScheduleScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ) { Icon(AppIcons.Add, "添加课程") }
+        }
+    }
+
+    dayDate?.let { value ->
+        val close = { dayDate = null }
+        FullScreenDialogSurface(onDismiss = close) {
+            QuickCalendarScreen(owner, vm, initialDate = LocalDate.parse(value), onBack = close)
         }
     }
 
@@ -404,6 +415,7 @@ private fun QuickScheduleWeekPage(
     showAddButton: Boolean,
     scrollState: androidx.compose.foundation.ScrollState,
     onWeekTitleClick: (() -> Unit)?,
+    onDateClick: ((LocalDate) -> Unit)?,
     onShare: () -> Unit,
     onSettings: () -> Unit,
     onLogin: (QuickPortalLoginMethod) -> Unit,
@@ -437,7 +449,7 @@ private fun QuickScheduleWeekPage(
                 {
                     ScheduleWeekSummary(
                         layout, title, days, dates, settings, state.today,
-                        showPicker = calendar.hasCalendar, onWeekClick = onWeekTitleClick,
+                        showPicker = calendar.hasCalendar, onWeekClick = onWeekTitleClick, onDateClick = onDateClick,
                     )
                 }
             } else null,
@@ -475,7 +487,10 @@ private fun QuickScheduleWeekPage(
                 }
                 when {
                     state.needsLogin && state.hasIdentity -> {
-                        QuickPortalReloginCard { onLogin(QuickPortalLoginMethod.Sms) }
+                        QuickPortalReloginCard(
+                            message = if (snapshot != null) "当前显示缓存课表，重新登录后可更新" else "门户登录已失效",
+                            onRelogin = { onLogin(QuickPortalLoginMethod.Sms) },
+                        )
                     }
                     state.needsLogin -> {
                         OutlinedButton(onClick = { onLogin(QuickPortalLoginMethod.Password) }) {
@@ -489,7 +504,9 @@ private fun QuickScheduleWeekPage(
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        if (!showLayoutSummary) ScheduleWeekHeader(days, dates, settings, today = state.today)
+        if (!showLayoutSummary) {
+            ScheduleWeekHeader(days, dates, settings, today = state.today, onDateClick = onDateClick)
+        }
         val statusMessage = when {
             state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
             snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"
@@ -534,7 +551,8 @@ private fun QuickScheduleWeekPage(
                         ).filter { it.isCustom }
                         onCourseDetail(
                             (portalMatches + customMatches)
-                                .sortedWith(compareByDescending<DisplayCourse> { it.isThisWeek }.thenBy { it.startNode }),
+                                .sortedWith(compareByDescending<DisplayCourse> { it.isThisWeek }.thenBy { it.startNode })
+                                .withClickedCourseFirst(item),
                         )
                     },
                     onEmptyClick = onEmptyClick,
@@ -542,6 +560,7 @@ private fun QuickScheduleWeekPage(
                     layout = layout,
                     timeZone = PORTAL_ZONE,
                     today = state.today,
+                    onDateClick = onDateClick,
                 )
             }
         }

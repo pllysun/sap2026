@@ -207,7 +207,9 @@ internal fun SapScheduleTopBar(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            (if (title == "课表") "选周" else title).withSapDateDigits(),
+                            (if (title == "课表" && onWeekClick != null) {
+                                if (showPicker) "选周" else "回到本周"
+                            } else title).withSapDateDigits(),
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.onSecondaryContainer,

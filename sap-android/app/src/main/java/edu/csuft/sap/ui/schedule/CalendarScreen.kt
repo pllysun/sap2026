@@ -19,22 +19,33 @@ import java.time.YearMonth
 import kotlinx.coroutines.delay
 
 @Composable
-fun CalendarScreen(modifier: Modifier = Modifier, vm: ScheduleViewModel = viewModel()) {
+fun CalendarScreen(
+    modifier: Modifier = Modifier,
+    vm: ScheduleViewModel = viewModel(),
+    initialDate: LocalDate? = null,
+    onBack: (() -> Unit)? = null,
+) {
     val state by vm.state.collectAsState()
     ScheduleUsageEffect(state)
-    CalendarContent(state, modifier)
+    CalendarContent(state, modifier, initialDate = initialDate, onBack = onBack)
 }
 
 @Composable
-internal fun CalendarContent(state: ScheduleViewModel.UiState, modifier: Modifier = Modifier, initialMonthView: Boolean = false) {
+internal fun CalendarContent(
+    state: ScheduleViewModel.UiState,
+    modifier: Modifier = Modifier,
+    initialMonthView: Boolean = false,
+    initialDate: LocalDate? = null,
+    onBack: (() -> Unit)? = null,
+) {
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(Unit) { while (true) { today = LocalDate.now(); delay(30_000) } }
-    var selected by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var monthValue by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    var selected by rememberSaveable(initialDate) { mutableStateOf((initialDate ?: today).toString()) }
+    var monthValue by rememberSaveable(initialDate) { mutableStateOf(YearMonth.from(initialDate ?: today).toString()) }
     var monthView by rememberSaveable { mutableStateOf(initialMonthView) }
     var previousToday by remember { mutableStateOf(today) }
     LaunchedEffect(today) {
-        if (previousToday != today && selected == previousToday.toString()) {
+        if (initialDate == null && previousToday != today && selected == previousToday.toString()) {
             selected = today.toString()
             monthValue = YearMonth.from(today).toString()
         }
@@ -60,6 +71,7 @@ internal fun CalendarContent(state: ScheduleViewModel.UiState, modifier: Modifie
         onView = { if (it) { monthValue = YearMonth.from(date).toString(); monthView = true } else selectDate(today) },
         onStep = { if (monthView) monthValue = month.plusMonths(it).toString() else selectDate(date.plusDays(it)) },
         onToday = { selectDate(today) }, modifier = modifier,
+        onBack = onBack,
         profile = state.activeProfileName.ifBlank { "当前课表" },
         summary = dayCourses?.takeIf { ready && it.isNotEmpty() }?.let { "${calendarPeriodCount(it)} 节课 · ${dayGroups.size} 项课程" },
     ) {
