@@ -43,7 +43,7 @@ header.site{width:min(100% - 2rem,64rem);margin:0 auto;padding:1.4rem 0 1rem}
 .progress{width:1.25rem;height:1.25rem;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.progress{animation:none;border-color:var(--accent)}}
-.stats>div{flex:1 1 4rem;text-align:center}
+.stats>div{flex:1 1 4rem;text-align:center}.stats h3{flex:0 0 100%}
 .stats strong,.mark strong{display:block;font-size:1.35rem;line-height:1.25;font-variant-numeric:tabular-nums}
 .mark{text-align:end;max-width:35%;overflow-wrap:anywhere}
 .mark strong{color:var(--accent)}
@@ -141,11 +141,11 @@ const action=(key,label,css='')=>'<button type="button" data-do="'+key+'" class=
 const surface=body=>'<section class="surface stack">'+body+'</section>';
 const status=(title,detail='',button='',kind='')=>'<section class="surface stack status" role="status">'+(kind==='loading'?'<span class="progress" aria-hidden="true"></span>':'')+'<h3 class="'+(kind==='error'?'error':'')+'">'+title+'</h3>'+(detail?'<p class="meta">'+detail+'</p>':'')+button+'</section>';
 const gradeRow=g=>'<article class="field-row"><div><h3>'+g.name+'</h3><p class="meta">'+g.detail+'</p></div><div class="mark '+(g.score==='58'?'error':'')+'"><strong>'+g.score+'</strong><small>'+(g.score==='58'?'未通过':'成绩')+'</small></div></article>';
-const stats=(data,cls='')=>'<section class="surface stats '+cls+'">'+data.map(([n,t])=>'<div><strong>'+n+'</strong><small>'+t+'</small></div>').join('')+'</section>';
+const stats=(data,cls='',title='')=>'<section class="surface stats '+cls+'">'+(title?'<h3>'+title+'</h3>':'')+data.map(([n,t])=>'<div><strong>'+n+'</strong><small>'+t+'</small></div>').join('')+'</section>';
 const gradeTabs=()=>'<div class="tabs" aria-label="成绩视图">'+tab('list','列表',view==='list')+tab('analysis','分析',view==='analysis')+'</div>';
 function GradeContent(){
   const totals=stats([['3','课程'],['7.5','总学分'],['2.95','平均绩点']]);
-  if(view==='analysis')return gradeTabs()+surface('<h3>成绩概览</h3>')+stats([['2.95','平均绩点'],['81.6','加权均分'],['3','课程门数']],'summary')+
+  if(view==='analysis')return gradeTabs()+stats([['2.95','平均绩点'],['81.6','加权均分'],['3','课程门数']],'summary','成绩概览')+
     surface('<h3>分数段分布</h3><p>90 分及以上 · 1 门</p><p>80–89 分 · 1 门</p><p>60 分以下 · 1 门</p>')+
     surface('<h3>学期绩点与均分趋势</h3><p>2026 年秋季 · 2.52 / 78.4</p><p>2026 年春季 · 3.80 / 88.0</p>')+
     surface('<h3>课程属性学分占比</h3><p>必修 · 7.5 学分</p>');
@@ -227,7 +227,7 @@ function openDialog(kind,html){
 function form(kind='form'){
   savedForm=null;
   const invalid=kind==='invalid', submitting=kind==='submitting', bad=kind==='submitError';
-  openDialog('form','<div><h2 id="modal-title">'+course+'</h2><p class="meta">陈老师 · 理论课</p></div>'+
+  openDialog('form','<h2 id="modal-title">手动填写</h2><div><h3>'+course+'</h3><p class="meta">陈老师 · 理论课</p></div>'+
     (bad?'<p class="error" role="alert">提交失败，当前填写内容已保留。</p>':'')+
     '<form class="form-grid" id="eval-form" novalidate><p class="meta" id="total">当前总分 '+(bad?94:0)+' / 100</p><fieldset '+(submitting?'disabled':'')+'>'+
     '<legend>教学内容与授课组织（必填）</legend><label>0～80 分<input type="number" min="0" max="80" name="score" '+(bad?'value="74" ':'')+
