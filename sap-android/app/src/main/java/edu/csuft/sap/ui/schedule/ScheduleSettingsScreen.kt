@@ -88,6 +88,7 @@ internal fun ScheduleSettingsScreen(
     previewCourses: List<DisplayCourse>,
     previewWeek: Int,
     onSave: (ScheduleSettings) -> Unit,
+    onResetAppearance: () -> Boolean,
     onBack: () -> Unit,
     previewContext: PersonalizationPreviewContext? = null,
     subRoute: ScheduleSettingsSubRoute = ScheduleSettingsSubRoute.None,
@@ -160,6 +161,8 @@ internal fun ScheduleSettingsScreen(
                 previewSource = resolved.previewSource,
                 highlightedCourseIds = resolved.highlightedCourseIds,
                 canEditAppearance = resolved.canEditAppearance,
+                appearanceScope = "$activeAccount/$activeProfileId",
+                onResetAppearance = onResetAppearance,
                 contextDetail = resolved.contextDetail,
                 onBack = { setSubRoute(ScheduleSettingsSubRoute.None) },
             )

@@ -126,6 +126,9 @@ internal class QuickScheduleViewModel(
     fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) =
         weeks.saveSettings(owner, identity, settings)
 
+    fun resetAppearance(owner: String, identity: String, fallback: ScheduleSettings) =
+        weeks.resetAppearance(owner, identity, fallback)
+
     fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) =
         weeks.savePeriodTimes(owner, identity, periods)
 

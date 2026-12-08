@@ -19,8 +19,7 @@ data class CustomCourse(
 /**
  * 课表设置。
  *
- * 开学日期与总周数属于具体学期；其余显示项会由 [ScheduleRoot.displaySettings] 覆盖，
- * 因而在同一台设备上的所有登录账号、教务账号和学期之间共享。
+ * 开学日期与总周数属于具体学期。未设置独立外观的课表沿用 [ScheduleRoot.displaySettings]。
  */
 data class ScheduleSettings(
     val semesterStartDate: String? = null, // 课表第一天（第一周周一），ISO 如 "2026-02-23"
@@ -247,7 +246,7 @@ data class CachedCourse(
 /**
  * 一份课表。TERM 绑定某个教务学期、底本来自 [AccountData.termCourses]；
  * CUSTOM 由“另存为”生成，底本冻结在 [frozenCourses]，不随重拉变化。
- * 两类都可叠加 [customCourses]（自建课）。[settings] 中的学期字段各自保存，显示字段由根级配置统一。
+ * 两类都可叠加 [customCourses]（自建课）。[settings] 中的学期字段各自保存。旧课表默认继承设备级外观。
  */
 data class ScheduleProfile(
     val id: String,
@@ -258,6 +257,7 @@ data class ScheduleProfile(
     val customCourses: List<CustomCourse> = emptyList(),
     val frozenCourses: List<CachedCourse> = emptyList(),
     val hiddenSourceIds: Set<String>? = null, // 可空兼容旧缓存；本地替换/删除不修改学校原始数据
+    val hasLocalAppearance: Boolean = false,
 )
 
 /** 课表备注（无固定时间格的实验/实习/集中实践课）。 */
@@ -280,7 +280,7 @@ data class AccountData(
 )
 
 /**
- * 本地根：课表数据按「会员登录账号 + 教务学号」隔离；显示配置只与设备有关，跨全部账号共享。
+ * 本地根：课表数据按「会员登录账号 + 教务学号」隔离；默认显示配置跨账号共享，可由单份课表覆盖。
  * [displaySettings] 可空用于兼容升级前的数据，首次打开有课表的页面时从当前课表无损迁移。
  */
 data class ScheduleRoot(
@@ -299,14 +299,29 @@ fun ScheduleRoot.withAcademicCalendar(dates: Map<String, String>): ScheduleRoot 
     },
 )
 
-/** 把全局显示配置同步进所有 profile，兼容仍直接读取 profile.settings 的后台/小组件代码。 */
+/** 同步继承默认外观的课表，供直接读取 profile.settings 的后台和小组件使用。 */
 fun ScheduleRoot.withDisplaySettings(display: ScheduleDisplaySettings): ScheduleRoot = copy(
     displaySettings = display,
     accounts = accounts.mapValues { (_, data) ->
         data.copy(
             profiles = data.profiles.map { profile ->
-                profile.copy(settings = profile.settings.withDisplaySettings(display))
+                if (profile.hasLocalAppearance) profile
+                else profile.copy(settings = profile.settings.withDisplaySettings(display))
             },
         )
     },
 )
+
+internal fun ScheduleRoot.withUpdatedProfile(accountKey: String, profile: ScheduleProfile): ScheduleRoot {
+    val account = accounts.getValue(accountKey)
+    val updated = account.copy(profiles = account.profiles.map { if (it.id == profile.id) profile else it })
+    return copy(accounts = accounts + (accountKey to updated))
+}
+
+internal fun ScheduleRoot.withResetAppearance(accountKey: String, profileId: String): ScheduleRoot? {
+    val profile = accounts[accountKey]?.profiles?.firstOrNull { it.id == profileId } ?: return null
+    return withUpdatedProfile(
+        accountKey,
+        profile.copy(settings = profile.settings.withDefaultPersonalization(), hasLocalAppearance = true),
+    )
+}

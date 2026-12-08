@@ -104,7 +104,9 @@ class ScheduleStore(context: Context) {
      * 返回带设备级显示配置的课表设置。
      * 升级旧数据时以用户当前打开的课表为迁移来源，避免换版本后丢失既有个性化配置。
      */
-    fun effectiveSettings(settings: ScheduleSettings): ScheduleSettings {
+    fun effectiveSettings(profile: ScheduleProfile): ScheduleSettings {
+        val settings = profile.settings
+        if (profile.hasLocalAppearance) return settings
         val current = _root.value
         val display = current.displaySettings ?: settings.toDisplaySettings().copy(
             // 这两个选项随本次设备级配置上线；旧 JSON 中缺字段会被 Gson 解成 false，迁移时使用新默认值。
@@ -151,6 +153,7 @@ class ScheduleStore(context: Context) {
                     settings = old.settings,
                     customCourses = old.customCourses,
                     hiddenSourceIds = old.hiddenSourceIds,
+                    hasLocalAppearance = old.hasLocalAppearance,
                 ) else fresh
             }
             val all = merged + customProfiles
@@ -162,7 +165,7 @@ class ScheduleStore(context: Context) {
     /**
      * WebView 端上导入某学期课表，写入指定账号（通常本地网页源），并置为当前、scanned=true。
      * - [replaceAll]=true（非会员）：**单一课表覆盖式**——只保留这一份，丢弃其它学期/profile；
-     *   同学期重导保留学期设置与自建课，显示偏好始终使用设备级全局配置。
+     *   同学期重导保留学期设置与自建课，显示偏好沿用同学期配置。
      * - [replaceAll]=false（会员）：**多课表**——新增/更新该学期 TERM 课表，保留其它课表/自建课/另存为副本，
      *   与教务多学期一致，可切换/另存为/重命名。
      */
@@ -183,6 +186,7 @@ class ScheduleStore(context: Context) {
                 settings = sameTerm?.settings ?: ScheduleSettings(),
                 customCourses = sameTerm?.customCourses ?: emptyList(),
                 hiddenSourceIds = sameTerm?.hiddenSourceIds,
+                hasLocalAppearance = sameTerm?.hasLocalAppearance == true,
             )
             data.copy(
                 termCourses = mapOf(term to courses),   // 覆盖：丢弃其它学期
@@ -202,6 +206,7 @@ class ScheduleStore(context: Context) {
                 settings = existing?.settings ?: ScheduleSettings(),
                 customCourses = existing?.customCourses ?: emptyList(),
                 hiddenSourceIds = existing?.hiddenSourceIds,
+                hasLocalAppearance = existing?.hasLocalAppearance == true,
             )
             data.copy(
                 termCourses = data.termCourses + (term to courses),
@@ -274,6 +279,7 @@ class ScheduleStore(context: Context) {
             settings = settings,
             customCourses = old?.customCourses ?: emptyList(),
             hiddenSourceIds = old?.hiddenSourceIds,
+            hasLocalAppearance = old?.hasLocalAppearance == true,
         )
         data.copy(
             classIdentity = identity ?: data.classIdentity,
@@ -338,19 +344,17 @@ class ScheduleStore(context: Context) {
     fun updateSettings(account: String, profileId: String, settings: ScheduleSettings) {
         val cur = _root.value
         val key = storageAccountKey(account)
-        val data = cur.accounts[key] ?: AccountData()
-        val updatedData = data.copy(
-            profiles = data.profiles.map { profile ->
-                if (profile.id == profileId) profile.copy(settings = settings) else profile
-            },
-        )
-        val accounts = cur.accounts.toMutableMap().apply { put(key, updatedData) }
-        persist(
-            cur.copy(
-                accounts = accounts,
-                displaySettings = settings.toDisplaySettings(),
-            ),
-        )
+        val profile = cur.accounts[key]?.profiles?.firstOrNull { it.id == profileId } ?: return
+        val display = if (profile.hasLocalAppearance) cur.displaySettings else settings.toDisplaySettings()
+        persist(cur.withUpdatedProfile(key, profile.copy(settings = settings)).copy(displaySettings = display))
+    }
+
+    fun resetAppearance(account: String, profileId: String): Boolean {
+        val current = _root.value
+        val next = current.withResetAppearance(storageAccountKey(account), profileId) ?: return false
+        // 旧版的多份课表可能引用同一张背景图。这里仅清除当前课表的图片引用。
+        if (next != current) persist(next)
+        return true
     }
 
     fun upsertCourse(account: String, profileId: String, course: CustomCourse) =

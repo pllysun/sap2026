@@ -379,6 +379,7 @@ internal fun ScheduleScreen(
                 previewCourses = state.display,
                 previewWeek = visibleWeek,
                 onSave = vm::saveSettings,
+                onResetAppearance = { vm.resetAppearance(state.account, state.activeProfileId) },
                 onBack = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = false },
                 previewContext = previewContext,
                 subRoute = settingsSubRoute,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -41,13 +43,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +97,7 @@ import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleAppearanceLimits
 import edu.csuft.sap.data.schedule.ScheduleBackgroundStore
 import edu.csuft.sap.data.schedule.ScheduleSettings
-import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
+import edu.csuft.sap.data.schedule.withDefaultQuickAppearance
 import edu.csuft.sap.data.schedule.withDefaultPersonalization
 import edu.csuft.sap.ui.common.SapConfirmDialog
 import edu.csuft.sap.ui.common.SapSectionCard
@@ -128,6 +134,8 @@ internal fun SchedulePersonalizationScreen(
     canEditAppearance: Boolean = true,
     contextDetail: String? = null,
     useSharedState: Boolean = true,
+    appearanceScope: String = "",
+    onResetAppearance: (() -> Boolean)? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -178,6 +186,8 @@ internal fun SchedulePersonalizationScreen(
                         localAccentArgb = null
                     }
                 },
+                appearanceScope = appearanceScope,
+                onResetAppearance = onResetAppearance,
                 onBack = onBack,
             )
         }
@@ -214,12 +224,19 @@ private fun SchedulePersonalizationContent(
     onPalette: (SapPalette) -> Unit,
     onAccent: (Color) -> Unit,
     onResetGeneral: () -> Unit,
+    appearanceScope: String,
+    onResetAppearance: (() -> Boolean)?,
     onBack: () -> Unit,
 ) {
     var draft by remember(settings) { mutableStateOf(settings) }
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var decodingImage by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<PersonalizationDialog?>(null) }
+    var pendingAppearanceScope by rememberSaveable { mutableStateOf<String?>(null) }
+    val canConfirmAppearance = canEditAppearance && pendingAppearanceScope == appearanceScope
+    LaunchedEffect(dialog, canConfirmAppearance) {
+        if (dialog == PersonalizationDialog.AppearanceReset && !canConfirmAppearance) dialog = null
+    }
     var expandedSection by rememberSaveable { mutableStateOf<PersonalizationSection?>(PersonalizationSection.Layout) }
     val activeExpanded = if (!canEditAppearance && expandedSection == PersonalizationSection.Appearance) {
         PersonalizationSection.Layout
@@ -229,6 +246,12 @@ private fun SchedulePersonalizationContent(
     val accent = customAccent ?: palette.accent
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    fun showResetResult(message: String) {
+        snackbar.currentSnackbarData?.dismiss()
+        scope.launch { snackbar.showSnackbar(message) }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -247,13 +270,14 @@ private fun SchedulePersonalizationContent(
         onSave(next)
     }
 
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        SapTopBar("个性化", onBack = onBack)
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = { SapTopBar("个性化", onBack = onBack) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.widthIn(max = 640.dp)) },
+    ) { padding ->
         LazyColumn(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f),
+            Modifier.fillMaxSize().padding(padding).wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -535,7 +559,10 @@ private fun SchedulePersonalizationContent(
                         ) { Text("恢复通用个性化") }
                         if (canEditAppearance) {
                             TextButton(
-                                onClick = { dialog = PersonalizationDialog.AppearanceReset },
+                                onClick = {
+                                    pendingAppearanceScope = appearanceScope
+                                    dialog = PersonalizationDialog.AppearanceReset
+                                },
                                 modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
                             ) { Text("恢复当前课表外观", color = MaterialTheme.colorScheme.error) }
                         }
@@ -568,29 +595,27 @@ private fun SchedulePersonalizationContent(
             message = "将布局改为七列周表，主体配色恢复为墨绿，并清除自定义辅色。当前课表的课程卡、文字和背景会保留。",
             confirmLabel = "恢复通用设置",
             onDismiss = { dialog = null },
-            onConfirm = { onResetGeneral(); dialog = null },
+            onConfirm = {
+                dialog = null
+                onResetGeneral()
+                showResetResult("通用个性化已恢复")
+            },
         )
-        PersonalizationDialog.AppearanceReset -> SapConfirmDialog(
+        PersonalizationDialog.AppearanceReset -> if (canConfirmAppearance) SapConfirmDialog(
             title = "恢复当前课表外观？",
             message = "仅恢复当前课表的课程卡、文字、显示尺寸和背景。全 App 的课表布局、主体配色和自定义辅色会保留。",
             confirmLabel = "恢复当前外观",
             onDismiss = { dialog = null },
             destructive = true,
             onConfirm = {
-                ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
-                val reset = if (fixedWeekStart == null) {
-                    draft.withDefaultPersonalization()
-                } else {
-                    draft.withDefaultPersonalization(defaultQuickScheduleSettings).copy(
-                        weekStartSunday = defaultQuickScheduleSettings.weekStartSunday,
-                        showNowLine = defaultQuickScheduleSettings.showNowLine,
-                        periodsPerDay = defaultQuickScheduleSettings.periodsPerDay,
-                    )
-                }
-                commit(reset)
                 dialog = null
+                val restored = onResetAppearance?.invoke() ?: run {
+                    commit(if (fixedWeekStart == null) settings.withDefaultPersonalization() else settings.withDefaultQuickAppearance())
+                    true
+                }
+                showResetResult(if (restored) "当前课表外观已恢复" else "当前课表已切换，请重新选择")
             },
-        )
+        ) else Unit
         null -> Unit
     }
 }

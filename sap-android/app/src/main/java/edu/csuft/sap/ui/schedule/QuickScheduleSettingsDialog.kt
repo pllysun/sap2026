@@ -91,6 +91,8 @@ internal fun QuickScheduleSettingsDialog(
                     courses = previewContext.courses,
                     selectedWeek = previewContext.selectedWeek,
                     onSave = { updated -> if (identity != null) vm.saveSettings(owner, identity, updated) },
+                    appearanceScope = "$owner/$identity",
+                    onResetAppearance = { identity != null && vm.resetAppearance(owner, identity, settings) },
                     fixedWeekStart = previewContext.fixedWeekStart,
                     onEditPeriodTimes = if (identity != null) ({ showPeriodTimes = true }) else null,
                     periods = previewContext.periods,

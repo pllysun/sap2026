@@ -6,6 +6,10 @@ fun ScheduleRoot.withSyncedWeekend(accountKey: String, syncedTerms: Set<String>)
     val profile = data.profiles.firstOrNull { it.id == data.activeProfileId } ?: return this
     if (profile.kind != ProfileKind.TERM || profile.termValue !in syncedTerms) return this
     val courses = data.termCourses[profile.termValue] ?: return this
+    val showWeekend = courses.any { it.day in 6..7 }
+    if (profile.hasLocalAppearance) {
+        return withUpdatedProfile(accountKey, profile.copy(settings = profile.settings.copy(showWeekend = showWeekend)))
+    }
     val display = displaySettings ?: profile.settings.toDisplaySettings()
-    return withDisplaySettings(display.copy(showWeekend = courses.any { it.day in 6..7 }))
+    return withDisplaySettings(display.copy(showWeekend = showWeekend))
 }

@@ -204,6 +204,7 @@ class ScheduleViewModel : ViewModel() {
             kind = ProfileKind.CUSTOM,
             termValue = p.termValue, // 记下来源学期，副本在三级菜单里挂到对应学年/学期下
             settings = p.settings,
+            hasLocalAppearance = p.hasLocalAppearance,
             customCourses = p.customCourses,
             hiddenSourceIds = p.hiddenSourceIds,
             frozenCourses = frozen,
@@ -233,6 +234,12 @@ class ScheduleViewModel : ViewModel() {
             userPickedWeek = false
         }
         store.updateSettings(account, id, settings)
+    }
+
+    fun resetAppearance(account: String?, profileId: String?): Boolean {
+        if (account == null || profileId == null || account != acc.activeAccount) return false
+        if (activeProfile(account)?.id != profileId) return false
+        return store.resetAppearance(account, profileId)
     }
 
     fun upsertCourse(course: CustomCourse) {
@@ -385,7 +392,7 @@ class ScheduleViewModel : ViewModel() {
         val activeId = data.activeProfileId?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
         val active = profiles.firstOrNull { it.id == activeId }
-        val settings = active?.let { store.effectiveSettings(it.settings) }
+        val settings = active?.let(store::effectiveSettings)
             ?: ScheduleSettings()
         if (account != _state.value.account || activeId != _state.value.activeProfileId) {
             userPickedWeek = false

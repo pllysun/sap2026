@@ -9,6 +9,13 @@ import java.util.UUID
 
 internal val defaultQuickScheduleSettings = ScheduleSettings(showWeekend = true)
 
+internal fun ScheduleSettings.withDefaultQuickAppearance(): ScheduleSettings =
+    withDefaultPersonalization(defaultQuickScheduleSettings).copy(
+        weekStartSunday = defaultQuickScheduleSettings.weekStartSunday,
+        showNowLine = defaultQuickScheduleSettings.showNowLine,
+        periodsPerDay = defaultQuickScheduleSettings.periodsPerDay,
+    )
+
 internal data class PortalWeekSnapshot(
     val courses: List<PortalCourse>,
     val updatedAtMillis: Long,
@@ -108,10 +115,13 @@ internal class QuickScheduleStore(
         account(owner).identities[identity]?.settings
 
     @Synchronized
-    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings): Boolean {
         val account = account(owner)
-        val saved = account.identities[identity] ?: return
-        save(owner, account.copy(identities = account.identities + (identity to saved.copy(settings = settings))))
+        val saved = account.identities[identity] ?: return false
+        if (saved.settings != settings) {
+            save(owner, account.copy(identities = account.identities + (identity to saved.copy(settings = settings))))
+        }
+        return true
     }
 
     @Synchronized

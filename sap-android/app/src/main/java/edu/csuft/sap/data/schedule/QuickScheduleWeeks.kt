@@ -295,11 +295,19 @@ internal class QuickScheduleWeeks(
         checkCurrentWeek(owner)
     }
 
-    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings) {
+    fun saveSettings(owner: String, identity: String, settings: ScheduleSettings): Boolean {
         val current = _state.value
-        if (!isCurrentOwner(owner) || current.owner != owner || current.identity != identity) return
-        store.saveSettings(owner, identity, settings)
+        if (!isCurrentOwner(owner) || current.owner != owner || current.identity != identity) return false
+        if (!store.saveSettings(owner, identity, settings)) return false
         _state.value = current.copy(settings = settings)
+        return true
+    }
+
+    fun resetAppearance(owner: String, identity: String, fallback: ScheduleSettings): Boolean {
+        val current = _state.value
+        if (!isCurrentOwner(owner) || current.owner != owner || current.identity != identity) return false
+        val saved = store.settings(owner, identity) ?: current.settings ?: fallback
+        return saveSettings(owner, identity, saved.withDefaultQuickAppearance())
     }
 
     fun savePeriodTimes(owner: String, identity: String, periods: List<Period>) {

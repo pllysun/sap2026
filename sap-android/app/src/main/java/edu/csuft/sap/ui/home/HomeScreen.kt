@@ -331,6 +331,10 @@ private fun UnifiedPersonalizationHost(
                 }
             },
             fixedWeekStart = previewContext.fixedWeekStart,
+            appearanceScope = "$owner/$identity",
+            onResetAppearance = {
+                owner != null && identity != null && quickScheduleVm.resetAppearance(owner, identity, baseSettings)
+            },
             onEditPeriodTimes = if (owner != null && identity != null) ({ showPeriodTimes = true }) else null,
             periods = previewContext.periods,
             previewSource = previewContext.previewSource,
@@ -349,6 +353,8 @@ private fun UnifiedPersonalizationHost(
             courses = previewContext.courses,
             selectedWeek = previewContext.selectedWeek,
             onSave = scheduleVm::saveSettings,
+            appearanceScope = "${scheduleState.account}/${scheduleState.activeProfileId}",
+            onResetAppearance = { scheduleVm.resetAppearance(scheduleState.account, scheduleState.activeProfileId) },
             fixedWeekStart = previewContext.fixedWeekStart,
             periods = previewContext.periods,
             previewSource = previewContext.previewSource,
