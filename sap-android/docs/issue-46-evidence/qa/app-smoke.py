@@ -31,4 +31,3 @@ back()
 doc=wait("个性化")
 assert "我的" in labels(doc) and "登录学校校园门户" not in labels(doc)
 print("PASS: SAP login invalid → edit → consent decline → sign in; guest permissions; first portal login Back returns to settings",flush=True)
-

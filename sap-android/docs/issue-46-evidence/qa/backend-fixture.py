@@ -75,4 +75,3 @@ class Fixture(BaseHTTPRequestHandler):
     do_GET = do_POST = serve
 
 ThreadingHTTPServer(("127.0.0.1",8081), Fixture).serve_forever()
-

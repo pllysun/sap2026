@@ -57,4 +57,3 @@ class Issue46PortalTransport : Interceptor {
     }
 }
 '''.replace(r'\$','$'),encoding="utf-8")
-

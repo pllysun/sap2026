@@ -76,4 +76,3 @@ if __name__=="__main__":
     for n in doc.iter("node"):
         if n.get("clickable")=="true" or n.get("class")=="android.widget.EditText":
             print(n.get("text"),n.get("content-desc"),n.get("class"),n.get("bounds"),n.get("enabled"))
-

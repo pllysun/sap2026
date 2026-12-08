@@ -20,4 +20,3 @@ for f in sorted(p.glob("*.xml")):
         if label in ('重新登录','绑定','验证','取消','登录','显示密码','获取验证码','没收到？重新发送','同意并使用','暂不使用'):
             checked.append(f'{label}={((x2-x1)/density):.0f}×{((y2-y1)/density):.0f}dp')
     print(f.stem, ', '.join(checked))
-
