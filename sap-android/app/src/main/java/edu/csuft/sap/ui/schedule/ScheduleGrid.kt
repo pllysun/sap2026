@@ -75,6 +75,10 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 private val dividerHeight = 18.dp
+private val restBandColor = Color(0xFFF1EFEB)
+private val restBandRule = Color(0xFFD8D4CD)
+private val restLabelSize = 11.sp
+private val restLabelLineHeight = 13.sp
 private val hairline = Color(0x12000000)
 
 internal data class ScheduleGridRow(val top: Dp, val height: Dp) {
@@ -167,7 +171,7 @@ fun ScheduleGrid(
         maxOf(settings.rowHeightDp.dp, scaledTimeAxis)
     }
     val timeColWidth = settings.sidebarWidthDp.dp
-    val mealGapHeight = with(density) { maxOf(dividerHeight, 11.sp.toDp() + 4.dp) }
+    val mealGapHeight = with(density) { maxOf(dividerHeight, restLabelLineHeight.toDp() + 4.dp) }
     val rows = remember(count, minimumRowHeight, minimumHeight, density, mealGapHeight) {
         scheduleGridRows(count, minimumRowHeight, minimumHeight, density, mealGapHeight)
     }
@@ -230,8 +234,8 @@ fun ScheduleGrid(
                         )
                     }
                 }
-                if (node < count && node == Periods.LUNCH_AFTER_NODE) DividerRow("午休", mealGapHeight)
-                if (node < count && node == Periods.EVENING_AFTER_NODE) DividerRow("晚", mealGapHeight)
+                if (node < count && node == Periods.LUNCH_AFTER_NODE) DividerRow("午休", mealGapHeight, timeColWidth)
+                if (node < count && node == Periods.EVENING_AFTER_NODE) DividerRow("晚间", mealGapHeight, timeColWidth)
             }
         }
         // 密集周表的实际触控区域止于节次与日期的边界，避免扩张后命中相邻课程。
@@ -333,15 +337,28 @@ private fun TimeCell(node: Int, period: Period?, rowHeight: Dp, width: Dp, textS
 }
 
 @Composable
-private fun DividerRow(label: String, height: Dp) {
+private fun DividerRow(label: String, height: Dp, timeColumnWidth: Dp) {
+    val fits = with(LocalDensity.current) { restLabelSize.toDp() * label.length <= timeColumnWidth }
     Box(
         Modifier
             .fillMaxWidth()
             .height(height)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-        contentAlignment = Alignment.Center,
+            .background(restBandColor)
+            .drawBehind {
+                drawLine(restBandRule, Offset(0f, 0.5f), Offset(size.width, 0.5f))
+                drawLine(restBandRule, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f))
+            },
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (fits) label else label.take(1),
+            modifier = Modifier.width(timeColumnWidth).clearAndSetSemantics { contentDescription = label },
+            fontSize = restLabelSize,
+            lineHeight = restLabelLineHeight,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
