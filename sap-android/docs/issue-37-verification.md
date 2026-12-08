@@ -46,4 +46,4 @@ Pixel 6 模拟器，Android 15 / API 35。安装 Debug APK 2.8，初轮构建 20
 
 ## 验收状态
 
-原型评审结论为 C（分组展开）。归档分支为 `codex/issue-37-personalization-prototype`。[Issue #37](https://github.com/pllysun/sap2026/issues/37)
+需求方于 2026-12-08 明确回复「通过」，验收方案为 C（分组展开）。归档分支为 `codex/issue-37-personalization-prototype`。[Issue #37](https://github.com/pllysun/sap2026/issues/37)
