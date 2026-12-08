@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -44,6 +46,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.schedule.CourseTime
@@ -229,16 +234,29 @@ fun ScheduleGrid(
                 if (node < count && node == Periods.EVENING_AFTER_NODE) DividerRow("晚", mealGapHeight)
             }
         }
-        // 课卡层：与背景同样的列结构，卡片在各天列内按偏移绝对定位
-        Row(Modifier.fillMaxSize()) {
-            Spacer(Modifier.width(timeColWidth))
-            for (day in days) {
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    val date = weekDates?.getOrNull(day - 1)
-                    DayCards(
-                        courses.filter { it.day == day }, date, wallDate, now, rows,
-                        settings, periods, highlightedCourseIds, compactText, onCourseClick,
-                    )
+        // 密集周表的实际触控区域止于节次与日期的边界，避免扩张后命中相邻课程。
+        val viewConfiguration = LocalViewConfiguration.current
+        val standardTarget = viewConfiguration.minimumTouchTargetSize
+        val gridTouchTarget = DpSize(
+            width = if (dayWidth < standardTarget.width) 0.dp else standardTarget.width,
+            height = if (minimumRowHeight < standardTarget.height) 0.dp else standardTarget.height,
+        )
+        val gridViewConfiguration = remember(viewConfiguration, gridTouchTarget) {
+            object : ViewConfiguration by viewConfiguration {
+                override val minimumTouchTargetSize = gridTouchTarget
+            }
+        }
+        CompositionLocalProvider(LocalViewConfiguration provides gridViewConfiguration) {
+            Row(Modifier.fillMaxSize()) {
+                Spacer(Modifier.width(timeColWidth))
+                for (day in days) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        val date = weekDates?.getOrNull(day - 1)
+                        DayCards(
+                            courses.filter { it.day == day }, date, wallDate, now, rows,
+                            settings, periods, highlightedCourseIds, compactText, onCourseClick,
+                        )
+                    }
                 }
             }
         }
@@ -438,6 +456,11 @@ private fun CourseCard(
             .fillMaxWidth()
             .offset(y = top)
             .height(height)
+            .clip(RoundedCornerShape(radius + settings.outerSpacingDp.dp))
+            .clickable(role = Role.Button, onClickLabel = "查看课程详情", onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = listOfNotNull(description, status).joinToString("，")
+            }
             .padding(settings.outerSpacingDp.dp)
             .background(bg, shape)
             .courseBorder(settings.borderStyle, fg, radius, shape)
@@ -447,11 +470,7 @@ private fun CourseCard(
                     ongoing -> Modifier.border(2.dp, colors.primary, shape)
                     else -> Modifier
                 },
-            )
-            .clickable(role = Role.Button, onClickLabel = "查看课程详情", onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = listOfNotNull(description, status).joinToString("，")
-            },
+            ),
     ) {
         Column(
             Modifier.fillMaxSize().padding(innerPadding),
@@ -465,7 +484,7 @@ private fun CourseCard(
                 color = fg,
                 lineHeight = (nameSize * 1.18f).sp,
                 maxLines = if (compactText) 2 else 4,
-                overflow = TextOverflow.Ellipsis,
+                overflow = if (compactText) TextOverflow.Clip else TextOverflow.Ellipsis,
                 textAlign = textAlign,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -476,7 +495,7 @@ private fun CourseCard(
                     color = fg,
                     lineHeight = (detailSize * 1.2f).sp,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = if (compactText) TextOverflow.Clip else TextOverflow.Ellipsis,
                     textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
