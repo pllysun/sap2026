@@ -70,6 +70,12 @@ class DesignGalleryActivity : ComponentActivity() {
             it.name.equals(intent.getStringExtra("palette"), ignoreCase = true)
         } ?: SapPalette.Forest
         setContent {
+            if (screen == "week-layouts") {
+                SapTheme(palette) {
+                    WeekLayoutsPreview(intent.getStringExtra("layout"), intent.getStringExtra("scenario"))
+                }
+                return@setContent
+            }
             if (screen.startsWith("shell")) {
                 SapTheme(palette) { ShellPreview(screen.substringAfter('-', "")) }
                 return@setContent

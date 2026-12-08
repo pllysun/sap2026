@@ -120,6 +120,14 @@ private fun CourseDetailItem(
                         Text("（非本周）", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (changeColor != null) {
+                    Text(
+                        "课程有变更",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = changeColor,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 Text(
                     secondLine(course),
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,

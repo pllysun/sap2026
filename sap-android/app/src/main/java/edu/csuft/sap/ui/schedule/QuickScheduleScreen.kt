@@ -482,7 +482,7 @@ private fun QuickScheduleWeekPage(
             },
         ) { minimumHeight ->
             if (state.hasIdentity) {
-                ScheduleGrid(
+                ScheduleWeekLayout(
                     days = days,
                     courses = placed,
                     periodCount = settings.dailyPeriods,

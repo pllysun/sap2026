@@ -225,7 +225,7 @@ fun ScheduleScreen(
                                         }
                                     },
                                 ) { minimumHeight ->
-                                    ScheduleGrid(
+                                    ScheduleWeekLayout(
                                         days = days,
                                         courses = weekCourses,
                                         periodCount = periodCount,

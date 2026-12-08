@@ -142,6 +142,7 @@ internal fun SapScheduleTopBar(
     onShare: () -> Unit,
     onSettings: () -> Unit,
     canShare: Boolean = true,
+    weekSummary: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().background(colors.background)) {
@@ -163,6 +164,10 @@ internal fun SapScheduleTopBar(
                 AppLogo(Modifier.size(24.dp), description = null)
                 Text("软协课表", style = MaterialTheme.typography.titleMedium)
             }
+        }
+        if (weekSummary != null) {
+            weekSummary()
+            return@Column
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
@@ -209,7 +214,7 @@ internal fun SapScheduleTopBar(
     }
 }
 
-private fun scheduleDateRange(dates: List<LocalDate>): String? {
+internal fun scheduleDateRange(dates: List<LocalDate>): String? {
     val first = dates.minOrNull() ?: return null
     val last = dates.maxOrNull() ?: return null
     fun fullDate(date: LocalDate) = "${date.monthValue} 月 ${date.dayOfMonth} 日"

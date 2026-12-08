@@ -102,7 +102,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private val scheduleDayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+internal val scheduleDayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 /** 上半屏实时课表预览，下半屏分类调整个性化参数。 */
 @Composable
@@ -476,7 +476,7 @@ private fun SchedulePreview(
                         today = if (fixedWeekStart != null) LocalDate.now(PORTAL_ZONE) else LocalDate.now(),
                     )
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        ScheduleGrid(
+                        ScheduleWeekLayout(
                             days = days,
                             courses = weekCourses,
                             periodCount = periodCount,
@@ -519,18 +519,20 @@ internal fun ScheduleWeekHeader(
     settings: ScheduleSettings,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    hasPeriodAxis: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val weekdaySize = (12f * settings.cardScale).sp
     val dateSize = (11f * settings.cardScale).sp
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        val columnWidth = (maxWidth - settings.sidebarWidthDp.dp) / days.size.coerceAtLeast(1)
-            val weekdayWidth = with(LocalDensity.current) { weekdaySize.toDp() * 2f }
+        val axisWidth = if (hasPeriodAxis) settings.sidebarWidthDp.dp else 0.dp
+        val columnWidth = (maxWidth - axisWidth) / days.size.coerceAtLeast(1)
+        val weekdayWidth = with(LocalDensity.current) { weekdaySize.toDp() * 2f }
         val abbreviated = columnWidth < weekdayWidth + 4.dp
         Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.width(settings.sidebarWidthDp.dp).height(settings.headerHeightDp.dp),
+                Modifier.width(axisWidth).height(settings.headerHeightDp.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 leadingContent?.invoke()
