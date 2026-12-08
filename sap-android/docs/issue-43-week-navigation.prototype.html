@@ -57,6 +57,8 @@ const dayCourses = day => (courses[day.week] || []).filter(course => course.day 
 const status = (week,items) => !Object.hasOwn(courses,week) ? "未同步" : items.length ? "已同步 · 有课" : "已确认无课";
 const selectDay = (s,week,day) => ({...s,day:{week,day},month:dayAt(week,day).getUTCMonth()});
 function reduce(s,{type,value}) {
+  if(s.detail && type !== "back") return s;
+  if(s.picker && !["pick","today","back","picker"].includes(type)) return s;
   switch(type) {
     case "layout": return {...s,layout:value};
     case "shift": return s.surface === "week" ? {...s,week:s.week+value,picker:false} : s;
@@ -113,8 +115,8 @@ function button(label,type,value,target,disabled=false,pressed) {
   target.append(node);
   return node;
 }
-function courseButton(course,target) {
-  const node=button(course.name+" · "+course.room,"course",course,target);
+function courseButton(course,target,disabled) {
+  const node=button(course.name+" · "+course.room,"course",course,target,disabled);
   node.className="course";
   if(course.changed) node.append(text("span"," · 课程有变更","change"));
 }
@@ -123,6 +125,7 @@ function render() {
   const focus=document.activeElement?.dataset.action;
   const s=state;
   const isWeek=s.surface==="week";
+  const blocked=Boolean(s.detail||s.picker);
   const info=el("state"), free=el("free"), view=el("view");
   const currentCourses=isWeek ? weeklyCourses(s) : s.day ? dayCourses(s.day) : [];
   info.replaceChildren();
@@ -138,18 +141,18 @@ function render() {
   info.append(list);
   free.replaceChildren();
   const layouts=row(free);
-  for(const [key,label] of Object.entries(layoutNames)) button(label,"layout",key,layouts,!isWeek,s.layout===key);
+  for(const [key,label] of Object.entries(layoutNames)) button(label,"layout",key,layouts,!isWeek||blocked,s.layout===key);
   const nav=row(free);
-  button("上一周","shift",-1,nav,!isWeek);
-  button("下一周","shift",1,nav,!isWeek);
-  button("选择教学周","picker",null,nav,!isWeek||!s.calendar,s.picker);
-  button("回到本周","today",null,nav,!isWeek);
-  button("底栏 · 日历","calendar",null,nav);
+  button("上一周","shift",-1,nav,!isWeek||blocked);
+  button("下一周","shift",1,nav,!isWeek||blocked);
+  button("选择教学周","picker",null,nav,!isWeek||!s.calendar||Boolean(s.detail),s.picker);
+  button("回到本周","today",null,nav,!isWeek||Boolean(s.detail));
+  button("底栏 · 日历","calendar",null,nav,blocked);
   button("返回","back",null,nav,isWeek&&!s.detail&&!s.picker);
   const fixture=row(free);
-  button("模拟离线","offline",null,fixture,false,s.offline);
-  button("模拟登录失效","expired",null,fixture,false,s.expired);
-  button("模拟缺校历","schoolCalendar",null,fixture,false,!s.calendar);
+  button("模拟离线","offline",null,fixture,blocked,s.offline);
+  button("模拟登录失效","expired",null,fixture,blocked,s.expired);
+  button("模拟缺校历","schoolCalendar",null,fixture,blocked,!s.calendar);
   if(s.picker) {
     const choices=row(free);
     for(let w=-7;w<=2;w++) button("第 "+(w+8)+" 周","pick",w,choices,false,s.week===w);
@@ -157,8 +160,8 @@ function render() {
   view.replaceChildren();
   if(isWeek) {
     const scroll=row(view);
-    button("定位上午","position","上午",scroll,false,position(s)==="上午");
-    button("定位晚课","position","晚课",scroll,false,position(s)==="晚课");
+    button("定位上午","position","上午",scroll,blocked,position(s)==="上午");
+    button("定位晚课","position","晚课",scroll,blocked,position(s)==="晚课");
     const days=text("div","","days "+s.layout);
     days.onpointerdown=event=>days.dataset.start=event.clientX;
     days.onpointerup=event=>{
@@ -170,10 +173,10 @@ function render() {
     weekdays.forEach((weekday,day)=>{
       const cell=text("div","","day");
       const date=dayAt(s.week,day);
-      const dateButton=button(String(date.getUTCDate()),"day",day,cell);
+      const dateButton=button(String(date.getUTCDate()),"day",day,cell,blocked);
       dateButton.append(text("span"," 周"+weekday,"weekday"));
       dateButton.setAttribute("aria-label",dayLabel(s.week,day)+" · 查看当天");
-      weeklyCourses(s).filter(course=>course.day===day).forEach(course=>courseButton(course,cell));
+      weeklyCourses(s).filter(course=>course.day===day).forEach(course=>courseButton(course,cell,blocked));
       days.append(cell);
     });
     view.append(days);
@@ -192,10 +195,10 @@ function render() {
     view.append(month);
   } else {
     const controls=row(view);
-    if(s.surface==="calendar") button("月历","month",null,controls);
+    if(s.surface==="calendar") button("月历","month",null,controls,blocked);
     const dayTitle=text("h2",dayLabel(s.day.week,s.day.day));
     view.append(dayTitle);
-    currentCourses.forEach(course=>courseButton(course,view));
+    currentCourses.forEach(course=>courseButton(course,view,blocked));
     if(!currentCourses.length) view.append(text("p",status(s.day.week,currentCourses),"hint"));
   }
   if(s.detail){
