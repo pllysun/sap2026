@@ -165,12 +165,16 @@ internal fun SapScheduleTopBar(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("课表", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.semantics { heading() })
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "课表",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.semantics { heading() },
+                )
                 scheduleDateRange(visibleDates)?.let {
                     Text(it.withSapDateDigits(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
@@ -182,19 +186,23 @@ internal fun SapScheduleTopBar(
                     onClick = onWeekClick,
                 )
                 val shape = MaterialTheme.shapes.small
-                Row(
-                    Modifier.widthIn(max = 144.dp).heightIn(min = 48.dp).clip(shape)
-                        .background(colors.secondaryContainer).then(action).padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Box(
+                    Modifier.widthIn(max = 144.dp).heightIn(min = 48.dp).clip(shape).then(action),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        (if (title == "课表") "选周" else title).withSapDateDigits(),
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onSecondaryContainer,
-                    )
-                    if (showPicker) Icon(AppIcons.DropDown, null, Modifier.size(18.dp), tint = colors.onSecondaryContainer)
+                    Row(
+                        Modifier.background(colors.secondaryContainer, shape).padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            (if (title == "课表") "选周" else title).withSapDateDigits(),
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSecondaryContainer,
+                        )
+                        if (showPicker) Icon(AppIcons.DropDown, null, Modifier.size(18.dp), tint = colors.onSecondaryContainer)
+                    }
                 }
             }
         }
