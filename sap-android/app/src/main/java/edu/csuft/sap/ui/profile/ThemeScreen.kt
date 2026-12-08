@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.icons.ChevronIcon
 import edu.csuft.sap.ui.theme.ThemeState
@@ -166,7 +168,9 @@ internal fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDis
     var hexInput by rememberSaveable { mutableStateOf<String?>(null) }
     val validRgb = hexInput?.let(::parseRgbHex)
     val invalidHex = hexInput != null && validRgb == null
-    val compactHeight = LocalConfiguration.current.screenHeightDp <= 420
+    val configuration = LocalConfiguration.current
+    val compactHeight = configuration.screenHeightDp <= 420
+    val sideBySide = compactHeight && configuration.screenWidthDp >= 600
 
     fun updateColorFromHex(text: String) {
         hexInput = text
@@ -197,29 +201,44 @@ internal fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDis
             )
         }
     }
+    val spectrum: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp)) {
+            SatValPanel(
+                hue = hue, sat = sat, value = value,
+                onChange = { s, v -> hexInput = null; sat = s; value = v },
+                modifier = Modifier.fillMaxWidth().height(if (compactHeight) 72.dp else 104.dp),
+            )
+            HueBar(
+                hue = hue,
+                onChange = { hexInput = null; hue = it },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            )
+        }
+    }
 
     AlertDialog(
-        modifier = Modifier.imePadding(),
+        modifier = if (sideBySide) {
+            Modifier.widthIn(max = 552.dp).fillMaxWidth().imePadding()
+        } else {
+            Modifier.imePadding()
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = !sideBySide),
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
         title = { Text("取色盘", Modifier.semantics { heading() }) },
         text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (compactHeight) hexField()
-                SatValPanel(
-                    hue = hue, sat = sat, value = value,
-                    onChange = { s, v -> hexInput = null; sat = s; value = v },
-                    modifier = Modifier.fillMaxWidth().height(if (compactHeight) 72.dp else 104.dp),
-                )
-                HueBar(
-                    hue = hue,
-                    onChange = { hexInput = null; hue = it },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                )
-                if (!compactHeight) hexField()
+            val scrollable = Modifier.verticalScroll(rememberScrollState())
+            if (sideBySide) {
+                Row(scrollable, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.weight(1f)) { hexField() }
+                    Box(Modifier.weight(1f)) { spectrum() }
+                }
+            } else {
+                Column(scrollable, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (compactHeight) hexField()
+                    spectrum()
+                    if (!compactHeight) hexField()
+                }
             }
         },
         confirmButton = {
