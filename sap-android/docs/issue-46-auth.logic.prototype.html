@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAP2026 三类账号 · #46 验收原型</title>
+<style>
+:root { color-scheme: light; color:#252d28; background:#faf8f3; font: 16px/1.55 system-ui,sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; }
+main { width:min(100% - 32px, 920px); margin:32px auto 64px; }
+h1 { font-size:clamp(1.8rem, 5vw, 2.55rem); margin:0; }
+h2 { margin:0 0 10px; font-size:1.2rem; }
+p { margin:8px 0 16px; max-width:66ch; }
+section { background:#fffdf9; border:1px solid #d8ded7; border-radius:16px; margin:20px 0; padding:clamp(15px,3vw,24px); }
+dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 195px),1fr)); gap:12px 20px; margin:16px 0 0; }
+dt { color:#48544d; font-size:.93rem; } dd { margin:2px 0 0; font-weight:600; overflow-wrap:anywhere; }
+#notice { background:#e4efe8; border-radius:10px; padding:10px 14px; margin:0; }
+.actions { display:flex; flex-wrap:wrap; gap:8px; }
+button { min-height:48px; font:inherit; text-align:left; padding:8px 13px; border:1px solid #7b9085; border-radius:10px; background:#fffdf9; color:#254437; cursor:pointer; }
+button:hover { background:#ebf3ed; }
+button[aria-selected="true"], button.primary { background:#256455; border-color:#256455; color:white; }
+button:focus-visible { outline:3px solid #256455; outline-offset:3px; }
+button:disabled { color:#56625c; border-color:#c4cec6; background:#f0f1eb; cursor:default; }
+ol { margin:12px 0; padding-left:24px; } li { margin-block:8px; }
+</style>
+</head>
+<body>
+<main>
+<h1>三类账号怎么各自登录？</h1>
+<p>这是 #46 的可操作逻辑原型。试着输错、改输入、取消或重登，观察当前页面、课表缓存和教务入口是否仍属于原来的账号。所有输入和服务结果均为内存样例。</p>
+<section aria-labelledby="state-title">
+<h2 id="state-title">当前状态</h2>
+<p id="notice" role="status"></p>
+<dl id="state"></dl>
+</section>
+<section aria-labelledby="free-title">
+<h2 id="free-title">自由操作</h2>
+<div class="actions" id="free"></div>
+</section>
+<section aria-labelledby="guided-title">
+<h2 id="guided-title">引导验收</h2>
+<div class="actions" id="tabs" role="tablist" aria-label="验收场景"></div>
+<div id="walkthrough" role="tabpanel" tabindex="0"></div>
+</section>
+</main>
+<script>
+const initial = () => ({
+  route:'app', from:'login', sap:'none', portal:'none', academic:'none',
+  consent:false, mode:'class', method:'password', code:false, cache:false,
+  retry:false, status:'等待操作。'
+});
+const changed = (state, status, edits = {}) => ({ ...state, ...edits, status });
+const leave = (state, message) => changed(state, message, {route:state.from, retry:false, code:false});
+function transition(s, action) {
+  switch (action) {
+    case 'reset': return initial();
+    case 'app-fail': if (s.route === 'app') return changed(s,'SAP2026 学号或密码错误。修改后可重试。',{retry:true}); break;
+    case 'edit': if (['app','portal','bind','mfa'].includes(s.route)) return changed(s, s.route === 'portal' && s.method === 'sms'
+      ? '已更换手机号，请为新号码重新获取验证码。' : '已修改当前表单，清除上一次错误。',{retry:false,code:false}); break;
+    case 'guest': case 'member':
+      if (s.route === 'app') return changed(s,'账号校验通过，请确认 App 隐私协议。',{route:'app-consent',nextSap:action,retry:false});
+      break;
+    case 'app-approve':
+      if (s.route === 'app-consent') return changed(s,'SAP2026 登录成功。',{sap:s.nextSap,consent:s.nextSap === 'member',route:'home',from:'home',nextSap:undefined}); break;
+    case 'quick':
+      if (s.sap !== 'none' && s.route === 'home') {
+        if (s.portal !== 'none') return changed(s,'已使用所选学生身份打开快速课表。',{mode:'quick',route:'week'});
+        return changed(s,'首次打开快速课表，先登录学校校园门户。',{route:'portal',from:'home',method:'password',code:false});
+      } break;
+    case 'expire':
+      if (s.route === 'week' && s.portal === 'active') return changed(s,s.cache?'门户登录已失效。仍显示当前学生缓存。':'门户登录已失效。本周尚未同步。',{portal:'expired'});
+      break;
+    case 'drop-cache':
+      if (s.route === 'week') return changed(s,'当前浏览周没有已同步数据。',{cache:false}); break;
+    case 'relogin':
+      if (s.route === 'week' && s.portal === 'expired') return changed(s,'重新登录默认打开手机号入口。',{route:'portal',from:'week',method:'sms',code:false,retry:false}); break;
+    case 'toggle':
+      if (s.route === 'portal') return changed(s,'已切换登录方式，旧验证码与错误已清除。',{method:s.method === 'sms'?'password':'sms',code:false,retry:false}); break;
+    case 'send':
+      if (s.route === 'portal' && s.method === 'sms') return changed(s,'已为当前手机号获取验证码。',{code:true,retry:false}); break;
+    case 'portal-fail':
+      if (s.route === 'portal' && (s.method === 'password' || s.code)) return changed(s,'门户验证失败。请修改后重试。',{retry:true}); break;
+    case 'portal-ok':
+      if (s.route === 'portal' && (s.method === 'password' || s.code)) return changed(s,'学校门户确认学生身份，回到本周并同步课表。',{portal:'active',route:'week',mode:'quick',cache:true,code:false,retry:false}); break;
+    case 'grant':
+      if (s.sap === 'guest' && ['home','week'].includes(s.route)) return changed(s,'当前 SAP2026 账号刚获得教务权限，需要另行确认教务协议。',{sap:'member'});
+      break;
+    case 'grades':
+      if (s.sap === 'member' && ['home','week'].includes(s.route)) {
+        const from = s.route;
+        if (s.mode !== 'quick') return changed(s,'从模式入口选择教务课表。',{route:s.consent?(s.academic === 'bound'?'grade':'bind'):'academic-consent',from});
+        return changed(s,'打开快速课表中的成绩入口。',{route:s.consent?(s.academic === 'bound'?'grade':'bind'):'academic-consent',from});
+      } break;
+    case 'academic-approve':
+      if (s.route === 'academic-consent') return changed(s,'已确认教务协议，请继续绑定教务账号。',{consent:true,route:s.academic === 'bound'?'grade':'bind'}); break;
+    case 'bind-fail':
+      if (s.route === 'bind') return changed(s,'教务账号验证失败。请修改后重试。',{retry:true}); break;
+    case 'bind-submit':
+      if (s.route === 'bind') return changed(s,'教务已发送短信，请完成教务二次验证。',{route:'mfa',retry:false}); break;
+    case 'jw-fail':
+      if (s.route === 'mfa') return changed(s,'教务短信验证码错误或失效，可修改或重新发送。',{retry:true}); break;
+    case 'jw-resend':
+      if (s.route === 'mfa') return changed(s,'教务验证码已重新发送。',{retry:false}); break;
+    case 'jw-ok':
+      if (s.route === 'mfa') return changed(s,'教务绑定成功，进入成绩。',{academic:'bound',route:'grade',retry:false}); break;
+    case 'cancel':
+      if (s.route === 'app-consent') return changed(s,'已返回 SAP2026 登录。',{route:'app',nextSap:undefined});
+      if (['portal','academic-consent','bind','mfa','grade'].includes(s.route)) return leave(s,'已返回打开前的页面。');
+      break;
+  }
+  return changed(s,'当前页面没有这项操作。');
+}
+</script>
+<script>
+const labels={
+  'app-fail':'提交错误的 App 密码',edit:'修改当前输入','guest':'用游客账号校验通过','member':'用可查教务账号校验通过',
+  'app-approve':'同意 App 协议','quick':'打开快速课表','expire':'模拟门户会话失效','drop-cache':'浏览尚未同步的周',
+  relogin:'重新登录门户',grant:'模拟游客后续获得教务权限',toggle:'切换门户账号密码 / 短信',send:'获取门户验证码','portal-fail':'模拟门户校验失败',
+  'portal-ok':'完成门户校验',grades:'尝试进入教务功能','academic-approve':'同意教务协议','bind-fail':'模拟教务绑定失败',
+  'bind-submit':'提交教务账号，进入二次验证','jw-fail':'提交错误教务短信码','jw-resend':'重发教务验证码','jw-ok':'验证并完成教务绑定',
+  cancel:'取消 / 返回',reset:'重置'
+};
+const scenes=[
+  ['SAP2026 登录','输错密码后修改，取消一次协议，再完成游客登录。游客能打开快速课表，尝试教务入口时仍留在首页。',
+    ['app-fail','edit','guest','cancel','guest','app-approve','grades','quick','cancel']],
+  ['门户重登','先同步课表，再让门户会话失效。用手机号重登，输入失败后改号，确认旧短信码失效。取消时缓存仍在。',
+    ['guest','app-approve','quick','portal-ok','expire','relogin','send','portal-fail','edit','portal-ok','cancel','relogin','send','portal-ok']],
+  ['教务授权','游客登录后获开教务权限，在快速课表里打开成绩。取消一次协议，再授权。测试绑定失败、取消验证、重发验证码与成功。',
+    ['guest','app-approve','quick','portal-ok','grant','grades','cancel','grades','academic-approve','bind-fail','edit','bind-submit','cancel','grades','bind-submit','jw-fail','jw-resend','jw-ok']],
+  ['尚未同步','先进入快速课表，再翻到没有缓存的周。会话失效时提示重登，未同步状态仍然可辨认。',
+    ['guest','app-approve','quick','portal-ok','drop-cache','expire','relogin','cancel']]
+];
+const routes={app:'SAP2026 登录','app-consent':'App 隐私协议',home:'首页',portal:'校园门户登录',week:'快速课表','academic-consent':'教务隐私协议',bind:'绑定教务账号',mfa:'教务短信二次验证',grade:'成绩'};
+let state=initial(), active=0, step=0;
+const byId=id=>document.getElementById(id);
+function renderState() {
+  const entries = [
+    ['当前页面',routes[state.route]],['SAP2026 账号',({none:'未登录',guest:'游客',member:'可查教务'})[state.sap]],
+    ['校园门户学生会话',({none:'未登录',active:'有效',expired:'已失效'})[state.portal]],
+    ['门户表单',state.route === 'portal' ? (state.method === 'sms' ? (state.code?'短信 · 已获取验证码':'短信 · 待获取验证码') : '学校账号密码') : '已关闭'],
+    ['教务隐私授权',state.consent?'已同意':'未同意'],['教务账号',state.academic === 'bound'?'已绑定':'未绑定'],
+    ['成绩入口',state.sap === 'member' && state.mode === 'quick'?'显示':'隐藏'],
+    ['当前周缓存',state.cache?'可查看':'无已同步课表'],['当前表单反馈',state.retry?'验证失败，可重试':'无待处理错误']
+  ];
+  byId('notice').textContent=state.status;
+  byId('state').replaceChildren(...entries.map(([key,value])=>{
+    const group=document.createElement('div');
+    const title=document.createElement('dt'); title.textContent=key;
+    const detail=document.createElement('dd'); detail.textContent=value;
+    group.append(title,detail); return group;
+  }));
+}
+function button(label, click) {
+  const el=document.createElement('button');
+  el.type='button'; el.textContent=label; el.onclick=click; return el;
+}
+function renderSteps(restoreFocus=false) {
+  const [,description,actions]=scenes[active];
+  const area=byId('walkthrough'); area.setAttribute('aria-labelledby','walk-'+active);
+  const intro=document.createElement('p'); intro.textContent=description;
+  const start=button('从头运行该场景',()=>{state=initial();step=0;renderState();renderSteps(true);});
+  const list=document.createElement('ol');
+  let next;
+  actions.forEach((action,index)=>{
+    const item=document.createElement('li');
+    const control=button((index<step?'已执行 · ':'')+labels[action],()=>{
+      state=transition(state,action); step++; renderState(); renderSteps(true);
+    });
+    control.disabled=index!==step;
+    if(index===step){next=control;control.className='primary';control.setAttribute('aria-current','step');}
+    item.append(control); list.append(item);
+  });
+  area.replaceChildren(intro,start,list);
+  if (restoreFocus) (next||start).focus({preventScroll:true});
+}
+const tabs=scenes.map(([name],index)=>{
+  const tab=button(name,()=>{
+    active=index;step=0;state=initial();
+    tabs.forEach((el,i)=>{el.setAttribute('aria-selected',String(i===active));el.tabIndex=i===active?0:-1;});
+    renderState();renderSteps();tab.focus();
+  });
+  tab.id='walk-'+index;tab.setAttribute('role','tab');tab.setAttribute('aria-controls','walkthrough');tab.setAttribute('aria-selected',String(index===0));tab.tabIndex=index===0?0:-1;
+  tab.onkeydown=event=>{
+    const target={ArrowLeft:(active+tabs.length-1)%tabs.length,ArrowRight:(active+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+    if(target!==undefined){event.preventDefault();tabs[target].click();}
+  };
+  return tab;
+});
+byId('tabs').append(...tabs);
+byId('free').append(...Object.entries(labels).map(([action,label])=>button(label,()=>{
+  state=transition(state,action);step=0;renderState();renderSteps();
+})));
+renderState();renderSteps();
+</script>
+</body>
+</html>
