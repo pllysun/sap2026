@@ -100,7 +100,7 @@ internal fun PersonalizationWeekPreview(
                 }
             }
         } else {
-            Box(Modifier.fillMaxWidth().heightIn(max = 196.dp).clip(MaterialTheme.shapes.extraSmall)) {
+            Box(Modifier.fillMaxWidth().heightIn(max = 244.dp).clip(MaterialTheme.shapes.extraSmall)) {
                 ScheduleBackgroundLayer(settings, Modifier.matchParentSize())
                 key(layout, source, week, fixedWeekStart) {
                     when (layout) {
