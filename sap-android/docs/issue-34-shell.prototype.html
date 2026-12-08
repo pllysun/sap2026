@@ -1,0 +1,314 @@
+<!doctype html>
+<!-- Throwaway UI prototype for #34. Compare where the same B-style shell places page title, feedback and primary controls. The preselected B variant mirrors the Compose candidate. -->
+<html lang="zh-CN" data-variant="B">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>软协课表 · #34 验收原型</title>
+<style>
+  :root{color-scheme:light;--bg:#faf8f3;--paper:#fffefa;--ink:#243b35;--muted:#4d625a;--line:#d6ddd1;--field:#f0efe8;--accent:#256455;--selected:#eaf1ec;--error:#a13731;--work:#eaece6;font-family:system-ui,"Microsoft YaHei",sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--work);color:var(--ink);line-height:1.5}
+  button,input,select{font:inherit;color:inherit}
+  h1,h2,h3,p{margin:0}
+  button{border:0;background:none;cursor:pointer;min-height:48px}
+  button,select,input{touch-action:manipulation}
+  button:disabled{cursor:default;color:#616861;background:#e5e7df}
+  button:not(:disabled):active{background:color-mix(in srgb,var(--accent) 16%,var(--paper))}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  [hidden]{display:none!important}
+  svg{width:24px;height:24px;flex:none;vertical-align:middle}
+  .workspace{width:min(100% - 32px,990px);margin:auto;min-height:100dvh;padding:36px 0 102px;display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:44px;align-items:start}
+  .review h1{font-size:clamp(1.45rem,3vw,2rem);font-weight:650;line-height:1.25}
+  .review>p{margin-top:12px;color:var(--muted);max-width:27ch;font-size:.94rem}
+  .controls{display:grid;gap:12px;margin-top:24px}
+  .controls label{display:grid;gap:5px;font-size:.86rem;font-weight:650}
+  select{width:100%;min-height:48px;border:1px solid #808b7c;border-radius:8px;background:#f8f9f5;padding:8px 12px}
+  output{display:block;margin-top:18px;color:var(--muted);font-size:.8rem;overflow-wrap:anywhere}
+  .device{--size:405px;width:min(100%,var(--size));justify-self:center;background:var(--bg);border:1px solid #b8c1b6;border-radius:27px;min-width:0;display:grid;grid-template-rows:auto 1fr auto;min-height:min(760px,90dvh);overflow:clip;font-size:var(--device-font,1rem)}
+  .device.narrow{--size:320px}
+  .device.large-text{--device-font:1.38rem}
+  .top{background:var(--paper);border-bottom:1px solid var(--line);min-height:58px;display:flex;gap:4px;align-items:center;padding:4px 8px}
+  .top h2,.week-title{flex:1;min-width:0;font-size:1.2em;font-weight:650;line-height:1.3}
+  .top h2{padding-inline:8px}
+  .week-title{display:flex;gap:4px;align-items:center;justify-content:center;padding-inline:4px}
+  .icon-button{width:48px;flex:none;border-radius:99px;display:grid;place-items:center}
+  .icon-button:disabled{background:none;color:#788278}
+  .date-strip{list-style:none;padding:6px 10px;margin:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--paper);border-bottom:1px solid var(--line)}
+  .date-strip li{display:grid;justify-items:center;gap:1px;min-width:0;font-size:.72em;color:var(--muted);padding:3px 0}
+  .date-strip .today{background:var(--selected);border-radius:8px;color:var(--ink);font-weight:700}
+  .numeral,.date-strip strong,.weeks button{font-family:Georgia,"Noto Serif",serif;font-variant-numeric:lining-nums tabular-nums}
+  .date-strip strong{font-size:1.24em;font-weight:650}
+  .screen{display:flex;flex-direction:column;min-width:0}
+  .content{padding:16px;display:flex;flex-direction:column;gap:12px}
+  .content h3{font-size:.94em;font-weight:650}
+  .paper,.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;min-width:0}
+  .stack{padding:14px;display:grid;gap:12px}
+  .entry{padding:12px;display:flex;width:100%;align-items:center;gap:10px;text-align:start;border-radius:8px;overflow-wrap:anywhere}
+  .entry+.entry{border-top:1px solid var(--line);border-radius:0 0 8px 8px}
+  .entry span{flex:1;min-width:0}
+  .entry small{display:block;font-size:.8em;color:var(--muted);margin-top:3px}
+  .entry .changed{color:var(--error);font-weight:650;margin-top:5px}
+  .panel{text-align:center;padding:22px 16px;display:grid;justify-items:center;gap:8px;overflow-wrap:anywhere}
+  .panel p{font-size:.88em;color:var(--muted)}
+  .panel.error h3,.error-text{color:var(--error)}
+  .error-text{font-size:.78em}
+  .primary,.outline,.plain{border-radius:12px;padding:7px 16px;font-weight:650}
+  .primary{background:var(--accent);color:white;width:100%}
+  .primary:not(:disabled):active{background:color-mix(in srgb,var(--accent) 86%,black)}
+  .primary[aria-busy=true]{background:var(--selected);color:var(--ink)}
+  .outline{border:1px solid var(--muted);color:var(--accent);background:var(--paper)}
+  .plain{color:var(--accent)}
+  .field{display:grid;gap:5px;font-size:.94em}
+  .field input{min-height:54px;width:100%;border:1px solid var(--muted);border-radius:12px;background:var(--field);padding:9px 12px}
+  .field input:focus{border-color:var(--accent);background:var(--paper)}
+  .field input[aria-invalid=true]{border-color:var(--error)}
+  .field input:disabled{opacity:.65}
+  .spinner{display:inline-block;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .75s linear infinite;vertical-align:-.13em;margin-inline-end:5px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-height:76px;padding:5px 6px max(8px,env(safe-area-inset-bottom));gap:3px;border-top:1px solid var(--line);background:var(--paper)}
+  .nav button{padding:5px 1px;border-radius:12px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:.75em;color:var(--muted);line-height:1.2}
+  .nav .pill{display:grid;place-items:center;width:min(56px,100%);height:28px;border-radius:20px}
+  .nav [aria-current=page]{font-weight:700;color:var(--ink)}
+  .nav [aria-current=page] .pill{background:var(--selected)}
+  .switcher{position:fixed;z-index:1;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:#1d352b;color:white;border-radius:30px;padding:0 3px;box-shadow:0 6px 18px #121c1944;white-space:nowrap}
+  .switcher span{min-width:9em;text-align:center;font-size:.85rem}
+  .switcher button:focus-visible{outline-color:white;outline-offset:-4px}
+  .switcher button:not(:disabled):active{background:#385546}
+  dialog{max-width:min(420px,calc(100% - 32px));max-height:85dvh;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:24px;padding:20px;overflow:auto}
+  dialog::backdrop{background:#18251c80}
+  dialog h2{font-size:1.24em;line-height:1.35;margin-bottom:10px}
+  .dialog-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .dialog-actions button{width:auto}
+  .weeks{display:grid;grid-template-columns:repeat(3,minmax(48px,1fr));gap:8px}
+  .weeks button{border-radius:8px;border:1px solid var(--line)}
+  .weeks button[aria-pressed=true]{color:white;background:var(--accent)}
+  html[data-variant=A] .device{background:var(--paper)}
+  html[data-variant=A] .paper,html[data-variant=A] .panel{border:0;border-radius:0}
+  html[data-variant=A] .content{padding:8px 16px}
+  html[data-variant=A] .panel{justify-items:start;text-align:start;padding:16px 0}
+  html[data-variant=A] .stack{padding:12px 0}
+  html[data-variant=A] .entry{padding-inline:0}
+  html[data-variant=C] .summary{background:var(--selected);padding:14px 16px;border-bottom:1px solid var(--line);display:grid;gap:7px}
+  html[data-variant=C] .content{padding-top:24px}
+  html[data-variant=C] .content .stack{border:0;background:none;padding:0}
+  html[data-variant=C] .dock{margin-top:auto;padding:10px 16px;background:var(--paper);border-top:1px solid var(--line)}
+  @media(max-width:760px){
+    .workspace{display:flex;flex-direction:column;gap:22px;width:min(100% - 24px,450px);padding-top:18px}
+    .review{width:100%}.review>p{max-width:none}.controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+    .device{align-self:center;min-height:640px}
+  }
+  @media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+</style>
+<main class="workspace">
+  <section class="review" aria-labelledby="review-title">
+    <h1 id="review-title">B 版原生外壳</h1>
+    <p>#34 验收原型。用样例比较顶栏、底栏、表单和反馈。B 对应本次 Compose 实现。</p>
+    <div class="controls">
+      <label>示例状态
+        <select id="scenario">
+          <option value="normal">常态</option><option value="form">表单与焦点</option><option value="disabled">禁用</option>
+          <option value="loading">加载</option><option value="error">错误与重试</option><option value="success">成功反馈</option><option value="empty">空状态</option><option value="dialog">确认弹窗</option>
+        </select>
+      </label>
+      <label>屏宽
+        <select id="width"><option value="regular">常规 · 405</option><option value="narrow">窄屏 · 320</option></select>
+      </label>
+      <label>字体
+        <select id="scale"><option value="normal">标准</option><option value="large">放大</option></select>
+      </label>
+      <label>配色
+        <select id="palette"><option value="forest">墨绿</option><option value="mist">雾蓝</option><option value="clay">陶橙</option></select>
+      </label>
+    </div>
+    <output id="current" aria-live="polite"></output>
+  </section>
+  <section class="device" id="device" aria-label="软协课表预览"></section>
+</main>
+<nav class="switcher" aria-label="原型结构对照">
+  <button class="icon-button" id="previous" aria-label="上一个版本"></button>
+  <span id="variant-label"></span>
+  <button class="icon-button" id="next" aria-label="下一个版本"></button>
+</nav>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<script>
+  const $ = id => document.getElementById(id);
+  const icons = {"Back": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M20 12H4M10 6L4 12L10 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ArrowRight": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 12H20M14 6L20 12L14 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Share": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 12V17A3 3 0 0 0 11 20H18A3 3 0 0 0 21 17V12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M3 12C3 7 7 6 12 6H15M11 2L15 6L11 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Settings": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 7H7M12 7H20M4 17H12M17 17H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M7 7A2.5 2.5 0 1 0 12 7A2.5 2.5 0 1 0 7 7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M12 17A2.5 2.5 0 1 0 17 17A2.5 2.5 0 1 0 12 17Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "DropDown": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 9.5L12 14.5L17 9.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Calendar": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 3V6M16 3V6M4 9H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 13H8.1M12 13H12.1M16 13H16.1M8 17H8.1M12 17H12.1M16 17H16.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "CalendarFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z M6 8H18V9.5H6Z M7 12H9V14H7Z M11 12H13V14H11Z M15 12H17V14H15Z M7 16H9V18H7Z M11 16H13V18H11Z M15 16H17V18H15Z\" fill=\"currentColor\" fill-rule=\"evenodd\"/><path d=\"M8 3V5.5M16 3V5.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Schedule": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 3V6M16 3V6M4 9H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 12.5V17M12 12.5H16M12 16.5H16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ScheduleFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z M6 8H18V9.5H6Z M7 12H9V17.5H7Z M11.5 12H17V14H11.5Z M11.5 15.5H17V17.5H11.5Z\" fill=\"currentColor\" fill-rule=\"evenodd\"/><path d=\"M8 3V5.5M16 3V5.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Grades": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 4V18A2 2 0 0 0 6 20H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 15V12M13 15V8M18 15V4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "GradesFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6.7 12A1.3 1.3 0 0 1 9.3 12V15A1.3 1.3 0 0 1 6.7 15Z\" fill=\"currentColor\"/><path d=\"M11.7 8A1.3 1.3 0 0 1 14.3 8V15A1.3 1.3 0 0 1 11.7 15Z\" fill=\"currentColor\"/><path d=\"M16.7 4A1.3 1.3 0 0 1 19.3 4V15A1.3 1.3 0 0 1 16.7 15Z\" fill=\"currentColor\"/><path d=\"M4 4V18A2 2 0 0 0 6 20H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Profile": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8.5 7.5A3.5 3.5 0 1 0 15.5 7.5A3.5 3.5 0 1 0 8.5 7.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M5 20V18.5A4.5 4.5 0 0 1 9.5 14H14.5A4.5 4.5 0 0 1 19 18.5V20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ProfileFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 7.5A4 4 0 1 0 16 7.5A4 4 0 1 0 8 7.5Z\" fill=\"currentColor\"/><path d=\"M4.5 20V18.5A5 5 0 0 1 9.5 13.5H14.5A5 5 0 0 1 19.5 18.5V20A1 1 0 0 1 18.5 21H5.5A1 1 0 0 1 4.5 20Z\" fill=\"currentColor\"/></svg>", "Palette": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 3A9 9 0 1 0 12 21H13A2 2 0 0 0 14.5 17.5A2 2 0 0 1 16 14H18A3 3 0 0 0 21 11C21 6.5 17 3 12 3Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M7 10H7.1M10 6.5H10.1M15 6.5H15.1M6.5 14.5H6.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ChevronRight": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M9.5 6.5L15 12L9.5 17.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"};
+  const icon = name => icons[name] || "";
+  const variants = { A: "平铺列表", B: "原生外壳", C: "状态优先" };
+  const tabs = { Calendar: "日历", Schedule: "课表", Grades: "成绩", Profile: "我的" };
+  const query = new URLSearchParams(location.search);
+  const state = { variant: Object.hasOwn(variants, query.get("variant")) ? query.get("variant") : "B",
+    tab: "Schedule", mode: "normal", week: 15, value: "" };
+  const theme = {
+    forest: ["#faf8f3","#fffefa","#243b35","#4d625a","#256455","#eaf1ec"],
+    mist: ["#f5f7fb","#fdfdff","#2c3a4b","#506176","#416187","#e7eef8"],
+    clay: ["#fbf7f1","#fffdf9","#44372d","#65574b","#865338","#f4e9dc"]
+  };
+  const device = $("device"), dialog = $("dialog");
+  function button(action, label, glyph, isDisabled = false) {
+    return '<button class="icon-button" data-action="' + action + '" aria-label="' + label + '"' +
+      (isDisabled ? " disabled" : "") + ">" + icon(glyph) + "</button>";
+  }
+  function header(inForm) {
+    if (inForm) return '<header class="top">' + button("back", "返回", "Back") + "<h2>账号表单</h2></header>";
+    if (state.tab !== "Schedule") return '<header class="top"><h2>' + tabs[state.tab] + "</h2></header>";
+    return '<header class="top">' + button("share", "分享课表", "Share", true) +
+      '<button class="week-title" data-action="weeks" aria-label="选择教学周">第 <span class="numeral">' +
+      state.week + "</span> 周 " + icon("DropDown") + "</button>" +
+      button("form", "课表设置", "Settings") + "</header>";
+  }
+  function dates() {
+    const names = ["一","二","三","四","五","六","日"];
+    return '<ol class="date-strip" aria-label="本周日期">' + names.map((name,i) => {
+      const day = new Date(Date.UTC(2026,11,7+i+(state.week-15)*7));
+      const today = day.getUTCDate() === 8 && state.week === 15;
+      return '<li' + (today ? ' class="today" aria-current="date"' : '') + '><span>周' + name +
+        '</span><strong>' + day.getUTCDate() + '</strong></li>';
+    }).join("") + "</ol>";
+  }
+  function row(label, detail, action, glyph, changed = false) {
+    return '<button class="entry" data-action="' + action + '">' + icon(glyph) +
+      "<span>" + label + (detail ? "<small>" + detail + "</small>" : "") +
+      (changed ? '<small class="changed">已调课</small>' : '') + '</span>' + icon("ChevronRight") + "</button>";
+  }
+  function entries() {
+    if (state.tab === "Profile") return row("账号表单","", "form", "Profile") +
+      row("恢复默认外观","", "confirm", "Palette");
+    if (state.tab === "Grades") return row("数据结构","本学期 · 样例", "details", "Grades");
+    return row("数据结构","08:00–09:35 · 博文楼 402", "details", "Schedule") +
+      row("计算机组成原理","10:00–11:35 · 实验楼 305", "details", "Schedule", true);
+  }
+  function panel(title, detail, kind) {
+    return '<section class="panel ' + kind + '" role="status">' +
+      (kind === "loading" ? '<span class="spinner" aria-hidden="true"></span>' : "") +
+      "<h3>" + title + "</h3>" + (detail ? "<p>" + detail + "</p>" : "") +
+      (kind === "error" ? '<button class="outline" data-action="retry">重试</button>' : "") + "</section>";
+  }
+  function formFields() {
+    const error = state.mode === "form-error", disabled = ["disabled","form-loading"].includes(state.mode);
+    return '<div class="field"><label for="student">学号</label><input id="student" autocomplete="off" ' +
+      (error ? 'aria-invalid="true" aria-describedby="field-error" ' : "") + (disabled ? "disabled " : "") +
+      'placeholder="输入样例学号">' + (error ? '<p class="error-text" id="field-error" role="status">请输入学号后重试</p>' : "") + "</div>";
+  }
+  function formAction() {
+    const busy = state.mode === "form-loading", disabled = busy || state.mode === "disabled";
+    return '<button class="primary" type="submit"' + (disabled ? " disabled" : "") +
+      (busy ? ' aria-busy="true"><span class="spinner" aria-hidden="true"></span>正在验证' : ">继续") + "</button>";
+  }
+  function normalBody() {
+    if (state.mode === "empty") return panel("当天无课", "", "empty");
+    if (state.mode === "success") return panel("验证成功", "示例学号已验证", "success");
+    if (state.mode === "loading") return panel("正在加载…", "", "loading");
+    if (state.mode === "error") return panel("暂时无法加载", "请稍后重试", "error");
+    const group = '<div class="paper">' + entries() + "</div>";
+    if (state.variant === "A") return group + (state.tab === "Schedule" ? '<p>周二 · 2 项课程</p>' : "");
+    return (state.tab === "Schedule" ? "<h3>周二 · 2 项课程</h3>" : "") + group;
+  }
+  function render() {
+    const inForm = ["form","form-error","form-loading","disabled"].includes(state.mode);
+    const isC = state.variant === "C";
+    document.documentElement.dataset.variant = state.variant;
+    document.body.style.setProperty("color", "var(--ink)");
+    const props = ["--bg","--paper","--ink","--muted","--accent","--selected"];
+    theme[$("palette").value].forEach((value,i) => document.documentElement.style.setProperty(props[i],value));
+    device.classList.toggle("narrow", $("width").value === "narrow");
+    device.classList.toggle("large-text", $("scale").value === "large");
+    const dateMarkup = !inForm && state.tab === "Schedule" ? dates() : "";
+    const status = !inForm && isC ? '<div class="summary"><h3>' + (state.tab === "Schedule" ? "本周安排" : tabs[state.tab]) + '</h3>' +
+      (state.mode === "normal" ? "<p>12 月 8 日 · 周二</p>" : "") + "</div>" : "";
+    const form = '<form id="sample-form" class="screen"><div class="content"><div class="paper stack">' + formFields() +
+      (isC ? "" : formAction()) + '</div></div>' + (isC ? '<div class="dock">' + formAction() + '</div>' : "") + "</form>";
+    const nav = '<nav class="nav" aria-label="底栏">' + Object.entries(tabs).map(([key,label]) =>
+      '<button data-tab="' + key + '"' + (state.tab === key ? ' aria-current="page"' : "") +
+      '><span class="pill">' + icon(key + (state.tab === key ? "Filled" : "")) + "</span>" + label + "</button>").join("") + "</nav>";
+    device.innerHTML = header(inForm) + (inForm ? form : '<div class="screen">' + status + dateMarkup +
+      '<div class="content">' + normalBody() + "</div></div>") + nav;
+    if ($("student")) $("student").value = state.value;
+    $("variant-label").textContent = state.variant + " · " + variants[state.variant];
+    report();
+  }
+  function report() {
+    const label = {normal:"常态",form:"表单","form-error":"字段错误","form-loading":"正在验证",disabled:"禁用",
+      loading:"加载",error:"错误",success:"成功",empty:"空状态",dialog:"确认弹窗"};
+    $("current").textContent = [state.variant, tabs[state.tab], label[state.mode], "第 " + state.week + " 周",
+      $("width").selectedOptions[0].text, $("scale").selectedOptions[0].text, $("palette").selectedOptions[0].text].join(" · ");
+  }
+  function setVariant(offset) {
+    const options = Object.keys(variants);
+    state.variant = options[(options.indexOf(state.variant) + offset + options.length) % options.length];
+    const url = new URL(location.href);
+    url.searchParams.set("variant", state.variant);
+    history.replaceState(null, "", url);
+    render();
+  }
+  function showDialog(kind) {
+    const confirmation = kind === "confirm", picker = kind === "weeks";
+    const body = picker ? '<div class="weeks">' + [14,15,16].map(w => '<button type="submit" value="' + w +
+      '" aria-pressed="' + (w === state.week) + '">' + w + '</button>').join("") + "</div>" :
+      "<p>" + (confirmation ? "将恢复默认主题和显示设置。" : "示例课程 · 博文楼 402") + "</p>";
+    dialog.innerHTML = '<form method="dialog"><h2 id="dialog-title">' +
+      (confirmation ? "恢复默认外观？" : picker ? "选择周次" : "课程详情") + "</h2>" + body +
+      '<div class="dialog-actions"><button class="plain" value="cancel" autofocus>' + (confirmation ? "取消" : "关闭") + "</button>" +
+      (confirmation ? '<button class="primary" value="confirm">恢复</button>' : '') + "</div></form>";
+    dialog.returnValue = "";
+    dialog.showModal();
+  }
+  dialog.addEventListener("close", () => {
+    if (/^\d+$/.test(dialog.returnValue)) { state.week = Number(dialog.returnValue); render(); device.querySelector(".week-title")?.focus(); }
+    if (state.mode === "dialog") { state.mode = "normal"; $("scenario").value = "normal"; render(); }
+  });
+  function finishAfterDelay(pending, result) {
+    setTimeout(() => {
+      if (state.mode !== pending) return;
+      state.mode = result;
+      $("scenario").value = result;
+      render();
+    }, 1000);
+  }
+  device.addEventListener("input", e => { if (e.target.id === "student") state.value = e.target.value; });
+  device.addEventListener("submit", e => {
+    e.preventDefault();
+    state.mode = state.value.trim() ? "form-loading" : "form-error";
+    render();
+    if (state.mode === "form-error") $("student").focus();
+    else finishAfterDelay("form-loading", "success");
+  });
+  device.addEventListener("click", e => {
+    const button = e.target.closest("button");
+    if (!button || button.disabled) return;
+    if (button.dataset.tab) {
+      state.tab = button.dataset.tab;
+      state.mode = "normal";
+      $("scenario").value = "normal";
+      render();
+      device.querySelector('[aria-current="page"]').focus();
+    } else if (["weeks","confirm","details"].includes(button.dataset.action)) {
+      showDialog(button.dataset.action);
+    } else if (button.dataset.action === "form") {
+      state.mode = "form"; $("scenario").value = "form"; render(); $("student").focus();
+    } else if (button.dataset.action === "back" || button.dataset.action === "retry") {
+      state.mode = button.dataset.action === "retry" ? "loading" : "normal";
+      $("scenario").value = state.mode; render();
+      if (button.dataset.action === "retry") finishAfterDelay("loading", "normal");
+    }
+  });
+  $("scenario").addEventListener("change", e => {
+    state.mode = e.target.value; render();
+    if (state.mode === "dialog") showDialog("confirm");
+    if (state.mode === "form") $("student").focus();
+  });
+  ["palette","scale","width"].forEach(key => $(key).addEventListener("change",render));
+  $("previous").innerHTML = icon("Back");
+  $("next").innerHTML = icon("ArrowRight");
+  $("previous").addEventListener("click",() => setVariant(-1));
+  $("next").addEventListener("click",() => setVariant(1));
+  document.addEventListener("keydown", event => {
+    if (dialog.open || event.target.closest?.("input, textarea, select, [contenteditable]") || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      setVariant(event.key === "ArrowLeft" ? -1 : 1);
+    }
+  });
+  render();
+</script>
+</html>
