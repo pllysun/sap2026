@@ -189,7 +189,6 @@ internal fun LoginContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
                 modifier = Modifier.fillMaxWidth(),
-                persistentLabel = true,
             )
             SapTextField(
                 value = password,
@@ -205,7 +204,6 @@ internal fun LoginContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth(),
-                persistentLabel = true,
             )
             Column {
                 AuthAction(

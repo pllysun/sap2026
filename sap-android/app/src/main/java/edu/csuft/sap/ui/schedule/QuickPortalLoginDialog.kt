@@ -354,7 +354,7 @@ internal fun PortalLoginContent(
                 state.sms -> {
                     SapTextField(
                         value = state.mobile, onValueChange = onMobileChange, label = "手机号",
-                        enabled = enabled, persistentLabel = true,
+                        enabled = enabled,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -378,11 +378,11 @@ internal fun PortalLoginContent(
                 else -> {
                     SapTextField(
                         value = state.username, onValueChange = onUsernameChange, label = "学校账号",
-                        enabled = enabled, persistentLabel = true, modifier = Modifier.fillMaxWidth(),
+                        enabled = enabled, modifier = Modifier.fillMaxWidth(),
                     )
                     SapTextField(
                         value = state.password, onValueChange = onPasswordChange, label = "学校密码",
-                        enabled = enabled, persistentLabel = true, modifier = Modifier.fillMaxWidth(),
+                        enabled = enabled, modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         trailingIcon = { PasswordVisibilityButton(passwordVisible, enabled) { passwordVisible = !passwordVisible } },

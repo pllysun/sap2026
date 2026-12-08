@@ -193,7 +193,6 @@ private fun RecoveryInput(
         enabled = enabled,
         errorMessage = error,
         supportingText = supporting,
-        persistentLabel = true,
         visualTransformation = if (hideInput || keyboard == KeyboardType.NumberPassword || (password && !visible))
             PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = if (password) ({ PasswordVisibilityButton(visible, enabled) { visible = !visible } }) else null,

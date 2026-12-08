@@ -70,6 +70,10 @@ class DesignGalleryActivity : ComponentActivity() {
                 SapTheme(palette) { ShellPreview(screen.substringAfter('-', "")) }
                 return@setContent
             }
+            if (screen.startsWith("profile-39") || screen.startsWith("settings-39") || screen.startsWith("feedback-39")) {
+                SapTheme(palette) { ProfileSettingsFeedbackPreview(screen) }
+                return@setContent
+            }
             SapTheme {
                 when {
                     screen == "mode-switch" -> ModeSwitchPreview()

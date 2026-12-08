@@ -276,7 +276,6 @@ private fun RegistrationTextField(
         enabled = enabled,
         placeholder = placeholder,
         errorMessage = error,
-        persistentLabel = true,
         leadingIcon = { Icon(icon, null, Modifier.size(20.dp)) },
         trailingIcon = trailingIcon,
         trailingIconLabel = trailingIconLabel,
@@ -287,7 +286,8 @@ private fun RegistrationTextField(
             capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
         ),
         keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onDone() }),
-        modifier = modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+        modifier = Modifier.fillMaxWidth(),
+        fieldModifier = modifier.onPreviewKeyEvent { event ->
             // 清焦点前消费 Enter 的按下和抬起，避免抬起时意外触发返回。
             if (imeAction == ImeAction.Done && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
                 if (event.type == KeyEventType.KeyUp) onDone()

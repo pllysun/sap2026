@@ -221,7 +221,6 @@ internal fun AuthCodeField(
         errorMessage = error,
         supportingText = supportingText,
         modifier = Modifier.fillMaxWidth(),
-        persistentLabel = true,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (numeric) KeyboardType.NumberPassword else KeyboardType.Password,
         ),
