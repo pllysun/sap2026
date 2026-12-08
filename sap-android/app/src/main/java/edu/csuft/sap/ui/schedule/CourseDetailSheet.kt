@@ -170,7 +170,11 @@ private fun CourseDetailItem(
 
 internal fun secondLine(c: DisplayCourse): String {
     val weeks = c.weeksLabel?.takeIf { it.isNotBlank() } ?: WeekUtil.formatWeeks(c.weeks)
-    val sec = if (c.startNode > 0 && c.endNode >= c.startNode) "第${c.startNode}–${c.endNode}节" else ""
+    val sec = when {
+        c.startNode <= 0 || c.endNode < c.startNode -> ""
+        c.endNode == c.startNode -> "第${c.startNode}节"
+        else -> "第${c.startNode}–${c.endNode}节"
+    }
     val time = c.effectiveTiming().label().takeIf { it.isNotBlank() }?.let { "（$it）" } ?: ""
     return listOf(weeks, "$sec$time").filter { it.isNotBlank() }.joinToString(" ｜ ")
 }
