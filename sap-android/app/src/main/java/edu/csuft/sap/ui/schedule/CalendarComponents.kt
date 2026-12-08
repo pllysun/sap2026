@@ -1,6 +1,10 @@
 package edu.csuft.sap.ui.schedule
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -155,14 +159,19 @@ private fun CalendarDateCell(
     val colors = MaterialTheme.colorScheme
     val status = when (count) { null -> "未同步"; 0 -> "无课"; else -> "${count}课" }
     val spoken = listOfNotNull(date.format(calendarDateFormat), "今天".takeIf { today }, status).joinToString("，")
-    Column(modifier.clip(MaterialTheme.shapes.small)
+    val interactions = remember { MutableInteractionSource() }
+    val hasFocus by interactions.collectIsFocusedAsState()
+    val shape = MaterialTheme.shapes.small
+    Column(modifier.clip(shape)
+        .then(if (hasFocus) Modifier.border(2.dp, colors.primary, shape) else Modifier)
         .clearAndSetSemantics {
             contentDescription = spoken
             role = Role.Button
             selected = active
+            focused = hasFocus
             this.onClick(label = "查看当天安排") { onClick(); true }
         }
-        .selectable(active, onClick = onClick)
+        .selectable(active, interactionSource = interactions, indication = LocalIndication.current, onClick = onClick)
         .heightIn(min = 48.dp).padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         if (compact) Text("周${weekdays[date.dayOfWeek.value - 1]}", style = MaterialTheme.typography.labelSmall)
@@ -182,6 +191,7 @@ internal fun CourseChangeLabel() {
     Text("课程有变更", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DayCourseCard(
     course: DisplayCourse, onClick: () -> Unit, location: String = course.location,
@@ -192,8 +202,11 @@ internal fun DayCourseCard(
         border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val time = course.effectiveTiming().label().ifBlank { "时间待定" }
-            val slot = if (course.startNode > 0) " · 第${course.startNode}–${course.endNode}节" else ""
-            Text(time + slot, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(time, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                if (course.startNode > 0) Text("第${course.startNode}–${course.endNode}节",
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
             Text(course.name, style = MaterialTheme.typography.titleMedium)
             Text("教室 · ${location.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyMedium)
             Text("教师 · ${teacher.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyMedium,
