@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -92,8 +91,9 @@ internal fun QuickScheduleScreen(
     owner: String,
     vm: QuickScheduleViewModel,
     modifier: Modifier = Modifier,
-    savedScrollOffsets: MutableMap<LocalDate, Int> = remember { mutableStateMapOf() },
+    savedScrollOffsets: MutableMap<Triple<WeekLayout, String?, LocalDate>, Int> = remember { mutableStateMapOf() },
 ) {
+    val layout = PersonalizationState.layout
     val current by vm.state.collectAsState()
     val state = current.takeIf { it.owner == owner } ?: LocalDate.now(PORTAL_ZONE).let { today ->
         QuickScheduleWeeks.State(week = PortalWeek.onDate(today), today = today)
@@ -179,15 +179,19 @@ internal fun QuickScheduleScreen(
                 week != currentWeek -> ({ vm.goToCurrentWeek(owner) })
                 else -> null
             }
-            val pageScrollState = rememberScrollState(initial = savedScrollOffsets[pageWeek.monday] ?: 0)
-            LaunchedEffect(pageScrollState, pageWeek.monday) {
+            val scrollKey = Triple(layout, identity, pageWeek.monday)
+            val pageScrollState = key(scrollKey) {
+                rememberScrollState(initial = savedScrollOffsets[scrollKey] ?: 0)
+            }
+            LaunchedEffect(pageScrollState, scrollKey) {
                 snapshotFlow { pageScrollState.value }.collect { offset ->
-                    savedScrollOffsets[pageWeek.monday] = offset
+                    savedScrollOffsets[scrollKey] = offset
                 }
             }
             QuickScheduleWeekPage(
                 state = pageState,
                 presentation = pagePresentation,
+                layout = layout,
                 showAddButton = state.hasIdentity,
                 scrollState = pageScrollState,
                 onWeekTitleClick = onWeekTitleClick,
@@ -199,7 +203,9 @@ internal fun QuickScheduleScreen(
                 onSettings = { if (isDisplayed) showSettings = true },
                 onLogin = { method -> if (isDisplayed) loginMethod = method },
                 onShowOverrides = { if (isDisplayed) showOverridesDialog = true },
-                onRefresh = { if (isDisplayed) vm.refreshDisplayedWeek(owner) },
+                onRefresh = if (isDisplayed && !state.needsLogin && state.owner != null) {
+                    { vm.refreshDisplayedWeek(owner) }
+                } else null,
                 onCourseDetail = { if (isDisplayed) detail = it },
                 onEmptyClick = { day, node ->
                     if (isDisplayed) editingCustom = QuickEditTarget(initial = null, day = day, startNode = node)
@@ -394,6 +400,7 @@ internal fun QuickScheduleScreen(
 private fun QuickScheduleWeekPage(
     state: QuickScheduleWeeks.State,
     presentation: QuickWeekPresentation,
+    layout: WeekLayout,
     showAddButton: Boolean,
     scrollState: androidx.compose.foundation.ScrollState,
     onWeekTitleClick: (() -> Unit)?,
@@ -401,7 +408,7 @@ private fun QuickScheduleWeekPage(
     onSettings: () -> Unit,
     onLogin: (QuickPortalLoginMethod) -> Unit,
     onShowOverrides: () -> Unit,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     onCourseDetail: (List<DisplayCourse>) -> Unit,
     onEmptyClick: (Int, Int) -> Unit,
 ) {
@@ -415,15 +422,26 @@ private fun QuickScheduleWeekPage(
     val placed = presentation.placed
     val placedPortal = presentation.placedPortal
     val days = settings.displayDays()
+    val title = weekHeaderTitle(calendar)
+    val showLayoutSummary = layout != WeekLayout.Grid && state.hasIdentity
     Column(Modifier.fillMaxSize()) {
         SapScheduleTopBar(
-            title = weekHeaderTitle(calendar),
+            title = title,
             visibleDates = days.mapNotNull { dates.getOrNull(it - 1) },
             showPicker = calendar.hasCalendar,
             canShare = snapshot != null,
             onShare = onShare,
             onWeekClick = onWeekTitleClick,
             onSettings = onSettings,
+            weekSummary = if (showLayoutSummary) {
+                {
+                    ScheduleWeekSummary(
+                        layout, title, days, dates, settings, state.today,
+                        showPicker = calendar.hasCalendar, onWeekClick = onWeekTitleClick,
+                    )
+                }
+            } else null,
+            onRefresh = onRefresh,
         )
         if (state.offline || resolved.modified.isNotEmpty() || state.error != null ||
             state.needsLogin || state.loading
@@ -471,13 +489,7 @@ private fun QuickScheduleWeekPage(
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        ScheduleWeekHeader(days, dates, settings, today = state.today) {
-            if (!state.needsLogin && state.owner != null) {
-                IconButton(onClick = onRefresh) {
-                    Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+        if (!showLayoutSummary) ScheduleWeekHeader(days, dates, settings, today = state.today)
         val statusMessage = when {
             state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
             snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"
@@ -527,6 +539,9 @@ private fun QuickScheduleWeekPage(
                     },
                     onEmptyClick = onEmptyClick,
                     minimumHeight = minimumHeight,
+                    layout = layout,
+                    timeZone = PORTAL_ZONE,
+                    today = state.today,
                 )
             }
         }

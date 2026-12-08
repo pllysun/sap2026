@@ -33,12 +33,6 @@ import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.SapPalette
 
-internal enum class PersonalizationLayout(val label: String, val description: String) {
-    Grid("七列周表", "按节次横向查看"),
-    DayCards("双栏周卡", "分两列按天阅读"),
-    Timeline("日期轴周程", "沿日期纵向浏览"),
-}
-
 internal fun paletteLabel(palette: SapPalette): String = paletteLabels.getValue(palette)
 
 private val paletteLabels = mapOf(
@@ -54,14 +48,14 @@ private val paletteLabels = mapOf(
 
 @Composable
 internal fun PersonalizationLayoutOptions(
-    selection: PersonalizationLayout,
-    onSelect: (PersonalizationLayout) -> Unit,
+    selection: WeekLayout,
+    onSelect: (WeekLayout) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PersonalizationLayout.entries.forEach { layout ->
+        WeekLayout.entries.forEach { layout ->
             val selected = selection == layout
             val colors = MaterialTheme.colorScheme
             val shape = MaterialTheme.shapes.medium

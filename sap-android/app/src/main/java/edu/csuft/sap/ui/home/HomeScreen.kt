@@ -56,6 +56,7 @@ import edu.csuft.sap.ui.schedule.QuickScheduleViewModel
 import edu.csuft.sap.ui.schedule.SchedulePersonalizationScreen
 import edu.csuft.sap.ui.schedule.ScheduleScreen
 import edu.csuft.sap.ui.schedule.ScheduleViewModel
+import edu.csuft.sap.ui.schedule.WeekLayout
 import edu.csuft.sap.ui.schedule.quickWeekPresentation
 import edu.csuft.sap.ui.schedule.resolveQuickPersonalizationContext
 import edu.csuft.sap.ui.schedule.resolveStandardPersonalizationContext
@@ -77,8 +78,8 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     val profileVm: ProfileViewModel = viewModel()
     val scheduleVm: ScheduleViewModel = viewModel()
     val quickScheduleVm: QuickScheduleViewModel = viewModel()
-    val scheduleScrollOffsets = remember { mutableStateMapOf<Int, Int>() }
-    val quickScrollOffsets = remember { mutableStateMapOf<LocalDate, Int>() }
+    val scheduleScrollOffsets = remember { mutableStateMapOf<Triple<WeekLayout, String?, Int>, Int>() }
+    val quickScrollOffsets = remember { mutableStateMapOf<Triple<WeekLayout, String?, LocalDate>, Int>() }
 
     val mode = MemberState.effectiveMode
     val canShowGrades = MemberState.canShowGrades

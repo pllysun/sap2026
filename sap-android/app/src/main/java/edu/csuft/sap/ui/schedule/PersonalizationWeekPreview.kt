@@ -46,7 +46,7 @@ internal fun PersonalizationWeekPreview(
     fixedWeekStart: LocalDate?,
     periods: List<Period>,
     source: PersonalizationPreviewSource,
-    layout: PersonalizationLayout,
+    layout: WeekLayout,
     highlightedCourseIds: Set<String>,
     contextDetail: String? = null,
 ) {
@@ -122,7 +122,7 @@ internal fun PersonalizationWeekPreview(
                 ScheduleBackgroundLayer(settings, Modifier.matchParentSize())
                 key(layout, source, week, fixedWeekStart) {
                     when (layout) {
-                        PersonalizationLayout.Grid -> Column {
+                        WeekLayout.Grid -> Column {
                             ScheduleWeekHeader(days, dates, settings, today = LocalDate.now(timeZone))
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 ScheduleGrid(
@@ -141,10 +141,10 @@ internal fun PersonalizationWeekPreview(
                                 )
                             }
                         }
-                        PersonalizationLayout.DayCards,
-                        PersonalizationLayout.Timeline -> PreviewScheduleDays(
+                        WeekLayout.DayCards,
+                        WeekLayout.Timeline -> PreviewScheduleDays(
                             days, dates, visibleCourses, settings, periods, highlightedCourseIds,
-                            columns = if (layout == PersonalizationLayout.DayCards) 2 else 1,
+                            columns = if (layout == WeekLayout.DayCards) 2 else 1,
                         )
                     }
                 }

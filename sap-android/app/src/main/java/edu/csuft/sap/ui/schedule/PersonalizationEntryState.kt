@@ -17,7 +17,10 @@ import java.time.LocalDate
 
 /** 两条入口（及非教务快捷磁贴）共享的通用个性化状态。 */
 internal object PersonalizationState {
-    var layout by mutableStateOf(PersonalizationLayout.Grid)
+    private const val PREFS = "sap_personalization"
+    private const val WEEK_LAYOUT = "week_layout"
+
+    var layout by mutableStateOf(WeekLayout.Grid)
         private set
     var palette by mutableStateOf(SapPalette.Forest)
         private set
@@ -34,7 +37,15 @@ internal object PersonalizationState {
         customAccent = loadedAccent.takeUnless { it == palette.accent }
     }
 
-    fun selectLayout(next: PersonalizationLayout) {
+    fun loadLayout(context: Context) {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(WEEK_LAYOUT, null)
+        layout = WeekLayout.fromPreference(saved)
+    }
+
+    fun selectLayout(context: Context?, next: WeekLayout) {
+        if (layout == next) return
+        context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
+            ?.putString(WEEK_LAYOUT, next.preferenceId)?.apply()
         layout = next
     }
 
@@ -52,14 +63,14 @@ internal object PersonalizationState {
     }
 
     fun resetGeneral(context: Context?) {
-        layout = PersonalizationLayout.Grid
+        selectLayout(context, WeekLayout.Grid)
         palette = SapPalette.Forest
         customAccent = null
         if (context != null) ThemeState.setAccent(context, SapPalette.Forest.accent)
     }
 
     internal fun resetForTest() {
-        layout = PersonalizationLayout.Grid
+        layout = WeekLayout.Grid
         palette = SapPalette.Forest
         customAccent = null
     }

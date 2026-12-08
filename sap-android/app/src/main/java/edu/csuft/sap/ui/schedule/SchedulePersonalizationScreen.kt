@@ -132,7 +132,7 @@ internal fun SchedulePersonalizationScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    var localLayout by rememberSaveable { mutableStateOf(PersonalizationLayout.Grid) }
+    var localLayout by rememberSaveable { mutableStateOf(WeekLayout.Grid) }
     var localPalette by rememberSaveable { mutableStateOf(SapPalette.Forest) }
     var localAccentArgb by rememberSaveable {
         mutableStateOf(ThemeState.accent.takeUnless { it == ThemeState.DEFAULT }?.toArgb())
@@ -158,7 +158,7 @@ internal fun SchedulePersonalizationScreen(
                 palette = palette,
                 customAccent = customAccent,
                 onLayout = {
-                    if (useSharedState) PersonalizationState.selectLayout(it) else localLayout = it
+                    if (useSharedState) PersonalizationState.selectLayout(context, it) else localLayout = it
                 },
                 onPalette = {
                     if (useSharedState) {
@@ -176,7 +176,7 @@ internal fun SchedulePersonalizationScreen(
                     if (useSharedState) {
                         PersonalizationState.resetGeneral(context)
                     } else {
-                        localLayout = PersonalizationLayout.Grid
+                        localLayout = WeekLayout.Grid
                         localPalette = SapPalette.Forest
                         localAccentArgb = null
                     }
@@ -210,10 +210,10 @@ private fun SchedulePersonalizationContent(
     highlightedCourseIds: Set<String>,
     canEditAppearance: Boolean,
     contextDetail: String?,
-    layout: PersonalizationLayout,
+    layout: WeekLayout,
     palette: SapPalette,
     customAccent: Color?,
-    onLayout: (PersonalizationLayout) -> Unit,
+    onLayout: (WeekLayout) -> Unit,
     onPalette: (SapPalette) -> Unit,
     onAccent: (Color) -> Unit,
     onResetGeneral: () -> Unit,

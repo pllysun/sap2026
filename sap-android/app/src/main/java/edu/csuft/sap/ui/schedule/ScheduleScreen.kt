@@ -81,6 +81,7 @@ import edu.csuft.sap.ui.icons.ModeIcon
 import edu.csuft.sap.ui.icons.SyncIcon
 import edu.csuft.sap.ui.theme.colorIndexOf
 import edu.csuft.sap.ui.theme.paletteColor
+import java.time.LocalDate
 import edu.csuft.sap.webview.WebImportScreen
 import kotlinx.coroutines.flow.drop
 
@@ -103,10 +104,10 @@ private sealed interface Route {
 }
 
 @Composable
-fun ScheduleScreen(
+internal fun ScheduleScreen(
     modifier: Modifier = Modifier,
     vm: ScheduleViewModel = viewModel(),
-    savedScrollOffsets: MutableMap<Int, Int> = remember { mutableStateMapOf() },
+    savedScrollOffsets: MutableMap<Triple<WeekLayout, String?, Int>, Int> = remember { mutableStateMapOf() },
 ) {
     val state by vm.state.collectAsState()
     val accounts by Graph.accountManager.accounts.collectAsState()
@@ -121,6 +122,7 @@ fun ScheduleScreen(
     ScheduleUsageEffect(state, enabled = route != Route.WebImport)
 
     val s = state.settings
+    val layout = PersonalizationState.layout
     val hasSchedule = state.activeProfileId != null
     val showAddButton = !state.isClassSource || hasSchedule
     val periodCount = remember(s.dailyPeriods, state.display) { s.displayPeriodCount(state.display) }
@@ -145,6 +147,14 @@ fun ScheduleScreen(
                 onSettings = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = true },
                 onWeekClick = { showWeekPicker = true },
                 showPicker = true,
+                weekSummary = if (layout != WeekLayout.Grid && hasSchedule) {
+                    {
+                        ScheduleWeekSummary(
+                            layout, "第 $visibleWeek 周", days, visibleDates, s, LocalDate.now(),
+                            showPicker = true, onWeekClick = { showWeekPicker = true },
+                        )
+                    }
+                } else null,
                 onShare = {
                     val wk = visibleWeek
                     val weekCourses = state.display.filter { it.occursInWeek(wk) }
@@ -160,7 +170,7 @@ fun ScheduleScreen(
                     )
                 },
             )
-            ScheduleWeekHeader(days, visibleDates, s)
+            if (layout == WeekLayout.Grid || !hasSchedule) ScheduleWeekHeader(days, visibleDates, s)
             if (state.scanning && hasSchedule) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 when {
@@ -216,10 +226,13 @@ fun ScheduleScreen(
                                         weeks.isEmpty() || week in weeks
                                     }
                                 }
-                                val pageScrollState = rememberScrollState(initial = savedScrollOffsets[week] ?: 0)
-                                LaunchedEffect(pageScrollState, week) {
+                                val scrollKey = Triple(layout, state.activeProfileId, week)
+                                val pageScrollState = androidx.compose.runtime.key(scrollKey) {
+                                    rememberScrollState(initial = savedScrollOffsets[scrollKey] ?: 0)
+                                }
+                                LaunchedEffect(pageScrollState, scrollKey) {
                                     snapshotFlow { pageScrollState.value }.collect { offset ->
-                                        savedScrollOffsets[week] = offset
+                                        savedScrollOffsets[scrollKey] = offset
                                     }
                                 }
                                 ScheduleGridViewport(
@@ -253,6 +266,7 @@ fun ScheduleScreen(
                                         onEmptyClick = { day, node -> route = Route.Edit(null, day, node) },
                                         modifier = Modifier.padding(top = 2.dp),
                                         minimumHeight = (minimumHeight - 2.dp).coerceAtLeast(0.dp),
+                                        layout = layout,
                                     )
                                 }
                             }

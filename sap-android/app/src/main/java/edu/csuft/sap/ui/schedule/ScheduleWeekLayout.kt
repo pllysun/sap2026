@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,14 +44,21 @@ import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.ui.common.scheduleDateRange
+import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.SapDateFont
 import edu.csuft.sap.ui.theme.withSapDateDigits
 import edu.csuft.sap.ui.theme.scheduleCourseColor
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal enum class WeekLayout {
-    Grid, DayCards, Timeline,
+internal enum class WeekLayout(val preferenceId: String, val label: String, val description: String) {
+    Grid("grid", "七列周表", "按节次横向查看"),
+    DayCards("day_cards", "双栏周卡", "分两列按天阅读"),
+    Timeline("timeline", "日期轴周程", "沿日期纵向浏览");
+
+    companion object {
+        fun fromPreference(value: String?): WeekLayout = entries.firstOrNull { it.preferenceId == value } ?: Grid
+    }
 }
 
 @Composable
@@ -62,24 +70,40 @@ internal fun ScheduleWeekSummary(
     settings: ScheduleSettings,
     today: LocalDate,
     teachingWeek: Int? = null,
+    showPicker: Boolean = false,
+    onWeekClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val dateRange = scheduleDateRange(days.mapNotNull { dates?.getOrNull(it - 1) })
+    val weekAction = if (onWeekClick == null) Modifier else Modifier.heightIn(min = 48.dp)
+        .clip(MaterialTheme.shapes.small)
+        .clickable(role = Role.Button, onClickLabel = if (showPicker) "选择教学周" else "回到本周", onClick = onWeekClick)
+    val weekLabel: @Composable (Modifier, Boolean) -> Unit = { modifier, isCards ->
+        Row(
+            modifier.then(weekAction).semantics { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val text = if (isCards && onWeekClick == null && teachingWeek != null) "$teachingWeek 教学周" else title
+            Text(
+                text.withSapDateDigits(),
+                modifier = Modifier.weight(1f, fill = false),
+                style = if (isCards) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isCards) colors.onSurface else colors.onSecondaryContainer,
+            )
+            if (showPicker && onWeekClick != null) {
+                Icon(AppIcons.DropDown, null, Modifier.size(18.dp), tint = colors.primary)
+            }
+        }
+    }
     if (layout == WeekLayout.DayCards) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                (teachingWeek?.let { "$it 教学周" } ?: title).withSapDateDigits(),
-                modifier = Modifier.weight(1f).clearAndSetSemantics {
-                    heading()
-                    contentDescription = title
-                },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
+            weekLabel(Modifier.weight(1f), true)
             if (dateRange != null) {
                 Text(
                     dateRange.withSapDateDigits(),
@@ -102,13 +126,7 @@ internal fun ScheduleWeekSummary(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    title.withSapDateDigits(),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSecondaryContainer,
-                )
+                weekLabel(Modifier.weight(1f), false)
                 if (dateRange != null) {
                     Text(
                         dateRange.withSapDateDigits(),

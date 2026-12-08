@@ -31,6 +31,15 @@ class PersonalizationEntryTest {
     }
 
     @Test
+    fun weekLayoutPreferenceUsesStableIdsAndDefaultsToGrid() {
+        assertEquals(WeekLayout.Grid, WeekLayout.fromPreference(null))
+        assertEquals(WeekLayout.Grid, WeekLayout.fromPreference("unknown-layout"))
+        assertEquals(WeekLayout.Grid, WeekLayout.fromPreference("grid"))
+        assertEquals(WeekLayout.DayCards, WeekLayout.fromPreference("day_cards"))
+        assertEquals(WeekLayout.Timeline, WeekLayout.fromPreference("timeline"))
+    }
+
+    @Test
     fun standardMode_usesCurrentBrowsedWeekWhenCoursesExist() {
         val courseWeek6 = DisplayCourse(
             name = "数据结构与算法设计",
@@ -212,13 +221,13 @@ class PersonalizationEntryTest {
 
     @Test
     fun sharedPersonalizationState_reflectsAcrossBothEntriesAndClearsCustomAccentOnPaletteSwitch() {
-        assertEquals(PersonalizationLayout.Grid, PersonalizationState.layout)
+        assertEquals(WeekLayout.Grid, PersonalizationState.layout)
         assertEquals(SapPalette.Forest, PersonalizationState.palette)
         assertEquals("七列周表 · 墨绿", PersonalizationState.summaryLabel)
 
-        PersonalizationState.selectLayout(PersonalizationLayout.DayCards)
+        PersonalizationState.selectLayout(null, WeekLayout.DayCards)
         PersonalizationState.selectCustomAccent(context = null, color = Color(0xFF2E7D6F))
-        assertEquals(PersonalizationLayout.DayCards, PersonalizationState.layout)
+        assertEquals(WeekLayout.DayCards, PersonalizationState.layout)
         assertEquals(Color(0xFF2E7D6F), PersonalizationState.effectiveAccent)
 
         PersonalizationState.selectPalette(context = null, next = SapPalette.Mist)
@@ -228,7 +237,7 @@ class PersonalizationEntryTest {
         assertEquals("双栏周卡 · 雾蓝", PersonalizationState.summaryLabel)
 
         PersonalizationState.resetGeneral(context = null)
-        assertEquals(PersonalizationLayout.Grid, PersonalizationState.layout)
+        assertEquals(WeekLayout.Grid, PersonalizationState.layout)
         assertEquals(SapPalette.Forest, PersonalizationState.palette)
         assertNull(PersonalizationState.customAccent)
     }

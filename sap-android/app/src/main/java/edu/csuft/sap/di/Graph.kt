@@ -30,6 +30,7 @@ import edu.csuft.sap.data.schedule.ClassScheduleCache
 import edu.csuft.sap.data.schedule.QuickScheduleClient
 import edu.csuft.sap.data.schedule.QuickScheduleStore
 import edu.csuft.sap.notify.ReminderScheduler
+import edu.csuft.sap.ui.schedule.PersonalizationState
 import edu.csuft.sap.ui.theme.ThemeState
 import edu.csuft.sap.update.UpdateRepository
 import edu.csuft.sap.widget.ScheduleWidgetProvider
@@ -156,6 +157,7 @@ object Graph {
         jwCacheStore = JwCacheStore(context.applicationContext)
         updateRepository = UpdateRepository(api, BuildConfig.BASE_URL) { tokenStore.token }
         Periods.load(context.applicationContext) // 载入自定义节次时间
+        PersonalizationState.loadLayout(context.applicationContext)
         ThemeState.load(context.applicationContext) // 载入自定义辅色（主题色）
         MemberState.load(context.applicationContext) // 恢复本账号模式；全新账号默认班级课表
         appScope.launch(Dispatchers.Main.immediate) {

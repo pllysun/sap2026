@@ -143,11 +143,17 @@ internal fun SapScheduleTopBar(
     onSettings: () -> Unit,
     canShare: Boolean = true,
     weekSummary: (@Composable () -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().background(colors.background)) {
         SapTopBarLayout(
             actions = {
+                if (onRefresh != null) {
+                    IconButton(onClick = onRefresh) {
+                        Icon(AppIcons.Refresh, "刷新当前周", tint = colors.onSurfaceVariant)
+                    }
+                }
                 IconButton(onClick = onShare, enabled = canShare) {
                     Icon(AppIcons.Share, "分享课表")
                 }
