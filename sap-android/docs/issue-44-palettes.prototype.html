@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>软协课表 · 配色逻辑原型 #44</title>
+<style>
+  :root{color-scheme:light;--page:#FAF8F3;--paper:#FFFEFA;--ink:#243B35;--action:#256455;--selected:#EAF1EC;--line:#C8D1C9;--error:#A13731;--error-bg:#FBE9E5}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);color:var(--ink);font:1rem/1.55 system-ui,"Microsoft YaHei",sans-serif}
+  main{max-width:64rem;margin:auto;padding:clamp(1rem,4vw,2.5rem)}
+  h1,h2,p{margin:0}
+  h1{font-size:clamp(1.8rem,5vw,2.7rem);line-height:1.2}
+  h2{font-size:1.2rem}
+  header p{max-width:42rem;margin-top:.75rem}
+  section{margin-top:1.75rem}
+  button,input,select{font:inherit;color:inherit}
+  button,input,select{min-height:2.75rem;border:1px solid var(--line);border-radius:.5rem;background:var(--paper);padding:.5rem .7rem}
+  button{cursor:pointer}
+  button:not(:disabled):active{background:var(--selected)}
+  button:disabled{cursor:default;opacity:.65}
+  :focus-visible{outline:2px solid var(--action);outline-offset:3px}
+  [aria-pressed=true],[aria-selected=true]{border-color:var(--action);background:var(--selected);font-weight:700}
+  [aria-pressed=true] .mark{display:inline}
+  .mark{display:none}
+  .panel{padding:1rem;border:1px solid var(--line);border-radius:1rem;background:var(--paper)}
+  .state{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1rem}
+  dl{display:grid;grid-template-columns:minmax(7ch,auto) minmax(0,1fr);gap:.45rem .85rem;margin:.65rem 0 0}
+  dt{font-weight:650}
+  dd{margin:0;overflow-wrap:anywhere}
+  .preview{display:grid;gap:.5rem;align-content:start;background:var(--page);padding:.75rem;border-radius:.75rem}
+  .preview strong{font-size:.95rem}
+  .date{display:inline-block;text-align:center;justify-self:start;background:var(--selected);color:var(--ink);border-radius:.5rem;padding:.35rem .55rem}
+  .samples{display:grid;gap:.5rem}
+  .course,.changed{border-radius:.5rem;padding:.4rem .6rem;color:#152637;background:#C5DDF7}
+  .changed{color:#7F251F;background:var(--error-bg)}
+  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+  .palette{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin:.6rem 0 1rem}
+  .palette button{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.35rem}
+  .swatch{height:1.1rem;width:1.1rem;border-radius:50%;border:2px solid var(--swatch-paper);outline:1px solid var(--swatch);background:var(--swatch)}
+  form{margin:.9rem 0}
+  .hint{font-size:.9rem;margin:.35rem 0}
+  #error{color:var(--error)}
+  #message{margin:.75rem 0 0;font-weight:600}
+  [hidden]{display:none}
+  .tablist{margin:.6rem 0}
+  .walkthrough p{margin-bottom:.6rem}
+  .guided-state{border-top:1px solid var(--line);padding-top:.65rem;overflow-wrap:anywhere}
+  ol{padding-left:1.6rem;margin:.65rem 0}
+  li + li{margin-top:.45rem}
+  li button{text-align:left}
+  @media(max-width:36rem){.state{grid-template-columns:1fr}.palette{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(min-width:54rem){
+    main{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1fr);column-gap:1.5rem}
+    header{grid-column:1/-1}
+    .state{grid-template-columns:minmax(0,1fr);grid-row:2/4;align-self:start;position:sticky;top:1.25rem}
+    .guided-state{display:none}
+  }
+</style>
+<main>
+  <header>
+    <h1>课表配色逻辑原型</h1>
+    <p>在 #44 的验收原型里试一遍预设、自定义辅色和重启。观察页面底色、按钮与今日选中态各自如何变化，以及重启或旧版升级后恢复了什么。模拟设置只在这个页面的内存中保存。</p>
+  </header>
+  <section class="state panel" aria-labelledby="state-title">
+    <div>
+      <h2 id="state-title">当前状态</h2>
+      <dl>
+        <dt>主体配色</dt><dd id="state-palette"></dd>
+        <dt>纸底与卡面</dt><dd id="state-paper"></dd>
+        <dt>当前辅色</dt><dd id="state-accent"></dd>
+        <dt>按钮颜色</dt><dd id="state-action"></dd>
+        <dt>课表布局</dt><dd id="state-layout"></dd>
+        <dt>模拟存档</dt><dd id="state-saved"></dd>
+      </dl>
+      <p id="message" role="status" aria-atomic="true"></p>
+    </div>
+    <div class="preview" aria-label="界面样例">
+      <strong>实时预览</strong>
+      <span class="date">今日 · 已选</span>
+      <div class="samples">
+        <div class="course">数据结构 · 博文楼 402</div>
+        <div class="changed">课程变更 · 大学英语</div>
+      </div>
+      <small>按钮 · 开关启用 <span id="action-swatch" class="swatch" style="display:inline-block" aria-hidden="true"></span></small>
+    </div>
+  </section>
+  <section aria-labelledby="free-title">
+    <h2 id="free-title">自由操作</h2>
+    <div class="palette" id="palette-options" role="group" aria-label="主体配色"></div>
+    <label for="layout">课表布局</label>
+    <select id="layout"><option>七列周表</option><option>双栏周卡</option><option>日期轴周程</option></select>
+    <form id="accent-form">
+      <label for="hex">自定义辅色</label>
+      <div class="controls">
+        <input id="hex" type="text" placeholder="#7C3864" size="9" aria-describedby="hex-hint error" autocomplete="off" spellcheck="false">
+        <input id="picker" type="color" aria-label="在取色盘中选择辅色" value="#7c3864">
+        <button id="use-accent" type="submit" disabled>使用辅色</button>
+      </div>
+      <p class="hint" id="hex-hint">输入六位十六进制色值，或使用取色盘。确认后立即应用。</p>
+      <p class="hint" id="error" role="status" hidden>请输入六位十六进制色值，例如 256455。</p>
+    </form>
+    <div class="controls">
+      <button id="restart" type="button">模拟重启</button>
+      <button id="upgrade" type="button">模拟旧版升级</button>
+      <button id="reset" type="button">重置原型</button>
+    </div>
+  </section>
+  <section aria-labelledby="guided-title">
+    <h2 id="guided-title">引导验收</h2>
+    <div class="controls tablist" id="tablist" role="tablist" aria-label="验收场景"></div>
+    <div class="panel walkthrough" id="walkthrough" role="tabpanel">
+      <p id="scenario-description"></p>
+      <button type="button" id="start">开始此场景</button>
+      <ol id="steps"></ol>
+      <p id="scenario-progress" role="status"></p>
+      <p class="guided-state" id="guided-state"></p>
+    </div>
+  </section>
+</main>
+<script id="palette-logic">
+  const palettes = {
+    Forest: ['墨绿', '#256455', '#FAF8F3', '#FFFEFA', '#243B35', '#EAF1EC'],
+    Moss: ['苔绿', '#5E6535', '#FAF8F0', '#FEFDF8', '#383C2C', '#EEF0E1'],
+    Teal: ['松石', '#2B6470', '#F5F9F7', '#FCFEFD', '#283C40', '#E4EFEE'],
+    Mist: ['雾蓝', '#416187', '#F5F7FB', '#FDFDFF', '#2C3A4B', '#E7EEF8'],
+    Iris: ['灰紫', '#655679', '#F8F6FA', '#FEFCFF', '#3B3345', '#EEE9F3'],
+    Berry: ['烟粉', '#825370', '#FBF6F8', '#FFFCFD', '#463541', '#F4E9F0'],
+    Clay: ['陶橙', '#865338', '#FBF7F1', '#FFFDF9', '#44372D', '#F4E9DC'],
+    Amber: ['琥珀', '#765923', '#FAF7F0', '#FFFDF8', '#423A29', '#F2EAD7']
+  };
+  const read = saved => ({
+    palette: Object.hasOwn(palettes, saved.palette) ? saved.palette : 'Forest',
+    override: saved.override ?? null
+  });
+  const initial = () => ({ theme: read({}), saved: {}, layout: '七列周表' });
+  const hexValue = input => /^#?[0-9a-f]{6}$/i.test(input.trim()) ? '#' + input.trim().replace('#', '').toUpperCase() : null;
+  function apply(state, action) {
+    if (action.type === 'reset') return initial();
+    if (action.type === 'layout') return { ...state, layout: action.value };
+    if (action.type === 'restart') return { ...initial(), saved: state.saved, theme: read(state.saved) };
+    if (action.type === 'upgrade') {
+      const saved = { override: action.value };
+      return { ...initial(), saved, theme: read(saved) };
+    }
+    if (action.type === 'palette' && (state.theme.palette === action.value || !Object.hasOwn(palettes, action.value))) return state;
+    const override = action.type === 'accent' ? hexValue(action.value) : null;
+    if (action.type === 'accent' && !override) return state;
+    const theme = { palette: action.type === 'palette' ? action.value : state.theme.palette, override };
+    const saved = { palette: theme.palette, ...(override ? { override } : {}) };
+    return { ...state, theme, saved };
+  }
+  const rgb = hex => hex.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+  const hex = channels => '#' + channels.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const blend = (a,b,weight) => rgb(a).map((channel,index) => channel * (1-weight) + rgb(b)[index] * weight);
+  const lightness = channels => channels.map(channel => {
+    channel /= 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  }).reduce((value, channel, index) => value + channel * [.2126,.7152,.0722][index], 0);
+  function roleColors(state) {
+    const [label, preset, page, paper, ink, presetSelection] = palettes[state.theme.palette];
+    const accent = state.theme.override ?? preset;
+    const selection = accent === preset ? presetSelection : hex(blend(accent, paper, .86));
+    const target = Math.min(lightness(blend(ink, page, .94)), lightness(rgb(selection)));
+    const contrast = color => (target + .05) / (lightness(color) + .05);
+    let action = rgb(accent);
+    if (contrast(action) < 4.5) {
+      let low = 0;
+      let high = 1;
+      for (let step = 0; step < 10; step++) {
+        const amount = (low + high) / 2;
+        if (contrast(blend(accent, '#000000', amount)) >= 4.5) high = amount;
+        else low = amount;
+      }
+      action = blend(accent, '#000000', high);
+    }
+    return { label, page, paper, ink, accent, selection, action: hex(action) };
+  }
+</script>
+<script>
+  const el = id => document.getElementById(id);
+  const options = el('palette-options');
+  let state = initial();
+  let selectedScenario = 0;
+  let step = -1;
+  const scenarios = [
+    {
+      title: '换预设清除覆盖',
+      description: '先切成双栏，再按顺序体验雾蓝、亮辅色、陶橙。看配色切换前后，双栏和课程样例是否保持。',
+      steps: [
+        ['切到双栏周卡', 'layout', '双栏周卡', '课表布局显示为双栏周卡。'],
+        ['选择雾蓝', 'palette', 'Mist', '纸底和辅色一起变为雾蓝。'],
+        ['应用浅绿 #B6F367', 'accent', '#B6F367', '雾蓝纸底保留，按钮用足够深的浅绿衍生色。'],
+        ['再点一次雾蓝', 'palette', 'Mist', '当前预设未变，浅绿覆盖保留。'],
+        ['改选陶橙', 'palette', 'Clay', '应用整套陶橙，清除浅绿覆盖，课表仍为双栏。']
+      ]
+    },
+    {
+      title: '重启恢复',
+      description: '分别在有自定义辅色和换回整套预设时模拟重启。此场景只模拟配色存档，布局重启由 #42 验证。',
+      steps: [
+        ['选择松石', 'palette', 'Teal', '保存松石。'],
+        ['应用莓紫 #7C3864', 'accent', '#7C3864', '保存松石及莓紫辅色。'],
+        ['模拟重启', 'restart', null, '从模拟存档恢复松石和莓紫。'],
+        ['改选琥珀', 'palette', 'Amber', '马上应用琥珀，清除莓紫。'],
+        ['再次模拟重启', 'restart', null, '恢复整套琥珀。']
+      ]
+    },
+    {
+      title: '旧版升级与无效输入',
+      description: '旧版只保存辅色。这里用恰好与墨绿预设色相同的辅色，检查升级是否仍记得这笔明确选择。',
+      steps: [
+        ['载入旧版辅色 #256455', 'upgrade', '#256455', '主体采用墨绿，辅色仍标为自定义。'],
+        ['尝试提交无效色值', 'accent', 'BAD', '保留已保存的墨绿与自定义辅色。'],
+        ['模拟重启', 'restart', null, '恢复旧版明确保存的辅色。'],
+        ['改选苔绿', 'palette', 'Moss', '应用苔绿，旧版辅色覆盖清除。']
+      ]
+    }
+  ];
+  function render(message) {
+    const colors = roleColors(state);
+    for (const role of ['page','paper','ink','action','selected']) {
+      document.documentElement.style.setProperty('--' + role, colors[role === 'selected' ? 'selection' : role]);
+    }
+    el('state-palette').textContent = colors.label;
+    el('state-paper').textContent = colors.page + ' / ' + colors.paper;
+    el('state-accent').textContent = colors.accent + (state.theme.override ? ' · 自定义' : ' · 预设');
+    el('state-action').textContent = colors.action;
+    el('state-layout').textContent = state.layout;
+    const saved = state.saved.palette
+      ? palettes[state.saved.palette][0] + (state.saved.override ? ' + ' + state.saved.override : ' · 整套预设')
+      : state.saved.override ? '旧版辅色 ' + state.saved.override : '全新安装';
+    el('state-saved').textContent = saved;
+    el('guided-state').textContent = [
+      state.layout, colors.label, colors.page, '辅色 ' + el('state-accent').textContent,
+      '按钮 ' + colors.action, '存档 ' + saved
+    ].join(' / ');
+    el('layout').value = state.layout;
+    for (const button of options.children) button.setAttribute('aria-pressed', button.dataset.palette === state.theme.palette);
+    el('action-swatch').style.setProperty('--swatch', colors.action);
+    el('message').textContent = message;
+  }
+  function dispatch(type, value, message) {
+    const previous = state;
+    state = apply(state, { type, value });
+    render(message ?? (previous === state ? '当前选择已保留。' : '已应用。'));
+  }
+  for (const [id,[label,accent,,paper]] of Object.entries(palettes)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.palette = id;
+    const sample = document.createElement('span');
+    sample.className = 'swatch';
+    sample.setAttribute('aria-hidden','true');
+    sample.style.setProperty('--swatch', accent);
+    sample.style.setProperty('--swatch-paper', paper);
+    const mark = document.createElement('span');
+    mark.className = 'mark';
+    mark.textContent = '已选';
+    mark.setAttribute('aria-hidden','true');
+    button.append(sample, label, mark);
+    button.onclick = () => dispatch('palette', id);
+    options.append(button);
+  }
+  function checkHex() {
+    const input = el('hex');
+    const valid = hexValue(input.value);
+    const invalid = !valid && input.value.length > 0;
+    input.setAttribute('aria-invalid', invalid);
+    el('error').hidden = !invalid;
+    el('use-accent').disabled = !valid;
+    if (valid) el('picker').value = valid;
+  }
+  function clearHex() {
+    el('hex').value = '';
+    checkHex();
+  }
+  el('layout').onchange = event => dispatch('layout', event.target.value, '已切换课表布局。');
+  el('hex').oninput = checkHex;
+  el('picker').oninput = event => {
+    el('hex').value = event.target.value.toUpperCase();
+    checkHex();
+  };
+  el('accent-form').onsubmit = event => {
+    event.preventDefault();
+    if (hexValue(el('hex').value)) dispatch('accent', el('hex').value, '已应用自定义辅色。');
+  };
+  el('restart').onclick = () => {
+    clearHex();
+    dispatch('restart', null, '已从模拟存档恢复配色。');
+  };
+  el('upgrade').onclick = () => {
+    clearHex();
+    dispatch('upgrade', '#7C3864', '已读取旧版保存的 #7C3864。');
+  };
+  el('reset').onclick = () => {
+    clearHex();
+    dispatch('reset', null, '已回到全新安装。');
+    openScenario(selectedScenario);
+  };
+  function openScenario(index) {
+    selectedScenario = index;
+    step = -1;
+    const scenario = scenarios[index];
+    for (const [i,button] of [...el('tablist').children].entries()) {
+      button.setAttribute('aria-selected', i === index);
+      button.tabIndex = i === index ? 0 : -1;
+    }
+    el('walkthrough').setAttribute('aria-labelledby', 'tab-' + index);
+    el('scenario-description').textContent = scenario.description;
+    el('scenario-progress').textContent = '点「开始此场景」载入初始状态。';
+    el('steps').replaceChildren(...scenario.steps.map(([label,type,value,message], i) => {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.disabled = true;
+      button.onclick = () => {
+        dispatch(type, value, message);
+        button.disabled = true;
+        step = i + 1;
+        const next = el('steps').children[step]?.firstElementChild;
+        if (next) {
+          next.disabled = false;
+          next.focus();
+        } else {
+          el('start').focus();
+        }
+        el('scenario-progress').textContent = '已完成 ' + step + ' / ' + scenario.steps.length + ' 步';
+      };
+      li.append(button);
+      return li;
+    }));
+  }
+  scenarios.forEach((scenario,index) => {
+    const button = document.createElement('button');
+    button.id = 'tab-' + index;
+    button.textContent = scenario.title;
+    button.setAttribute('role','tab');
+    button.setAttribute('aria-controls','walkthrough');
+    button.onclick = () => openScenario(index);
+    button.onkeydown = event => {
+      const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!move) return;
+      event.preventDefault();
+      const next = (index + move + scenarios.length) % scenarios.length;
+      openScenario(next);
+      el('tab-' + next).focus();
+    };
+    el('tablist').append(button);
+  });
+  el('start').onclick = () => {
+    clearHex();
+    dispatch('reset', null, '已为引导场景恢复初始状态。');
+    openScenario(selectedScenario);
+    step = 0;
+    const first = el('steps').firstElementChild.firstElementChild;
+    first.disabled = false;
+    first.focus();
+    el('scenario-progress').textContent = '按顺序点选步骤，观察上方状态。';
+  };
+  openScenario(0);
+  render('默认使用墨绿。');
+</script>
+</html>
