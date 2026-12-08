@@ -1,35 +1,36 @@
 package edu.csuft.sap.ui.eval
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -38,6 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,11 +56,11 @@ import edu.csuft.sap.data.remote.dto.EvalQuestionDto
 import edu.csuft.sap.data.remote.dto.EvalResultDto
 import edu.csuft.sap.data.remote.dto.EvalTaskDto
 import edu.csuft.sap.data.remote.dto.TermDto
-import edu.csuft.sap.ui.common.EmptyHint
-import edu.csuft.sap.ui.common.ErrorRetry
-import edu.csuft.sap.ui.common.LoadingBox
+import edu.csuft.sap.ui.common.AcademicPage
+import edu.csuft.sap.ui.common.AcademicSection
+import edu.csuft.sap.ui.common.SapPrimaryButton
+import edu.csuft.sap.ui.common.SapTextField
 import edu.csuft.sap.ui.common.SapCard
-import edu.csuft.sap.ui.common.SyncBar
 import edu.csuft.sap.ui.common.TermSelector
 import java.util.Locale
 import kotlin.math.abs
@@ -66,43 +73,51 @@ import kotlin.math.abs
 @Composable
 fun EvalContent(modifier: Modifier = Modifier, vm: EvalViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    var confirmAuto by remember { mutableStateOf(false) }
+    EvalPage(
+        state, vm::sync, vm::selectRound, vm::autoEvaluate, vm::openForm,
+        vm::closeForm, vm::submitManual, vm::dismissResults, modifier,
+    )
+}
 
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SyncBar(state.syncedAt, state.syncing, state.error, vm::sync)
-        TermSelector(
-            terms = state.rounds.mapNotNull { round ->
-                round.id?.let { id ->
-                    TermDto(
-                        value = id.toString(),
-                        label = round.name?.takeIf { it.isNotBlank() } ?: "评教任务 $id",
-                        current = round.status == "进行中",
-                    )
-                }
-            },
-            selected = state.selectedRoundId?.toString(),
-            onSelect = { selected -> selected.toLongOrNull()?.let(vm::selectRound) },
-            sheetTitle = "选择评教年份",
-        )
-        Box(Modifier.weight(1f)) {
-            when {
-                state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")
-                state.syncing && state.pending.isEmpty() && state.done.isEmpty() -> LoadingBox()
-                state.error != null && state.pending.isEmpty() && state.done.isEmpty() ->
-                    ErrorRetry(state.error!!, vm::sync)
-                state.pending.isEmpty() && state.done.isEmpty() && state.syncedAt == null ->
-                    EmptyHint("暂无内容，请点击同步获取评教信息")
-                state.pending.isEmpty() && state.done.isEmpty() -> EmptyHint("暂无评教")
-                else -> EvalList(
-                    pending = state.pending,
-                    done = state.done,
-                    submitting = state.submitting,
-                    restrictHighest = state.restrictHighest,
-                    onAuto = { confirmAuto = true },
-                    onManual = vm::openForm,
-                )
-            }
+@Composable
+internal fun EvalPage(
+    state: EvalViewModel.UiState,
+    onSync: () -> Unit,
+    onSelectRound: (Long) -> Unit,
+    onAutoEvaluate: () -> Unit,
+    onOpenForm: (EvalTaskDto) -> Unit,
+    onCloseForm: () -> Unit,
+    onSubmitManual: (List<EvalAnswerRequest>) -> Unit,
+    onDismissResults: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmAuto by remember { mutableStateOf(false) }
+    val terms = state.rounds.mapNotNull { round ->
+        round.id?.let { id ->
+            TermDto(id.toString(), round.name?.takeIf { it.isNotBlank() } ?: "评教任务 $id",
+                current = round.status == "进行中")
         }
+    }
+    AcademicPage(
+        noAccount = state.noAccount,
+        syncing = state.syncing,
+        syncedAt = state.syncedAt,
+        error = state.error,
+        hasContent = state.pending.isNotEmpty() || state.done.isNotEmpty(),
+        emptyTitle = if (state.syncedAt == null) "暂无内容，请点击同步获取评教信息" else "暂无评教",
+        onSync = onSync,
+        modifier = modifier,
+        filters = {
+            TermSelector(
+                terms = terms,
+                selected = state.selectedRoundId?.toString(),
+                onSelect = { selected -> selected.toLongOrNull()?.let(onSelectRound) },
+                sheetTitle = "选择评教年份",
+            )
+        },
+    ) {
+        evalItems(state.pending, state.done, state.submitting, state.restrictHighest,
+            onAuto = { confirmAuto = true }, onManual = onOpenForm)
     }
 
     if (confirmAuto) {
@@ -122,7 +137,7 @@ fun EvalContent(modifier: Modifier = Modifier, vm: EvalViewModel = viewModel()) 
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmAuto = false; vm.autoEvaluate() }) {
+                TextButton(onClick = { confirmAuto = false; onAutoEvaluate() }) {
                     Text("确认提交", color = MaterialTheme.colorScheme.primary)
                 }
             },
@@ -136,15 +151,14 @@ fun EvalContent(modifier: Modifier = Modifier, vm: EvalViewModel = viewModel()) 
             form = form,
             submitting = state.manualSubmitting,
             serverError = state.manualError,
-            onDismiss = vm::closeForm,
-            onSubmit = vm::submitManual,
+            onDismiss = onCloseForm,
+            onSubmit = onSubmitManual,
         )
     }
-    state.results?.let { ResultsDialog(it, vm::dismissResults) }
+    state.results?.let { ResultsDialog(it, onDismissResults) }
 }
 
-@Composable
-private fun EvalList(
+private fun LazyListScope.evalItems(
     pending: List<EvalTaskDto>,
     done: List<EvalTaskDto>,
     submitting: Boolean,
@@ -153,91 +167,61 @@ private fun EvalList(
     onManual: (EvalTaskDto) -> Unit,
 ) {
     val actionable = pending.count { it.status == 0 }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    if (pending.isNotEmpty()) {
+        item { AcademicSection(if (actionable > 0) "待评价 $actionable 门" else "待评价") }
         if (actionable > 0) {
             item {
                 SapCard {
-                    Text("待评价 $actionable 门", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     Text(
                         if (restrictHighest) {
-                            "一键提交平台最高合法分（当前量表通常为 99.99）和默认好评；也可逐门手动填写。"
-                        } else {
-                            "一键提交满分和默认好评；也可逐门手动填写。"
-                        },
-                        fontSize = 12.sp,
+                            "一键提交平台最高合法分（当前量表通常为 99.99）和默认好评，也可逐门手动填写。"
+                        } else "一键提交满分和默认好评，也可逐门手动填写。",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    Button(onClick = onAuto, enabled = !submitting, modifier = Modifier.fillMaxWidth()) {
-                        if (submitting) {
-                            CircularProgressIndicator(
-                                Modifier.size(16.dp), strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            Text("提交中…", modifier = Modifier.padding(start = 8.dp))
-                        } else {
-                            Text("一键满评全部待评课程")
-                        }
-                    }
+                    SapPrimaryButton(
+                        label = "一键满评全部待评课程",
+                        onClick = onAuto,
+                        modifier = Modifier.fillMaxWidth(),
+                        loadingLabel = if (submitting) "提交中…" else null,
+                    )
                 }
             }
         }
-        if (pending.isNotEmpty()) {
-            item { SectionLabel("待评价") }
-            items(pending, key = { it.courseId ?: "${it.courseCode}-${it.teacherNo}" }) {
-                EvalRow(it, pendingRow = true, onManual = onManual)
-            }
-        }
-        if (done.isNotEmpty()) {
-            item { SectionLabel("已评价") }
-            items(done, key = { it.courseId ?: "${it.courseCode}-${it.teacherNo}" }) {
-                EvalRow(it, pendingRow = false, onManual = onManual)
-            }
-        }
+        items(pending) { EvalRow(it, pendingRow = true, onManual = onManual) }
+    }
+    if (done.isNotEmpty()) {
+        item { AcademicSection("已评价") }
+        items(done) { EvalRow(it, pendingRow = false, onManual = onManual) }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
-    )
-}
-
-@Composable
-private fun EvalRow(t: EvalTaskDto, pendingRow: Boolean, onManual: (EvalTaskDto) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(t.courseName ?: "未命名课程", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(
-                listOfNotNull(t.teacher, t.typeName, t.college).joinToString("  ·  "),
-                fontSize = 12.sp,
+private fun EvalRow(task: EvalTaskDto, pendingRow: Boolean, onManual: (EvalTaskDto) -> Unit) {
+    SapCard {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(task.courseName ?: "未命名课程", style = MaterialTheme.typography.titleMedium)
+            val detail = listOfNotNull(task.teacher, task.typeName, task.college).joinToString(" · ")
+            if (detail.isNotBlank()) Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 3.dp),
             )
-        }
-        if (pendingRow && t.status == 0) {
-            TextButton(onClick = { onManual(t) }) { Text("手动填写") }
-        } else if (pendingRow) {
-            Text(t.statusText ?: "评价中", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-        } else {
-            Text(
-                t.score ?: t.statusText ?: "已评价",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            if (pendingRow && task.status == 0) {
+                OutlinedButton(
+                    onClick = { onManual(task) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.medium,
+                ) { Text("手动填写") }
+            } else {
+                Text(
+                    if (pendingRow) task.statusText ?: "评价中"
+                    else task.score?.let { "已评价 · $it" } ?: task.statusText ?: "已评价",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (pendingRow) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }
@@ -273,28 +257,30 @@ private fun ManualEvalDialog(
         }
     }
     val multiples = remember(form.courseId) { mutableStateMapOf<Long, Set<Long>>() }
-    var validationError by remember(form.courseId) { mutableStateOf<String?>(null) }
+    var validation by remember(form.courseId) { mutableStateOf<BuiltAnswers?>(null) }
     var pendingAnswers by remember(form.courseId) { mutableStateOf<List<EvalAnswerRequest>?>(null) }
     val total = calculateTotal(form, values)
     val allHighest = form.restrictHighest && allScoredAtHighest(form, values)
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
-        title = {
-            Column {
-                Text(form.courseName ?: "课程评价")
-                Text(
-                    listOfNotNull(form.teacher, form.typeName).joinToString(" · "),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
+        title = { Text("手动填写", modifier = Modifier.semantics { heading() }) },
         text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("当前总分", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    form.courseName ?: "课程评价",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val context = listOfNotNull(form.teacher, form.typeName).joinToString(" · ")
+                if (context.isNotBlank()) {
+                    Text(context, style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("当前总分", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${formatScore(total)} / ${formatScore(form.maxTotal)}",
                         fontWeight = FontWeight.Bold,
@@ -309,9 +295,9 @@ private fun ManualEvalDialog(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                (validationError ?: serverError)?.let {
+                (validation?.takeIf { it.questionId == null }?.error ?: serverError)?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 8.dp))
+                        modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 }
                 Spacer(Modifier.height(8.dp))
                 form.questions.forEach { question ->
@@ -319,28 +305,36 @@ private fun ManualEvalDialog(
                         question = question,
                         value = question.indexId?.let { values[it] }.orEmpty(),
                         selected = question.indexId?.let { multiples[it] }.orEmpty(),
-                        onValueChanged = { newValue -> question.indexId?.let { values[it] = newValue } },
-                        onMultipleChanged = { newValue -> question.indexId?.let { multiples[it] = newValue } },
+                        enabled = !submitting,
+                        fieldError = validation?.takeIf { it.questionId != null && it.questionId == question.indexId }?.error,
+                        onValueChanged = { newValue ->
+                            question.indexId?.let { values[it] = newValue }
+                            if (validation?.questionId == question.indexId) validation = null
+                        },
+                        onMultipleChanged = { newValue ->
+                            question.indexId?.let { multiples[it] = newValue }
+                            if (validation?.questionId == question.indexId) validation = null
+                        },
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = !submitting,
+            SapPrimaryButton(
+                label = if (serverError == null) "提交评价" else "重新提交",
+                loadingLabel = if (submitting) "提交中…" else null,
                 onClick = {
                     val built = buildAnswers(form, values, multiples)
-                    validationError = built.error
+                    validation = built.takeIf { it.error != null }
                     if (built.error == null) pendingAnswers = built.answers
                 },
-            ) {
-                if (submitting) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("提交中…", modifier = Modifier.padding(start = 6.dp))
-                } else Text(if (serverError == null) "提交评价" else "重新提交")
+            )
+        },
+        dismissButton = {
+            TextButton(enabled = !submitting, onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("取消")
             }
         },
-        dismissButton = { TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") } },
     )
 
     pendingAnswers?.let { answers ->
@@ -356,85 +350,103 @@ private fun ManualEvalDialog(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuestionEditor(
     question: EvalQuestionDto,
     value: String,
     selected: Set<Long>,
+    enabled: Boolean,
+    fieldError: String?,
     onValueChanged: (String) -> Unit,
     onMultipleChanged: (Set<Long>) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+    val bringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(fieldError) {
+        if (fieldError != null) bringIntoView.bringIntoView()
+    }
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Column(
+        Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         question.section?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            Text(it, style = type.labelMedium, color = colors.primary)
         }
         Text(
-            "${question.order}. ${question.title.orEmpty()}${if (question.required) " *" else ""}",
-            fontSize = 14.sp,
-            color = if (question.required) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 3.dp),
+            "${question.order}. ${question.title.orEmpty()}${if (question.required) "（必填）" else ""}",
+            style = type.titleSmall,
+            modifier = Modifier.semantics { heading() },
         )
         question.remark?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = type.bodySmall, color = colors.onSurfaceVariant)
         }
         when (question.type) {
-            "打分题" -> OutlinedTextField(
-                value = value,
-                onValueChange = onValueChanged,
-                label = { Text("0～${formatScore(question.maxScore)} 分") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
-            )
-            "单选题" -> question.options.forEach { option ->
-                val optionId = option.id ?: return@forEach
-                Row(
-                    Modifier.fillMaxWidth().clickable { onValueChanged(optionId.toString()) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = value == optionId.toString(), onClick = { onValueChanged(optionId.toString()) })
-                    Text(option.title.orEmpty() + if (question.scored) "（${formatScore(option.score)} 分）" else "")
-                }
-            }
-            "多选题" -> question.options.forEach { option ->
-                val optionId = option.id ?: return@forEach
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        onMultipleChanged(if (optionId in selected) selected - optionId else selected + optionId)
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = optionId in selected,
-                        onCheckedChange = {
-                            onMultipleChanged(if (optionId in selected) selected - optionId else selected + optionId)
+            "单选题", "多选题" -> {
+                val single = question.type == "单选题"
+                Column(if (single) Modifier.selectableGroup() else Modifier) {
+                    question.options.forEach { option ->
+                        val id = option.id ?: return@forEach
+                        val isChecked = if (single) value == id.toString() else id in selected
+                        val modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        val control = if (single) {
+                            modifier.selectable(isChecked, enabled = enabled, role = Role.RadioButton) {
+                                onValueChanged(id.toString())
+                            }
+                        } else {
+                            modifier.toggleable(isChecked, enabled = enabled, role = Role.Checkbox) {
+                                onMultipleChanged(if (it) selected + id else selected - id)
+                            }
+                        }
+                        Row(control, verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (single) RadioButton(selected = isChecked, onClick = null, enabled = enabled)
+                            else Checkbox(checked = isChecked, onCheckedChange = null, enabled = enabled)
+                            Text(
+                                option.title.orEmpty() +
+                                    if (single && question.scored) "（${formatScore(option.score)} 分）" else "",
+                                style = type.bodyMedium,
+                            )
+                        }
+                    }
+                    if (fieldError != null) Text(
+                        fieldError,
+                        style = type.bodySmall,
+                        color = colors.error,
+                        modifier = Modifier.semantics {
+                            error(fieldError)
+                            liveRegion = LiveRegionMode.Polite
                         },
                     )
-                    Text(option.title.orEmpty())
                 }
             }
-            "填空题" -> OutlinedTextField(
-                value = value,
-                onValueChange = onValueChanged,
-                label = { Text("多个空请用 | 分隔") },
-                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
-            )
-            else -> OutlinedTextField(
-                value = value,
-                onValueChange = onValueChanged,
-                label = { Text("自定义评价") },
-                minLines = 3,
-                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
-            )
+            else -> {
+                val scoring = question.type == "打分题"
+                val fillIn = question.type == "填空题"
+                SapTextField(
+                    value = value,
+                    onValueChange = onValueChanged,
+                    label = when {
+                        scoring -> "0～${formatScore(question.maxScore)} 分"
+                        fillIn -> "答案"
+                        else -> "自定义评价"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = enabled,
+                    singleLine = scoring,
+                    minLines = if (scoring || fillIn) 1 else 3,
+                    supportingText = if (fillIn) "多个空请用 | 分隔" else null,
+                    errorMessage = fieldError,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (scoring) KeyboardType.Decimal else KeyboardType.Text),
+                )
+            }
         }
-        Box(
-            Modifier.fillMaxWidth().padding(top = 12.dp).height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
+        HorizontalDivider()
     }
 }
 
-private data class BuiltAnswers(val answers: List<EvalAnswerRequest>, val error: String? = null)
+private data class BuiltAnswers(val answers: List<EvalAnswerRequest>, val error: String? = null, val questionId: Long? = null)
 private data class ScorePoint(val value: Double, val minimum: Double, val maximum: Double)
 
 private fun buildAnswers(
@@ -448,16 +460,17 @@ private fun buildAnswers(
         val id = question.indexId ?: return BuiltAnswers(emptyList(), "评价表包含无效题目")
         val raw = values[id].orEmpty().trim()
         val label = "第${question.order}题"
+        fun invalid(message: String) = BuiltAnswers(emptyList(), message, id)
         when (question.type) {
             "打分题" -> {
-                if (question.required && raw.isBlank()) return BuiltAnswers(emptyList(), "$label 为必填项")
+                if (question.required && raw.isBlank()) return invalid("$label 为必填项")
                 val number = raw.takeIf { it.isNotBlank() }?.toDoubleOrNull()
-                if (raw.isNotBlank() && number == null) return BuiltAnswers(emptyList(), "$label 分数格式不正确")
+                if (raw.isNotBlank() && number == null) return invalid("$label 分数格式不正确")
                 if (number != null && (number < 0 || number > question.maxScore)) {
-                    return BuiltAnswers(emptyList(), "$label 应在 0～${formatScore(question.maxScore)} 分之间")
+                    return invalid("$label 应在 0～${formatScore(question.maxScore)} 分之间")
                 }
                 if (number != null && question.scoringType != 0 && number % 1.0 != 0.0) {
-                    return BuiltAnswers(emptyList(), "$label 只能填写整数")
+                    return invalid("$label 只能填写整数")
                 }
                 answers += EvalAnswerRequest(indexId = id, score = number)
                 if (question.scored) scored += ScorePoint(
@@ -468,9 +481,9 @@ private fun buildAnswers(
             }
             "单选题" -> {
                 val optionId = raw.toLongOrNull()
-                if (question.required && optionId == null) return BuiltAnswers(emptyList(), "请选择 $label")
+                if (question.required && optionId == null) return invalid("请选择 $label")
                 val option = question.options.firstOrNull { it.id == optionId }
-                if (optionId != null && option == null) return BuiltAnswers(emptyList(), "$label 选项无效")
+                if (optionId != null && option == null) return invalid("$label 选项无效")
                 answers += EvalAnswerRequest(indexId = id, optionId = optionId)
                 if (question.scored) scored += ScorePoint(
                     option?.score ?: 0.0,
@@ -480,18 +493,18 @@ private fun buildAnswers(
             }
             "多选题" -> {
                 val selected = multiples[id].orEmpty().toList()
-                if (question.required && selected.isEmpty()) return BuiltAnswers(emptyList(), "请选择 $label")
+                if (question.required && selected.isEmpty()) return invalid("请选择 $label")
                 answers += EvalAnswerRequest(indexId = id, optionIds = selected)
             }
             "填空题" -> {
                 val parts = raw.split('|').map { it.trim() }
                 if (question.required && (raw.isBlank() || parts.any { it.isBlank() })) {
-                    return BuiltAnswers(emptyList(), "请完整填写 $label")
+                    return invalid("请完整填写 $label")
                 }
                 answers += EvalAnswerRequest(indexId = id, values = parts)
             }
             else -> {
-                if (question.required && raw.isBlank()) return BuiltAnswers(emptyList(), "$label 为必填项")
+                if (question.required && raw.isBlank()) return invalid("$label 为必填项")
                 answers += EvalAnswerRequest(indexId = id, text = raw)
             }
         }
@@ -559,9 +572,10 @@ private fun ResultsDialog(results: List<EvalResultDto>, onDismiss: () -> Unit) {
     }.joinToString(" · ")
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("评价结果（$summary）") },
+        title = { Text("评价结果", modifier = Modifier.semantics { heading() }) },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text(summary, style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
                     val marker = when {
                         result.success -> "✓"

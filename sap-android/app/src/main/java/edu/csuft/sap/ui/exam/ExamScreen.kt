@@ -1,44 +1,26 @@
 package edu.csuft.sap.ui.exam
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.csuft.sap.data.remote.dto.ExamDto
-import edu.csuft.sap.ui.common.EmptyHint
-import edu.csuft.sap.ui.common.ErrorRetry
-import edu.csuft.sap.ui.common.LoadingBox
-import edu.csuft.sap.ui.common.SyncBar
+import edu.csuft.sap.ui.common.AcademicPage
+import edu.csuft.sap.ui.common.SapCard
 import edu.csuft.sap.ui.common.TermSelector
-import edu.csuft.sap.ui.theme.courseColorOf
 
-/**
- * 考试安排内容（无独立标题栏，作为「成绩」页的二级 tab 内嵌）。
- * 顶部学期选择器，下方考试卡片列表。
- */
 @Composable
 fun ExamContent(modifier: Modifier = Modifier, vm: ExamViewModel = viewModel()) {
     DisposableEffect(vm) {
@@ -46,65 +28,70 @@ fun ExamContent(modifier: Modifier = Modifier, vm: ExamViewModel = viewModel()) 
         onDispose(vm::close)
     }
     val state by vm.state.collectAsState()
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SyncBar(state.syncedAt, state.syncing, state.error, vm::sync)
-        TermSelector(
-            terms = state.terms,
-            selected = state.selectedTerm,
-            onSelect = vm::selectTerm,
-        )
-        Box(Modifier.weight(1f)) {
-            when {
-                state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")
-                state.syncing && state.exams.isEmpty() -> LoadingBox()
-                state.error != null && state.exams.isEmpty() && state.terms.isEmpty() -> ErrorRetry(state.error!!, vm::sync)
-                state.exams.isEmpty() -> EmptyHint("该学期暂无考试安排")
-                else -> ExamList(state.exams)
+    ExamPage(state, vm::sync, vm::selectTerm, modifier)
+}
+
+@Composable
+internal fun ExamPage(
+    state: ExamViewModel.UiState,
+    onSync: () -> Unit,
+    onSelectTerm: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AcademicPage(
+        noAccount = state.noAccount,
+        syncing = state.syncing,
+        syncedAt = state.syncedAt,
+        error = state.error,
+        hasContent = state.exams.isNotEmpty(),
+        emptyTitle = "该学期暂无考试安排",
+        onSync = onSync,
+        modifier = modifier,
+        filters = { TermSelector(state.terms, state.selectedTerm, onSelectTerm) },
+    ) {
+        items(state.exams) { ExamCard(it) }
+    }
+}
+
+@Composable
+private fun ExamCard(exam: ExamDto) {
+    SapCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(exam.courseName.orEmpty(), style = MaterialTheme.typography.titleMedium)
+            ExamField("时间", exam.time)
+            ExamField("考场", exam.room)
+            ExamIdentifiers(exam.seat, exam.admissionTicket)
+        }
+    }
+}
+
+@Composable
+private fun ExamIdentifiers(seat: String?, ticket: String?) {
+    if (seat.isNullOrBlank() || ticket.isNullOrBlank()) {
+        ExamField("座位", seat)
+        ExamField("准考证", ticket)
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.3f) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ExamField("座位", seat, Modifier.weight(1f))
+                ExamField("准考证", ticket, Modifier.weight(2f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExamField("座位", seat)
+                ExamField("准考证", ticket)
             }
         }
     }
 }
 
 @Composable
-private fun ExamList(exams: List<ExamDto>) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(exams) { ExamCard(it) }
-    }
-}
-
-@Composable
-private fun ExamCard(e: ExamDto) {
-    val color = courseColorOf(e.courseName)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-            .padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(color.container, CircleShape))
-            Text(
-                e.courseName ?: "",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
-        e.time?.takeIf { it.isNotBlank() }?.let { InfoLine("时间", it) }
-        e.room?.takeIf { it.isNotBlank() }?.let { InfoLine("考场", it) }
-        e.seat?.takeIf { it.isNotBlank() }?.let { InfoLine("座位", it) }
-        e.admissionTicket?.takeIf { it.isNotBlank() }?.let { InfoLine("准考证", it) }
-    }
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
-        Text(value, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+private fun ExamField(label: String, value: String?, modifier: Modifier = Modifier) {
+    if (value.isNullOrBlank()) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }

@@ -1,12 +1,16 @@
 package edu.csuft.sap.ui.common
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.ui.icons.SyncIcon
@@ -67,20 +70,21 @@ fun ScreenHeader(title: String, modifier: Modifier = Modifier) {
 @Composable
 fun SyncBar(syncedAt: Long?, syncing: Boolean, error: String?, onSync: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val isErr = error != null && !syncing
         val text = when {
             syncing -> "同步中…"
             error != null -> error
-            syncedAt == null -> "未同步，点右侧获取最新数据"
+            syncedAt == null -> "尚未同步"
             else -> "上次同步 ${formatSyncTime(syncedAt)}"
         }
         Text(
-            text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            text, style = MaterialTheme.typography.bodyMedium,
             color = if (isErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
         )
         Row(
             Modifier

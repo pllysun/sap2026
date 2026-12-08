@@ -66,6 +66,10 @@ class DesignGalleryActivity : ComponentActivity() {
             it.name.equals(intent.getStringExtra("palette"), ignoreCase = true)
         } ?: SapPalette.Forest
         setContent {
+            if (screen.startsWith("academic-")) {
+                SapTheme(palette) { AcademicPreview(screen) }
+                return@setContent
+            }
             if (screen.startsWith("shell")) {
                 SapTheme(palette) { ShellPreview(screen.substringAfter('-', "")) }
                 return@setContent
