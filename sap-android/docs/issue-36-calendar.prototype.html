@@ -439,6 +439,7 @@
         bottom: var(--sheet-bottom);
         border-radius: 20px 20px 0 0;
         width: var(--sheet-width);
+        max-width: none;
         max-height: var(--sheet-height);
         overflow: auto;
         background: var(--paper);
@@ -447,16 +448,12 @@
       }
       dialog::backdrop {
         background: #192c2880;
-        clip-path: inset(
-          var(--frame-top) var(--frame-right) var(--frame-bottom)
-            var(--sheet-left) round 20px
-        );
       }
       dialog header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0.6em 1em;
+        padding: 0.45em clamp(14px, 4vw, 20px);
         border-bottom: 1px solid var(--line);
         color: var(--muted);
       }
@@ -464,11 +461,11 @@
         min-width: 48px;
       }
       dialog article {
-        padding: 1em;
+        padding: clamp(14px, 4vw, 20px);
         overflow-wrap: anywhere;
       }
       dialog h2 {
-        font-size: 1.3em;
+        font-size: 1.15em;
       }
       dialog dl {
         display: grid;
@@ -480,6 +477,13 @@
       }
       dd {
         margin: 0;
+      }
+      dialog.large dl {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 3px;
+      }
+      dialog.large dt:not(:first-child) {
+        margin-top: 0.4em;
       }
       .narrow .week,
       .large .week {
@@ -874,9 +878,6 @@
           "--sheet-height",
           Math.min(innerHeight * 0.8, frame.bottom - Math.max(frame.top, 0)),
         );
-        set("--frame-top", frame.top);
-        set("--frame-right", innerWidth - frame.right);
-        set("--frame-bottom", innerHeight - frame.bottom);
       }
       window.addEventListener("resize", positionSheet);
       window.addEventListener("scroll", positionSheet);
@@ -943,6 +944,7 @@
         const m = view === "month";
         $(".phone").classList.toggle("narrow", $("#width").value === "narrow");
         $(".phone").classList.toggle("large", $("#font").value === "2");
+        sheet.classList.toggle("large", $("#font").value === "2");
         document.documentElement.style.setProperty(
           "--scale",
           $("#font").value === "2" ? "32px" : "16px",
