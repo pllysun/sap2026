@@ -33,11 +33,11 @@ import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.SapPalette
 
-internal enum class PersonalizationLayout(val label: String, val description: String) {
-    Grid("七列周表", "按节次横向查看"),
-    DayCards("双栏周卡", "分两列按天阅读"),
-    Timeline("日期轴周程", "沿日期纵向浏览"),
-}
+private val layoutLabels = mapOf(
+    WeekLayout.Grid to ("七列周表" to "按节次横向查看"),
+    WeekLayout.DayCards to ("双栏周卡" to "分两列按天阅读"),
+    WeekLayout.Timeline to ("日期轴周程" to "沿日期纵向浏览"),
+)
 
 private val paletteLabels = mapOf(
     SapPalette.Forest to "墨绿",
@@ -52,14 +52,15 @@ private val paletteLabels = mapOf(
 
 @Composable
 internal fun PersonalizationLayoutOptions(
-    selection: PersonalizationLayout,
-    onSelect: (PersonalizationLayout) -> Unit,
+    selection: WeekLayout,
+    onSelect: (WeekLayout) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PersonalizationLayout.entries.forEach { layout ->
+        WeekLayout.entries.forEach { layout ->
+            val (label, description) = layoutLabels.getValue(layout)
             val selected = selection == layout
             val colors = MaterialTheme.colorScheme
             val shape = MaterialTheme.shapes.medium
@@ -74,8 +75,8 @@ internal fun PersonalizationLayoutOptions(
             ) {
                 RadioButton(selected = selected, onClick = null)
                 Column(Modifier.weight(1f)) {
-                    Text(layout.label, style = MaterialTheme.typography.titleSmall)
-                    Text(layout.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(label, style = MaterialTheme.typography.titleSmall)
+                    Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
         }

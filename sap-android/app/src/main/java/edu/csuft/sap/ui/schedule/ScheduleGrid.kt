@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -43,13 +46,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.schedule.CourseTime
@@ -68,9 +75,11 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 private val dividerHeight = 18.dp
+private val restBandColor = Color(0xFFF1EFEB)
+private val restBandRule = Color(0xFFD8D4CD)
+private val restLabelSize = 11.sp
+private val restLabelLineHeight = 13.sp
 private val hairline = Color(0x12000000)
-private val nonWeekBg = Color(0xFFF0F1F3)
-private val nonWeekFg = Color(0xFF9AA0A6)
 
 internal data class ScheduleGridRow(val top: Dp, val height: Dp) {
     val bottom: Dp get() = top + height
@@ -81,8 +90,9 @@ internal fun scheduleGridRows(
     minimumRowHeight: Dp,
     minimumGridHeight: Dp,
     density: Density,
+    mealGapHeight: Dp = dividerHeight,
 ): List<ScheduleGridRow> = with(density) {
-    val dividerPixels = dividerHeight.roundToPx()
+    val dividerPixels = mealGapHeight.roundToPx()
     val dividerCount = listOf(Periods.LUNCH_AFTER_NODE, Periods.EVENING_AFTER_NODE).count { it < count }
     val pixelsForRows = maxOf(
         minimumRowHeight.roundToPx() * count,
@@ -152,13 +162,19 @@ fun ScheduleGrid(
     periods: List<Period> = Periods.current,
     highlightedCourseIds: Set<String> = emptySet(),
     minimumHeight: Dp = 0.dp,
+    today: LocalDate? = null,
     readOnly: Boolean = false,
 ) {
     val count = periodCount.coerceIn(8, 16)
     val density = LocalDensity.current
+    val minimumRowHeight = with(density) {
+        val scaledTimeAxis = (14f * settings.cardScale).sp.toDp() + (20f * settings.cardScale).sp.toDp() + 8.dp
+        maxOf(settings.rowHeightDp.dp, scaledTimeAxis)
+    }
     val timeColWidth = settings.sidebarWidthDp.dp
-    val rows = remember(count, settings.rowHeightDp, minimumHeight, density) {
-        scheduleGridRows(count, settings.rowHeightDp.dp, minimumHeight, density)
+    val mealGapHeight = with(density) { maxOf(dividerHeight, restLabelLineHeight.toDp() + 4.dp) }
+    val rows = remember(count, minimumRowHeight, minimumHeight, density, mealGapHeight) {
+        scheduleGridRows(count, minimumRowHeight, minimumHeight, density, mealGapHeight)
     }
     val onEmptyClickNow by rememberUpdatedState(onEmptyClick)
     val totalH = rows.last().bottom
@@ -172,10 +188,13 @@ fun ScheduleGrid(
         }
     }
     val now = nowTick.toLocalTime()
-    val today = nowTick.toLocalDate()
+    val wallDate = nowTick.toLocalDate()
+    val displayedToday = today ?: wallDate
     val colors = MaterialTheme.colorScheme
 
-    Box(modifier.fillMaxWidth().padding(horizontal = 8.dp).height(totalH)) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp).height(totalH)) {
+        val dayWidth = (maxWidth - timeColWidth) / days.size.coerceAtLeast(1)
+        val compactText = dayWidth < 52.dp && density.fontScale >= 1.3f
         // 背景层：时间列 + 空格 + 午休/晚分隔。
         // 整层一个 detectTapGestures 按坐标命中“空格”，取代每格一个 clickable（省去上百个交互节点）。
         Column(
@@ -201,7 +220,7 @@ fun ScheduleGrid(
                     for (day in days) {
                         val columnColor = when {
                             settings.backgroundImagePath != null -> Color.Transparent
-                            weekDates?.getOrNull(day - 1) == today -> colors.secondaryContainer
+                            weekDates?.getOrNull(day - 1) == displayedToday -> colors.secondaryContainer
                             day >= 6 -> colors.background
                             else -> colors.surface
                         }
@@ -219,20 +238,33 @@ fun ScheduleGrid(
                         )
                     }
                 }
-                if (node < count && node == Periods.LUNCH_AFTER_NODE) DividerRow("午休")
-                if (node < count && node == Periods.EVENING_AFTER_NODE) DividerRow("晚")
+                if (node < count && node == Periods.LUNCH_AFTER_NODE) DividerRow("午休", mealGapHeight, timeColWidth)
+                if (node < count && node == Periods.EVENING_AFTER_NODE) DividerRow("晚间", mealGapHeight, timeColWidth)
             }
         }
-        // 课卡层：与背景同样的列结构，卡片在各天列内按偏移绝对定位
-        Row(Modifier.fillMaxSize()) {
-            Spacer(Modifier.width(timeColWidth))
-            for (day in days) {
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    val date = weekDates?.getOrNull(day - 1)
-                    DayCards(
-                        courses.filter { it.day == day }, date, today, now, rows,
-                        settings, periods, highlightedCourseIds, onCourseClick.takeUnless { readOnly },
-                    )
+        // 密集周表的实际触控区域止于节次与日期的边界，避免扩张后命中相邻课程。
+        val viewConfiguration = LocalViewConfiguration.current
+        val standardTarget = viewConfiguration.minimumTouchTargetSize
+        val gridTouchTarget = DpSize(
+            width = if (dayWidth < standardTarget.width) 0.dp else standardTarget.width,
+            height = if (minimumRowHeight < standardTarget.height) 0.dp else standardTarget.height,
+        )
+        val gridViewConfiguration = remember(viewConfiguration, gridTouchTarget) {
+            object : ViewConfiguration by viewConfiguration {
+                override val minimumTouchTargetSize = gridTouchTarget
+            }
+        }
+        CompositionLocalProvider(LocalViewConfiguration provides gridViewConfiguration) {
+            Row(Modifier.fillMaxSize()) {
+                Spacer(Modifier.width(timeColWidth))
+                for (day in days) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        val date = weekDates?.getOrNull(day - 1)
+                        DayCards(
+                            courses.filter { it.day == day }, date, wallDate, now, rows,
+                            settings, periods, highlightedCourseIds, compactText, onCourseClick.takeUnless { readOnly },
+                        )
+                    }
                 }
             }
         }
@@ -295,31 +327,49 @@ private fun TimeCell(
     textScale: Float,
     showTimes: Boolean,
 ) {
+    val clockSize = (8f * textScale).sp
+    val canFitClock = with(LocalDensity.current) { clockSize.toDp() * 2.75f <= width }
     Column(
-        Modifier.width(width).height(rowHeight),
+        Modifier.width(width).height(rowHeight).clearAndSetSemantics {
+            contentDescription = if (period == null) "第 ${node} 节"
+                else "第 ${node} 节，${period.start} 至 ${period.end}"
+        },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("$node", fontSize = (14f * textScale).sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-        if (showTimes && period != null) {
-            Text(period.start, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (showTimes && period != null && canFitClock) {
+            Text(period.start, fontSize = clockSize, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = (10f * textScale).sp, maxLines = 1)
-            Text(period.end, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.outline,
+            Text(period.end, fontSize = clockSize, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = (10f * textScale).sp, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun DividerRow(label: String) {
+private fun DividerRow(label: String, height: Dp, timeColumnWidth: Dp) {
+    val fits = with(LocalDensity.current) { restLabelSize.toDp() * label.length <= timeColumnWidth }
     Box(
         Modifier
             .fillMaxWidth()
-            .height(dividerHeight)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-        contentAlignment = Alignment.Center,
+            .height(height)
+            .background(restBandColor)
+            .drawBehind {
+                drawLine(restBandRule, Offset(0f, 0.5f), Offset(size.width, 0.5f))
+                drawLine(restBandRule, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f))
+            },
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (fits) label else label.take(1),
+            modifier = Modifier.width(timeColumnWidth).clearAndSetSemantics { contentDescription = label },
+            fontSize = restLabelSize,
+            lineHeight = restLabelLineHeight,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
@@ -333,6 +383,7 @@ private fun DayCards(
     settings: ScheduleSettings,
     periods: List<Period>,
     highlightedCourseIds: Set<String>,
+    compactText: Boolean,
     onCourseClick: ((DisplayCourse) -> Unit)?,
 ) {
     fun isHighlighted(course: DisplayCourse) =
@@ -372,6 +423,7 @@ private fun DayCards(
             ongoing = isOngoing(c, date, today, now, periods),
             highlighted = card.highlighted,
             settings = settings,
+            compactText = compactText,
             onClick = onCourseClick?.let { open -> { open(c) } },
         )
     }
@@ -397,26 +449,50 @@ private fun CourseCard(
     ongoing: Boolean,
     highlighted: Boolean,
     settings: ScheduleSettings,
+    compactText: Boolean,
     onClick: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val color = if (highlighted) {
         adjustedCourseColor(CourseColor(colors.errorContainer, colors.onErrorContainer), settings)
     } else scheduleCourseColor(course, settings)
-    val bg = (if (course.isThisWeek) color.container else nonWeekBg).copy(alpha = settings.opacityFraction)
-    val fg = if (course.isThisWeek) color.onContainer else nonWeekFg
+    val bg = (if (course.isThisWeek) color.container else colors.surfaceVariant).copy(alpha = settings.opacityFraction)
+    val fg = if (course.isThisWeek) color.onContainer else colors.onSurfaceVariant
     val radius = settings.cornerRadiusDp.dp
     val shape = RoundedCornerShape(radius)
     val textAlign = if (settings.centerTextHorizontally) TextAlign.Center else TextAlign.Start
     val horizontalAlignment = if (settings.centerTextHorizontally) Alignment.CenterHorizontally else Alignment.Start
     val verticalArrangement = if (settings.centerTextVertically) Arrangement.Center else Arrangement.Top
-    val nameSize = settings.cardFontSizeSp * settings.cardScale
+    val nameSize = (if (compactText && settings.cardFontSize == 0) 10 else settings.cardFontSizeSp) * settings.cardScale
+    val innerPadding = if (compactText && settings.cardInnerPadding == 0) 1.dp else settings.innerPaddingDp.dp
     val detailSize = (settings.cardFontSizeSp - 2f).coerceAtLeast(7f) * settings.cardScale
+    val description = listOfNotNull(
+        course.name,
+        course.location.takeIf { !settings.hideLocation && it.isNotBlank() },
+        course.teacher.takeIf { !settings.hideTeacher && it.isNotBlank() },
+        course.periodLabel(),
+    ).joinToString("，")
+    val status = when {
+        highlighted && changedOverlap -> "本课程及同格其他课程有变更"
+        highlighted -> "课程有变更"
+        changedOverlap -> "同格其他课程有变更"
+        !course.isThisWeek -> "非本周"
+        else -> null
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .offset(y = top)
             .height(height)
+            .clip(RoundedCornerShape(radius + settings.outerSpacingDp.dp))
+            .then(
+                if (onClick != null) Modifier.clickable(
+                    role = Role.Button, onClickLabel = "查看课程详情", onClick = onClick,
+                ) else Modifier,
+            )
+            .clearAndSetSemantics {
+                contentDescription = listOfNotNull(description, status).joinToString("，")
+            }
             .padding(settings.outerSpacingDp.dp)
             .background(bg, shape)
             .courseBorder(settings.borderStyle, fg, radius, shape)
@@ -426,19 +502,10 @@ private fun CourseCard(
                     ongoing -> Modifier.border(2.dp, colors.primary, shape)
                     else -> Modifier
                 },
-            )
-            .then(
-                when {
-                    highlighted && changedOverlap -> Modifier.semantics { stateDescription = "本课程及同格其他课程有变更" }
-                    highlighted -> Modifier.semantics { stateDescription = "课程有变更" }
-                    changedOverlap -> Modifier.semantics { stateDescription = "同格其他课程有变更" }
-                    else -> Modifier
-                },
-            )
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            ),
     ) {
         Column(
-            Modifier.fillMaxSize().padding(settings.innerPaddingDp.dp),
+            Modifier.fillMaxSize().padding(innerPadding),
             horizontalAlignment = horizontalAlignment,
             verticalArrangement = verticalArrangement,
         ) {
@@ -448,19 +515,19 @@ private fun CourseCard(
                 fontWeight = FontWeight.Medium,
                 color = fg,
                 lineHeight = (nameSize * 1.18f).sp,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = if (compactText) 2 else 4,
+                overflow = if (compactText) TextOverflow.Clip else TextOverflow.Ellipsis,
                 textAlign = textAlign,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (!settings.hideLocation && course.location.isNotBlank()) {
                 Text(
-                    "@" + course.location,
+                    if (compactText) course.location else "@" + course.location,
                     fontSize = detailSize.sp,
-                    color = fg.copy(alpha = 0.85f),
+                    color = fg,
                     lineHeight = (detailSize * 1.2f).sp,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = if (compactText) TextOverflow.Clip else TextOverflow.Ellipsis,
                     textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
@@ -469,7 +536,7 @@ private fun CourseCard(
                 Text(
                     course.teacher,
                     fontSize = detailSize.sp,
-                    color = fg.copy(alpha = 0.85f),
+                    color = fg,
                     lineHeight = (detailSize * 1.2f).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

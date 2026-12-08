@@ -128,7 +128,7 @@ internal fun SchedulePersonalizationScreen(
     highlightedCourseIds: Set<String> = emptySet(),
     onBack: () -> Unit,
 ) {
-    var layout by rememberSaveable { mutableStateOf(PersonalizationLayout.Grid) }
+    var layout by rememberSaveable { mutableStateOf(WeekLayout.Grid) }
     var palette by rememberSaveable { mutableStateOf(SapPalette.Forest) }
     var accentArgb by rememberSaveable {
         mutableStateOf(ThemeState.accent.takeUnless { it == ThemeState.DEFAULT }?.toArgb())
@@ -147,7 +147,7 @@ internal fun SchedulePersonalizationScreen(
                 },
                 onAccent = { accentArgb = it.toArgb() },
                 onResetGeneral = {
-                    layout = PersonalizationLayout.Grid
+                    layout = WeekLayout.Grid
                     palette = SapPalette.Forest
                     accentArgb = null
                 },
@@ -178,10 +178,10 @@ private fun SchedulePersonalizationContent(
     periods: List<Period>,
     previewSource: PersonalizationPreviewSource,
     highlightedCourseIds: Set<String>,
-    layout: PersonalizationLayout,
+    layout: WeekLayout,
     palette: SapPalette,
     customAccent: Color?,
-    onLayout: (PersonalizationLayout) -> Unit,
+    onLayout: (WeekLayout) -> Unit,
     onPalette: (SapPalette) -> Unit,
     onAccent: (Color) -> Unit,
     onResetGeneral: () -> Unit,
@@ -579,13 +579,15 @@ internal fun ScheduleWeekHeader(
     settings: ScheduleSettings,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    hasPeriodAxis: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val weekdaySize = (12f * settings.cardScale).sp
     val dateSize = (11f * settings.cardScale).sp
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        val columnWidth = (maxWidth - settings.sidebarWidthDp.dp) / days.size.coerceAtLeast(1)
+        val axisWidth = if (hasPeriodAxis) settings.sidebarWidthDp.dp else 0.dp
+        val columnWidth = (maxWidth - axisWidth) / days.size.coerceAtLeast(1)
         val density = LocalDensity.current
         val weekdayWidth = with(density) { weekdaySize.toDp() * 2f }
         val abbreviated = columnWidth < weekdayWidth + 4.dp
@@ -594,7 +596,7 @@ internal fun ScheduleWeekHeader(
         val fittedDateSize = minOf(dateSize.value, with(density) { maximumDigitWidth.toSp().value }).sp
         Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.width(settings.sidebarWidthDp.dp).height(settings.headerHeightDp.dp),
+                Modifier.width(axisWidth).height(settings.headerHeightDp.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 leadingContent?.invoke()
