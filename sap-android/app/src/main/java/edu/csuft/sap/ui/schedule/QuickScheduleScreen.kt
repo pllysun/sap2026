@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -177,6 +175,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
             QuickScheduleWeekPage(
                 state = pageState,
                 presentation = pagePresentation,
+                showAddButton = state.hasIdentity,
                 onWeekTitleClick = onWeekTitleClick,
                 onShare = {
                     if (isDisplayed) quickScheduleShareContent(state, presentation)?.let {
@@ -381,6 +380,7 @@ internal fun QuickScheduleScreen(owner: String, vm: QuickScheduleViewModel, modi
 private fun QuickScheduleWeekPage(
     state: QuickScheduleWeeks.State,
     presentation: QuickWeekPresentation,
+    showAddButton: Boolean,
     onWeekTitleClick: (() -> Unit)?,
     onShare: () -> Unit,
     onSettings: () -> Unit,
@@ -463,19 +463,24 @@ private fun QuickScheduleWeekPage(
                 }
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            val statusMessage = when {
-                state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
-                snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"
-                snapshot == null -> if (placed.isEmpty()) "该周课表尚未同步" else "门户该周尚未同步，当前仅显示自建课程"
-                resolved.visible.isEmpty() && resolved.hidden.isNotEmpty() ->
-                    if (placed.isEmpty()) "本周门户课程已全部隐藏，可在上方「查看/恢复」还原门户版本" else null
-                resolved.visible.isEmpty() -> if (placed.isEmpty()) "该周没有课程" else "门户该周无课程，当前显示自建课程"
-                else -> null
-            }
-            statusMessage?.let {
-                Text(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            }
+        val statusMessage = when {
+            state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
+            snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"
+            snapshot == null -> if (placed.isEmpty()) "该周课表尚未同步" else "门户该周尚未同步，当前仅显示自建课程"
+            resolved.visible.isEmpty() && resolved.hidden.isNotEmpty() ->
+                if (placed.isEmpty()) "本周门户课程已全部隐藏，可在上方「查看/恢复」还原门户版本" else null
+            resolved.visible.isEmpty() -> if (placed.isEmpty()) "该周没有课程" else "门户该周无课程，当前显示自建课程"
+            else -> null
+        }
+        ScheduleGridViewport(
+            modifier = Modifier.weight(1f),
+            showAddButton = showAddButton && state.hasIdentity,
+            beforeGrid = {
+                statusMessage?.let {
+                    Text(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+        ) { minimumHeight ->
             if (state.hasIdentity) {
                 ScheduleGrid(
                     days = days,
@@ -505,8 +510,8 @@ private fun QuickScheduleWeekPage(
                         )
                     },
                     onEmptyClick = onEmptyClick,
+                    minimumHeight = minimumHeight,
                 )
-                Spacer(Modifier.height(80.dp))
             }
         }
     }

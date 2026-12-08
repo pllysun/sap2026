@@ -40,4 +40,14 @@
 | `10-existing-schedule-settings-405dp.png`、`11-existing-calendar-405dp.png`、`15-refresh-header-405dp.png` | 405 dp、标准字体，原生课表设置、月历及带刷新操作的共享顶栏 |
 | `12-shell-landscape-reduced-motion.png` | 横屏、标准字体、关闭 Android 动画、系统深色模式 |
 
-TalkBack 服务在模拟器启动，选中项、完整日期、控件名称与触控范围用 Accessibility 层级核对。实际朗读、真机与真实校园账号仍待覆盖。验收以需求方对原型的明确回复为准。
+TalkBack 服务在模拟器启动，选中项、完整日期、控件名称与触控范围用 Accessibility 层级核对。实际朗读、真机与真实校园账号仍待覆盖。需求方已确认原型验收通过。
+
+## 验收结论与原生 A 版复查
+
+需求方明确确认当前原型验收通过。已验收的原型记录在独立分支 `codex/issue-34-shell-prototype`，版本 `5b8f563`。A 版末节与底栏的留白由节次行均分，C 版周次卡片小幅收紧。
+
+原生 A 版使用配置行高作为下限，将视口余量按整像素分给课表各节。课卡、时间线和点击命中使用同一组坐标。浮动添加按钮的避让空间放在滚动末端，保留最后一节与备注的可达性。
+
+- Debug APK `2.8 (164)` 在 Android 15 API 35 模拟器复查。405 dp 样例的网格底部留白由约 30.5 dp 缩到约 4 dp，点击课程可打开详情。320 dp 和 200% 系统字体时可滚到末节，底栏可达。已有课表页的添加课程入口、课表设置及返回通过复查。
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。329 个单元测试通过，Lint 0 个错误、92 条警告。
+- 原生前后截图归档于原型分支的 `sap-android/docs/issue-34-evidence/`。

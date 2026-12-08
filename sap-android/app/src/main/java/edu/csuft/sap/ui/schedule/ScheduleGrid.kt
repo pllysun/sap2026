@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +41,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,16 +72,64 @@ private val hairline = Color(0x12000000)
 private val nonWeekBg = Color(0xFFF0F1F3)
 private val nonWeekFg = Color(0xFF9AA0A6)
 
-/** 节顶端 y 偏移（含午休/晚分隔的累加）。返回 size=count 的列表，下标 node-1。 */
-private fun nodeTops(count: Int, rowHeight: Dp): List<Dp> {
-    val list = ArrayList<Dp>(count)
-    var y = 0.dp
-    for (node in 1..count) {
-        list.add(y)
-        y += rowHeight
-        if (node < count && (node == Periods.LUNCH_AFTER_NODE || node == Periods.EVENING_AFTER_NODE)) y += dividerHeight
+internal data class ScheduleGridRow(val top: Dp, val height: Dp) {
+    val bottom: Dp get() = top + height
+}
+
+internal fun scheduleGridRows(
+    count: Int,
+    minimumRowHeight: Dp,
+    minimumGridHeight: Dp,
+    density: Density,
+): List<ScheduleGridRow> = with(density) {
+    val dividerPixels = dividerHeight.roundToPx()
+    val dividerCount = listOf(Periods.LUNCH_AFTER_NODE, Periods.EVENING_AFTER_NODE).count { it < count }
+    val pixelsForRows = maxOf(
+        minimumRowHeight.roundToPx() * count,
+        minimumGridHeight.roundToPx() - dividerCount * dividerPixels,
+    )
+    var top = 0
+    List(count) { index ->
+        // 按整像素分配余量，让实际行、课卡、时间线与点击范围共用坐标。
+        val rowPixels = (index + 1) * pixelsForRows / count - index * pixelsForRows / count
+        val row = ScheduleGridRow(top.toDp(), rowPixels.toDp())
+        val node = index + 1
+        top += rowPixels
+        if (node < count && (node == Periods.LUNCH_AFTER_NODE || node == Periods.EVENING_AFTER_NODE)) {
+            top += dividerPixels
+        }
+        row
     }
-    return list
+}
+
+@Composable
+internal fun ScheduleGridViewport(
+    modifier: Modifier = Modifier,
+    showAddButton: Boolean = false,
+    beforeGrid: @Composable ColumnScope.() -> Unit = {},
+    afterGrid: @Composable ColumnScope.() -> Unit = {},
+    grid: @Composable (minimumHeight: Dp) -> Unit,
+) {
+    SubcomposeLayout(modifier.fillMaxSize().verticalScroll(rememberScrollState())) { constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val before = subcompose("before") { Column(content = beforeGrid) }.single().measure(loose)
+        val after = subcompose("after") { Column(content = afterGrid) }.single().measure(loose)
+        val bottomGap = 4.dp.roundToPx()
+        val minimumHeight = (constraints.minHeight - before.height - after.height - bottomGap)
+            .coerceAtLeast(0).toDp()
+        val table = subcompose("grid") { Box(Modifier.fillMaxWidth()) { grid(minimumHeight) } }
+            .single().measure(loose)
+
+        // 足够长时在滚动末端让出浮动添加按钮的空间，最后一节仍可完整移到按钮上方。
+        val clearance = if (showAddButton) 80.dp.roundToPx() else 0
+        val afterTop = before.height + table.height
+        val height = (afterTop + after.height + bottomGap + clearance).coerceAtLeast(constraints.minHeight)
+        layout(constraints.maxWidth, height) {
+            before.placeRelative(0, 0)
+            table.placeRelative(0, before.height)
+            after.placeRelative(0, afterTop)
+        }
+    }
 }
 
 /**
@@ -96,12 +151,16 @@ fun ScheduleGrid(
     timeZone: ZoneId = ZoneId.systemDefault(),
     periods: List<Period> = Periods.current,
     highlightedCourseIds: Set<String> = emptySet(),
+    minimumHeight: Dp = 0.dp,
 ) {
     val count = periodCount.coerceIn(8, 16)
-    val rowHeight = settings.rowHeightDp.dp
+    val density = LocalDensity.current
     val timeColWidth = settings.sidebarWidthDp.dp
-    val tops = remember(count, rowHeight) { nodeTops(count, rowHeight) }
-    val totalH = tops[count - 1] + rowHeight
+    val rows = remember(count, settings.rowHeightDp, minimumHeight, density) {
+        scheduleGridRows(count, settings.rowHeightDp.dp, minimumHeight, density)
+    }
+    val onEmptyClickNow by rememberUpdatedState(onEmptyClick)
+    val totalH = rows.last().bottom
 
     // 每分钟刷新一次，让“此刻”线与正在上课高亮自动更新
     var nowTick by remember(timeZone) { mutableStateOf(ZonedDateTime.now(timeZone)) }
@@ -119,24 +178,20 @@ fun ScheduleGrid(
         // 背景层：时间列 + 空格 + 午休/晚分隔。
         // 整层一个 detectTapGestures 按坐标命中“空格”，取代每格一个 clickable（省去上百个交互节点）。
         Column(
-            Modifier.fillMaxSize().pointerInput(days, count, rowHeight) {
+            Modifier.fillMaxSize().pointerInput(days, rows, timeColWidth) {
                 detectTapGestures { off ->
                     val timeW = timeColWidth.toPx()
-                    if (off.x < timeW || days.isEmpty()) return@detectTapGestures
+                    if (off.x < timeW || days.isEmpty() || size.width <= timeW) return@detectTapGestures
                     val colW = (size.width - timeW) / days.size
                     val col = (((off.x - timeW) / colW).toInt()).coerceIn(0, days.size - 1)
-                    val rh = rowHeight.toPx()
-                    for (node in 1..count) {
-                        val topPx = tops[node - 1].toPx()
-                        if (off.y >= topPx && off.y < topPx + rh) {
-                            onEmptyClick(days[col], node)
-                            break
-                        }
-                    }
+                    val index = rows.indexOfFirst { off.y >= it.top.toPx() && off.y < it.bottom.toPx() }
+                    if (index >= 0) onEmptyClickNow(days[col], index + 1)
                 }
             },
         ) {
-            for (node in 1..count) {
+            rows.forEachIndexed { index, row ->
+                val node = index + 1
+                val rowHeight = row.height
                 Row(Modifier.fillMaxWidth().height(rowHeight)) {
                     TimeCell(node, Periods.period(node, periods), rowHeight, timeColWidth, settings.cardScale)
                     for (day in days) {
@@ -171,7 +226,7 @@ fun ScheduleGrid(
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     val date = weekDates?.getOrNull(day - 1)
                     DayCards(
-                        courses.filter { it.day == day }, date, today, now, tops, rowHeight,
+                        courses.filter { it.day == day }, date, today, now, rows,
                         settings, periods, highlightedCourseIds, onCourseClick,
                     )
                 }
@@ -179,7 +234,7 @@ fun ScheduleGrid(
         }
 
         // 当前时间线（“此刻”）：设置开启 + now 落在上课时段内时才显示
-        val nowY = if (showNowLine) nowLineY(now, Periods.tableFor(count, periods), tops, rowHeight) else null
+        val nowY = if (showNowLine) nowLineY(now, Periods.tableFor(count, periods), rows) else null
         if (nowY != null) {
             val lineColor = MaterialTheme.colorScheme.error
             Box(
@@ -195,7 +250,7 @@ fun ScheduleGrid(
 }
 
 /** 当前时刻在网格中的 y 偏移；不在任何上课时段内（早于第1节/晚于末节）返回 null。 */
-private fun nowLineY(now: LocalTime, periods: List<Period>, tops: List<Dp>, rowHeight: Dp): Dp? {
+private fun nowLineY(now: LocalTime, periods: List<Period>, rows: List<ScheduleGridRow>): Dp? {
     val first = parseCourseClockTime(periods.first().start) ?: return null
     // 从首节起算，凌晨结束的晚课仍排在该课表日的末尾。
     fun offset(time: LocalTime) = Math.floorMod(time.toSecondOfDay() - first.toSecondOfDay(), 86_400)
@@ -205,10 +260,10 @@ private fun nowLineY(now: LocalTime, periods: List<Period>, tops: List<Dp>, rowH
         val end = parseCourseClockTime(period.end)?.let(::offset) ?: continue
         if (elapsed <= end) {
             return if (elapsed < start) {
-                tops[index] // 处在两节之间的休息时段 → 落在下一节顶端
+                rows[index].top // 处在两节之间的休息时段 → 落在下一节顶端
             } else {
                 val fraction = (elapsed - start).toFloat() / (end - start).coerceAtLeast(1)
-                tops[index] + rowHeight * fraction.coerceIn(0f, 1f)
+                rows[index].top + rows[index].height * fraction.coerceIn(0f, 1f)
             }
         }
     }
@@ -263,8 +318,7 @@ private fun DayCards(
     date: LocalDate?,
     today: LocalDate,
     now: LocalTime,
-    tops: List<Dp>,
-    rowHeight: Dp,
+    rows: List<ScheduleGridRow>,
     settings: ScheduleSettings,
     periods: List<Period>,
     highlightedCourseIds: Set<String>,
@@ -296,8 +350,8 @@ private fun DayCards(
     }
     for (card in placed) {
         val c = card.course
-        val top = tops[(c.startNode - 1).coerceIn(0, tops.size - 1)]
-        val bottom = tops[(c.endNode - 1).coerceIn(0, tops.size - 1)] + rowHeight
+        val top = rows[(c.startNode - 1).coerceIn(rows.indices)].top
+        val bottom = rows[(c.endNode - 1).coerceIn(rows.indices)].bottom
         CourseCard(
             course = c,
             top = top,

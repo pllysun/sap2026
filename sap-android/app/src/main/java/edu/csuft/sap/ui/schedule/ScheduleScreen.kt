@@ -115,6 +115,7 @@ fun ScheduleScreen(
 
     val s = state.settings
     val hasSchedule = state.activeProfileId != null
+    val showAddButton = !state.isClassSource || hasSchedule
     val periodCount = remember(s.dailyPeriods, state.display) { s.displayPeriodCount(state.display) }
     val days = remember(s.showWeekend, s.weekStartSunday) { s.displayDays() }
     val totalWeeks = s.totalWeeks.coerceAtLeast(1)
@@ -189,22 +190,41 @@ fun ScheduleScreen(
                                 modifier = Modifier.fillMaxSize(),
                             ) { page ->
                                 val week = page + 1
-                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                                    if (s.semesterStartDate == null) {
-                                        SetupHint { route = Route.Settings }
-                                    }
-                                    // 派生集合用 remember 缓存：仅在源数据/周/设置变化时重算，
-                                    // 开弹窗、翻页吸附、分钟刷新等无关重组不再重复 map/copy/filter。
-                                    val weekCourses = remember(state.display, week, s.showNonWeek) {
-                                        state.display.mapNotNull { c ->
-                                            val thisWeek = c.occursInWeek(week)
-                                            when {
-                                                thisWeek -> c.copy(isThisWeek = true)
-                                                s.showNonWeek -> c.copy(isThisWeek = false)
-                                                else -> null
-                                            }
+                                // 只在源数据、教学周或显示设置变化时重算课表。
+                                val weekCourses = remember(state.display, week, s.showNonWeek) {
+                                    state.display.mapNotNull { course ->
+                                        val thisWeek = course.occursInWeek(week)
+                                        when {
+                                            thisWeek -> course.copy(isThisWeek = true)
+                                            s.showNonWeek -> course.copy(isThisWeek = false)
+                                            else -> null
                                         }
                                     }
+                                }
+                                val weekRemarks = remember(state.remarks, state.display, week) {
+                                    val placedNames = state.display.filter { it.isCustom }.map { it.name }.toSet()
+                                    state.remarks.filter { remark ->
+                                        if (remark.name in placedNames) return@filter false
+                                        val weeks = WeekUtil.parseWeeks(remark.weeks)
+                                        weeks.isEmpty() || week in weeks
+                                    }
+                                }
+                                ScheduleGridViewport(
+                                    showAddButton = showAddButton,
+                                    beforeGrid = {
+                                        if (s.semesterStartDate == null) SetupHint { route = Route.Settings }
+                                    },
+                                    afterGrid = {
+                                        if (weekRemarks.isNotEmpty()) WeekRemarks(weekRemarks) { remark ->
+                                            route = Route.Edit(
+                                                initial = null,
+                                                prefillName = remark.name,
+                                                prefillTeacher = remark.teacher,
+                                                prefillWeeks = WeekUtil.parseWeeks(remark.weeks).toSet().ifEmpty { null },
+                                            )
+                                        }
+                                    },
+                                ) { minimumHeight ->
                                     ScheduleGrid(
                                         days = days,
                                         courses = weekCourses,
@@ -214,26 +234,9 @@ fun ScheduleScreen(
                                         weekDates = WeekUtil.datesOfWeek(s.semesterStartDate, week),
                                         onCourseClick = { c -> detail = slotCourses(state.display, c, week, s.showOtherWeekInDetail) },
                                         onEmptyClick = { day, node -> route = Route.Edit(null, day, node) },
-                                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        minimumHeight = (minimumHeight - 2.dp).coerceAtLeast(0.dp),
                                     )
-                                    // 备注里的“无固定时间”课：按本周过滤；已被排进网格（同名自建课）的不再重复显示
-                                    val weekRemarks = remember(state.remarks, state.display, week) {
-                                        val placedNames = state.display.filter { it.isCustom }.map { it.name }.toSet()
-                                        state.remarks.filter { r ->
-                                            if (r.name in placedNames) return@filter false
-                                            val w = WeekUtil.parseWeeks(r.weeks)
-                                            w.isEmpty() || w.contains(week)
-                                        }
-                                    }
-                                    if (weekRemarks.isNotEmpty()) WeekRemarks(weekRemarks) { r ->
-                                        route = Route.Edit(
-                                            initial = null,
-                                            prefillName = r.name,
-                                            prefillTeacher = r.teacher,
-                                            prefillWeeks = WeekUtil.parseWeeks(r.weeks).toSet().ifEmpty { null },
-                                        )
-                                    }
-                                    Spacer(Modifier.height(80.dp))
                                 }
                             }
                         }
@@ -242,7 +245,7 @@ fun ScheduleScreen(
             }
         }
 
-        if (!state.isClassSource || state.activeProfileId != null) {
+        if (showAddButton) {
             FloatingActionButton(
                 onClick = { route = Route.Edit(null, null, null) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),

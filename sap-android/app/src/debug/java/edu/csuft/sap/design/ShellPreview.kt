@@ -38,6 +38,7 @@ import edu.csuft.sap.ui.common.SapTextField
 import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.schedule.ScheduleGrid
+import edu.csuft.sap.ui.schedule.ScheduleGridViewport
 import edu.csuft.sap.ui.schedule.ScheduleWeekHeader
 import edu.csuft.sap.ui.schedule.ScheduleWeekState
 import edu.csuft.sap.ui.schedule.WeekPickerDialog
@@ -102,8 +103,12 @@ internal fun ShellPreview(start: String) {
                 )
             }
             if (timetable) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    if (loading) SapStateContent("正在加载…", state = SapContentState.Loading)
+                ScheduleGridViewport(
+                    modifier = Modifier.weight(1f),
+                    beforeGrid = {
+                        if (loading) SapStateContent("正在加载…", state = SapContentState.Loading)
+                    },
+                ) { minimumHeight ->
                     ScheduleGrid(
                         days = (1..7).toList(),
                         courses = sampleCourses,
@@ -113,6 +118,7 @@ internal fun ShellPreview(start: String) {
                         weekDates = dates,
                         onCourseClick = { courseDetails = "${it.name}\n${it.location}" },
                         onEmptyClick = { _, _ -> },
+                        minimumHeight = minimumHeight,
                     )
                 }
             } else Column(
