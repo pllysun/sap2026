@@ -1,0 +1,1267 @@
+<!doctype html>
+<!-- Issue #39 UI Prototype: Three structurally different variants (A/B/C) of Profile, Settings, and Feedback screens, switchable via ?variant=A|B|C and the floating bottom bar. Throwaway prototype per prototype/UI.md. -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>软协课表 · Issue #39 我的、设置与反馈 UI 原型</title>
+<style>
+  :root {
+    --accent: #256455;
+    --surface: #FAF8F3;
+    --paper: #FFFEFA;
+    --ink: #243B35;
+    --selection: #EAF1EC;
+    --muted: color-mix(in srgb, var(--ink) 80%, var(--paper));
+    --field: color-mix(in srgb, var(--ink) 6%, var(--surface));
+    --rule: color-mix(in srgb, var(--ink) 14%, var(--surface));
+    --outline: color-mix(in srgb, var(--ink) 22%, var(--surface));
+    --canvas: color-mix(in srgb, var(--ink) 8%, var(--surface));
+    --error: #A13731;
+    --error-bg: #FBE9E5;
+    --error-ink: #7F251F;
+    --feat-bg: #E7EFF7;
+    --feat-ink: #23496D;
+    --exp-bg: #F5ECDB;
+    --exp-ink: #6B4411;
+    --sans: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+    --serif: Georgia, "Songti SC", SimSun, serif;
+    --font-scale: 1;
+    font-family: var(--sans);
+    background: var(--canvas);
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  ::selection { background: var(--selection); color: var(--ink); }
+  body { margin: 0; padding-bottom: 92px; min-height: 100vh; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .shell-wrap { max-width: 1320px; margin: 0 auto; padding: 20px 20px 0; }
+  .header-row {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 12px 20px; padding-bottom: 14px; border-bottom: 1px solid var(--rule);
+  }
+  .header-row h1 { margin: 0; font-size: 20px; letter-spacing: -0.025em; }
+  .header-row p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  .pill-btn {
+    min-height: 38px; padding: 6px 12px; border-radius: 10px;
+    border: 1px solid var(--outline); background: var(--paper); color: var(--ink);
+    font-size: 12px; font-weight: 600; transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .pill-btn:hover { background: var(--selection); border-color: var(--accent); }
+  .pill-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .controls-bar {
+    margin-top: 14px; padding: 14px 16px; border-radius: 16px;
+    background: var(--paper); border: 1px solid var(--rule);
+    display: grid; gap: 12px;
+  }
+  .ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ctrl-label {
+    font-size: 12px; font-weight: 700; color: var(--muted); min-width: 78px;
+  }
+  .chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ctrl-chip {
+    min-height: 32px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--rule); background: var(--surface); color: var(--ink);
+    font-size: 12px; display: inline-flex; align-items: center; gap: 6px;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .ctrl-chip:hover { border-color: var(--accent); }
+  .ctrl-chip.active { background: var(--selection); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .swatch-dot {
+    width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.16); flex-shrink: 0;
+  }
+
+  .stage {
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+    align-items: start;
+  }
+  .stage.compare-mode {
+    grid-template-columns: 1fr;
+  }
+  @media (max-width: 960px) {
+    .stage { grid-template-columns: 1fr; }
+  }
+
+  .preview-stage {
+    display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; align-items: flex-start;
+  }
+  .variant-col { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+  .variant-heading {
+    width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    padding: 0 4px;
+  }
+  .variant-heading strong { font-size: 14px; }
+  .variant-heading span { font-size: 12px; color: var(--muted); }
+
+  /* Phone frame */
+  .phone {
+    width: 405px; max-width: 100%; height: 780px;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--outline); border-radius: 26px;
+    box-shadow: 0 14px 36px rgba(24, 34, 30, 0.09);
+    display: flex; flex-direction: column; overflow: hidden;
+    position: relative;
+    transition: width 180ms ease;
+    font-size: calc(14px * var(--font-scale));
+  }
+  .phone.narrow { width: 320px; }
+  .phone.font-200 { --font-scale: 1.45; }
+  .compare-mode .phone { width: 380px; height: 760px; }
+  .compare-mode .phone.narrow { width: 320px; }
+
+  .status-bar {
+    height: 28px; padding: 0 18px; flex-shrink: 0;
+    background: var(--paper); color: var(--ink);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .top-bar {
+    min-height: 54px; padding: 6px 10px; flex-shrink: 0;
+    background: var(--paper); border-bottom: 1px solid var(--rule);
+    display: flex; align-items: center; gap: 4px;
+  }
+  .top-bar-title {
+    flex: 1; margin: 0; padding-left: 8px;
+    font-size: calc(18px * var(--font-scale)); font-weight: 700; line-height: 1.25;
+    word-break: break-word;
+  }
+  .top-bar.has-back .top-bar-title { padding-left: 2px; }
+  .icon-btn {
+    min-width: 48px; min-height: 48px; border-radius: 12px;
+    border: 0; background: transparent; color: var(--ink);
+    display: inline-grid; place-items: center; flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--selection); }
+  .icon-btn:active, .sim-pressed { background: color-mix(in srgb, var(--ink) 12%, var(--paper)) !important; }
+  .text-btn {
+    min-height: 48px; padding: 0 12px; border-radius: 10px; border: 0;
+    background: transparent; color: var(--accent); font-weight: 600;
+    font-size: calc(13px * var(--font-scale));
+  }
+  .text-btn:hover { background: var(--selection); }
+
+  .phone-body {
+    flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+    padding: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--outline) transparent;
+  }
+  .phone-body.flush { padding: 0 0 16px; }
+
+  /* Bottom Navigation */
+  .bottom-nav {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    min-height: 64px; padding: 6px 8px; flex-shrink: 0;
+    background: var(--paper); border-top: 1px solid var(--rule);
+  }
+  .nav-item {
+    min-height: 48px; border: 0; background: transparent; color: var(--muted);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 11px; border-radius: 12px;
+  }
+  .nav-item .nav-pill {
+    width: 44px; height: 26px; border-radius: 999px; display: grid; place-items: center;
+  }
+  .nav-item.active { color: var(--ink); font-weight: 700; }
+  .nav-item.active .nav-pill { background: var(--selection); color: var(--accent); }
+
+  /* Shared B-style primitives inside phone */
+  .sec-head {
+    margin: 20px 0 8px 4px; font-size: calc(12px * var(--font-scale));
+    font-weight: 700; color: var(--muted); letter-spacing: 0.01em;
+  }
+  .sec-head.first { margin-top: 0; }
+  .paper-card {
+    background: var(--paper); border: 1px solid var(--rule);
+    border-radius: 16px; overflow: hidden;
+  }
+  .paper-pad { padding: 16px; }
+  .divider { height: 1px; background: var(--rule); margin: 0 16px; }
+  .divider.full { margin: 0; }
+
+  .list-row {
+    width: 100%; min-height: 58px; padding: 12px 16px;
+    border: 0; background: transparent; text-align: left;
+    display: flex; align-items: center; gap: 12px;
+    transition: background-color 120ms ease;
+  }
+  .list-row:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+  .list-row:active:not(:disabled) { background: color-mix(in srgb, var(--ink) 9%, var(--paper)); }
+  .list-row:disabled { opacity: 0.45; cursor: not-allowed; }
+  .row-text { flex: 1; min-width: 0; }
+  .row-title {
+    display: block; font-size: calc(15px * var(--font-scale)); font-weight: 600;
+    line-height: 1.3; word-break: break-word;
+  }
+  .row-sub {
+    display: block; margin-top: 2px; font-size: calc(12px * var(--font-scale));
+    color: var(--muted); line-height: 1.35; word-break: break-word;
+  }
+  .row-trailing { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--muted); }
+
+  .icon-badge {
+    width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+    background: var(--selection); color: var(--accent);
+    display: grid; place-items: center;
+  }
+  .icon-badge.mode { background: var(--accent); color: #fff; border-radius: 12px; }
+  .avatar {
+    width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0;
+    background: var(--selection); color: var(--accent);
+    display: grid; place-items: center; font-weight: 700; font-size: 20px;
+    border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--selection));
+  }
+  .avatar.lg { width: 68px; height: 68px; font-size: 26px; }
+  .tag-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .id-tag {
+    padding: 3px 8px; border-radius: 6px; background: var(--selection); color: var(--ink);
+    font-size: calc(11px * var(--font-scale)); font-weight: 600; line-height: 1.3;
+    word-break: break-word;
+  }
+
+  /* Switch */
+  .m3-switch {
+    width: 48px; height: 28px; border-radius: 999px; flex-shrink: 0;
+    background: var(--field); border: 1.5px solid var(--outline);
+    position: relative; transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .m3-switch::after {
+    content: ""; position: absolute; left: 3px; top: 3px;
+    width: 19px; height: 19px; border-radius: 50%;
+    background: var(--muted); transition: transform 140ms ease, background-color 140ms ease;
+  }
+  .m3-switch.on { background: var(--accent); border-color: var(--accent); }
+  .m3-switch.on::after { transform: translateX(20px); background: #fff; }
+
+  /* Form controls */
+  .field-wrap { display: grid; gap: 6px; }
+  .field-label {
+    font-size: calc(12px * var(--font-scale)); font-weight: 700; color: var(--ink);
+    line-height: 1.35; word-break: break-word;
+  }
+  .field-label.err { color: var(--error); }
+  .sap-input, .sap-textarea {
+    width: 100%; border-radius: 12px; border: 1.5px solid var(--outline);
+    background: var(--field); color: var(--ink);
+    padding: 12px 13px; font-size: calc(14px * var(--font-scale)); line-height: 1.45;
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+  .sap-input:focus, .sap-textarea:focus {
+    outline: none; border-color: var(--accent); background: var(--paper);
+  }
+  .sap-input.err, .sap-textarea.err { border-color: var(--error); background: var(--paper); }
+  .sap-input:disabled, .sap-textarea:disabled { opacity: 0.6; }
+  .sap-textarea { min-height: 104px; resize: vertical; }
+  .field-support {
+    font-size: calc(11px * var(--font-scale)); color: var(--muted); line-height: 1.35;
+  }
+  .field-support.err { color: var(--error); font-weight: 600; }
+
+  .filter-flow { display: flex; flex-wrap: wrap; gap: 8px; }
+  .m3-chip {
+    min-height: 44px; padding: 6px 12px; border-radius: 10px;
+    border: 1px solid var(--outline); background: var(--paper); color: var(--ink);
+    font-size: calc(12px * var(--font-scale)); font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .m3-chip.selected { background: var(--selection); border-color: var(--accent); color: var(--accent); }
+  .m3-chip:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .primary-btn {
+    width: 100%; min-height: 48px; padding: 10px 16px; border-radius: 12px;
+    border: 0; background: var(--accent); color: #fff;
+    font-size: calc(14px * var(--font-scale)); font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: opacity 120ms ease, transform 90ms ease;
+  }
+  .primary-btn:active:not(:disabled), .primary-btn.sim-pressed {
+    transform: scale(0.985); filter: brightness(0.9);
+  }
+  .primary-btn.loading { background: var(--selection); color: var(--ink); }
+  .primary-btn:disabled { cursor: not-allowed; }
+
+  .outlined-btn {
+    min-height: 48px; padding: 8px 14px; border-radius: 12px;
+    border: 1px solid var(--outline); background: var(--paper); color: var(--ink);
+    font-size: calc(13px * var(--font-scale)); font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .outlined-btn.danger {
+    width: 100%; color: var(--error); border-color: color-mix(in srgb, var(--error) 38%, transparent);
+  }
+  .outlined-btn.danger:hover { background: var(--error-bg); }
+
+  .status-banner {
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 12px;
+    display: flex; align-items: flex-start; gap: 10px;
+    font-size: calc(12px * var(--font-scale)); line-height: 1.45;
+  }
+  .status-banner.success {
+    background: var(--selection); color: var(--ink);
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .status-banner.error {
+    background: var(--error-bg); color: var(--error-ink);
+    border: 1px solid color-mix(in srgb, var(--error) 30%, transparent);
+  }
+  .status-banner strong { display: block; margin-bottom: 2px; font-size: calc(13px * var(--font-scale)); }
+
+  .spinner {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+    border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Variant B specific (compact list & top highlight) */
+  .b-header-band {
+    background: var(--paper); border-bottom: 1px solid var(--rule); padding: 16px;
+  }
+  .b-stats-strip {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;
+  }
+  .b-stat {
+    padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--rule);
+  }
+  .b-stat small { display: block; font-size: calc(11px * var(--font-scale)); color: var(--muted); }
+  .b-stat strong { display: block; margin-top: 2px; font-size: calc(13px * var(--font-scale)); }
+  .b-flush-list { background: var(--paper); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .b-theme-hero {
+    margin: 14px 16px 4px; padding: 14px 16px; border-radius: 16px;
+    background: var(--selection); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--selection));
+    display: flex; align-items: center; gap: 12px; width: calc(100% - 32px); text-align: left;
+  }
+  .b-sticky-footer {
+    flex-shrink: 0; padding: 10px 16px; background: var(--paper); border-top: 1px solid var(--rule);
+  }
+
+  /* Variant C specific (tiles + 2x2 category grid) */
+  .c-profile-center {
+    text-align: center; padding: 18px 16px 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .c-tile-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  }
+  .c-tile {
+    min-height: 104px; padding: 14px; border-radius: 16px; text-align: left;
+    background: var(--paper); border: 1px solid var(--rule);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  }
+  .c-tile:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--selection) 45%, var(--paper)); }
+  .c-tile:disabled { opacity: 0.45; cursor: not-allowed; }
+  .c-cat-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  }
+  .c-cat-card {
+    min-height: 62px; padding: 10px 12px; border-radius: 12px; text-align: left;
+    border: 1px solid var(--outline); background: var(--paper);
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  }
+  .c-cat-card.selected {
+    background: var(--selection); border-color: var(--accent); color: var(--accent);
+  }
+  .c-cat-card small { font-size: calc(11px * var(--font-scale)); color: var(--muted); }
+  .c-cat-card.selected small { color: var(--ink); }
+
+  /* Issue list pills */
+  .badge-pill {
+    display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
+    font-size: calc(11px * var(--font-scale)); font-weight: 700;
+  }
+  .badge-open { background: var(--selection); color: var(--ink); }
+  .badge-closed { background: var(--field); color: var(--muted); }
+  .badge-bug { background: var(--error-bg); color: var(--error-ink); }
+  .badge-feature { background: var(--feat-bg); color: var(--feat-ink); }
+  .badge-exp { background: var(--exp-bg); color: var(--exp-ink); }
+
+  /* Simulated Android IME keyboard */
+  .ime-sheet {
+    flex-shrink: 0; background: #E9ECEA; border-top: 1px solid var(--outline);
+    padding: 8px 8px 12px; display: grid; gap: 6px;
+  }
+  .ime-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: #3A4742; padding: 0 4px 2px;
+  }
+  .ime-row { display: flex; justify-content: center; gap: 4px; }
+  .ime-key {
+    flex: 1; max-width: 34px; height: 32px; border-radius: 6px;
+    background: #FFFFFF; border: 1px solid #CFD5D2; color: #243B35;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  }
+  .ime-key.wide { max-width: 72px; background: #DCE3E0; }
+
+  /* Dialog overlay inside phone */
+  .dialog-backdrop {
+    position: absolute; inset: 0; background: rgba(24, 34, 30, 0.42);
+    display: grid; place-items: center; padding: 20px; z-index: 20;
+  }
+  .dialog-box {
+    width: 100%; max-width: 312px; border-radius: 24px;
+    background: var(--paper); border: 1px solid var(--rule); padding: 22px 20px 16px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.18);
+  }
+  .dialog-box h3 { margin: 0 0 8px; font-size: 17px; }
+  .dialog-box p { margin: 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* State inspector panel */
+  .inspector {
+    background: var(--paper); border: 1px solid var(--rule); border-radius: 16px;
+    padding: 16px; display: grid; gap: 12px;
+  }
+  .inspector h2 { margin: 0; font-size: 14px; }
+  .inspector-list { margin: 0; display: grid; gap: 8px; font-size: 12px; }
+  .inspector-row { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--rule); padding-bottom: 6px; }
+  .inspector-row dt { color: var(--muted); }
+  .inspector-row dd { margin: 0; font-weight: 600; text-align: right; word-break: break-word; }
+  .diff-notes {
+    margin: 0; padding-left: 16px; font-size: 12px; color: var(--muted); line-height: 1.55;
+    display: grid; gap: 6px;
+  }
+  .diff-notes b { color: var(--ink); }
+
+  /* Floating bottom prototype switcher (prototype/UI.md) */
+  .proto-switcher {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    z-index: 50;
+    background: #1B2A25; color: #FAF8F3;
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 999px; padding: 6px 8px;
+    display: inline-flex; align-items: center; gap: 6px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.24);
+  }
+  .proto-switcher button {
+    width: 38px; height: 38px; border-radius: 50%; border: 0;
+    background: rgba(255,255,255,0.1); color: #FAF8F3;
+    display: grid; place-items: center; font-size: 16px; font-weight: 700;
+  }
+  .proto-switcher button:hover { background: rgba(255,255,255,0.22); }
+  .proto-switcher .label {
+    padding: 0 12px; font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  .proto-switcher .kbd-hint {
+    font-size: 11px; opacity: 0.72; margin-left: 6px;
+  }
+  svg.ic { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div class="shell-wrap">
+  <header class="header-row">
+    <div>
+      <h1>软协课表 · Issue #39 我的、设置与反馈 UI 原型</h1>
+      <p>提供 3 套结构差异明显的 B 版变体（支持 <code>?variant=A|B|C</code> 与底部悬浮切换条），用于核对分组扫描、个性化入口、反馈表单状态及窄屏/大字/键盘安全区。</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="pill-btn" id="compareToggle">并排对比 A / B / C</button>
+    </div>
+  </header>
+
+  <section class="controls-bar" aria-label="原型验收控制面板">
+    <div class="ctrl-row">
+      <span class="ctrl-label">页面视图</span>
+      <div class="chip-group" id="pageControls"></div>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">反馈状态</span>
+      <div class="chip-group" id="formStateControls"></div>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">视口与排版</span>
+      <div class="chip-group" id="viewportControls"></div>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">账号与网络</span>
+      <div class="chip-group" id="accountControls"></div>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">八套配色</span>
+      <div class="chip-group" id="paletteControls"></div>
+    </div>
+  </section>
+
+  <main class="stage" id="mainStage">
+    <section class="preview-stage" id="previewStage" aria-label="手机界面预览"></section>
+    <aside class="inspector" id="stateInspector" aria-label="原型实时状态面板">
+      <h2>实时状态与方案对比</h2>
+      <dl class="inspector-list" id="stateDump"></dl>
+      <ul class="diff-notes">
+        <li><b>A · 分组纸卡（默认）</b>：身份卡 + 按任务分组的纸白描边卡，设置内「个性化」紧邻课表模式；与当前原生代码一致。</li>
+        <li><b>B · 通栏清单 + 置顶摘要</b>：去掉嵌套卡片，个人页加双列状态带，设置页顶部置顶「个性化」大视觉预览卡，反馈表单采用吸底提交栏。</li>
+        <li><b>C · 磁贴网格 + 2×2 分类格</b>：个人页 2×2 大触控动作磁贴，设置页顶部并排「课表模式 + 个性化」，反馈分类改为带说明的 2×2 单选格。</li>
+      </ul>
+    </aside>
+  </main>
+</div>
+
+<nav class="proto-switcher" aria-label="原型变体切换器">
+  <button type="button" id="prevVariant" aria-label="上一个变体">&larr;</button>
+  <span class="label" id="variantLabel">A · 分组纸卡（默认）</span>
+  <button type="button" id="nextVariant" aria-label="下一个变体">&rarr;</button>
+</nav>
+
+<script>
+const ICONS = {
+  back: '<path d="M20 12H4M10 6L4 12L10 18"/>',
+  chevron: '<path d="M9.5 6.5L15 12L9.5 17.5"/>',
+  calendar: '<path d="M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z"/><path d="M8 3V6M16 3V6M4 9H20"/>',
+  schedule: '<path d="M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z"/><path d="M8 3V6M16 3V6M4 9H20M8 12.5V17M12 12.5H16M12 16.5H16"/>',
+  grade: '<path d="M4 4V18A2 2 0 0 0 6 20H20M8 15V12M13 15V8M18 15V4"/>',
+  profile: '<path d="M8.5 7.5A3.5 3.5 0 1 0 15.5 7.5A3.5 3.5 0 1 0 8.5 7.5Z"/><path d="M5 20V18.5A4.5 4.5 0 0 1 9.5 14H14.5A4.5 4.5 0 0 1 19 18.5V20"/>',
+  academic: '<path d="M3.5 8.5L12 4L20.5 8.5L12 13Z"/><path d="M7 11V16C9.5 18.5 14.5 18.5 17 16V11M20.5 8.5V16.5"/>',
+  feedback: '<path d="M7 4H17A4 4 0 0 1 21 8V14A4 4 0 0 1 17 18H9L4 21V17A4 4 0 0 1 3 14V8A4 4 0 0 1 7 4Z"/><path d="M7.5 9H16.5M7.5 13H13"/>',
+  settings: '<path d="M4 7H7M12 7H20M4 17H12M17 17H20"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>',
+  palette: '<path d="M12 3A9 9 0 1 0 12 21H13A2 2 0 0 0 14.5 17.5A2 2 0 0 1 16 14H18A3 3 0 0 0 21 11C21 6.5 17 3 12 3Z"/>',
+  key: '<circle cx="14.5" cy="9.5" r="5"/><path d="M10.5 13.5L5 19H2V16L7.5 10.5"/>',
+  bell: '<path d="M6 9A6 6 0 0 1 18 9V13L20 17H4L6 13Z"/><path d="M10 20C11 21 13 21 14 20"/>',
+  shield: '<path d="M12 3L20 6V11C20 15.5 17 19 12 21C7 19 4 15.5 4 11V6Z"/><path d="M8.5 11.5L11 14L15.5 9.5"/>',
+  update: '<path d="M6.5 3H14L19 8V18A3 3 0 0 1 16 21H6.5A2.5 2.5 0 0 1 4 18.5V5.5A2.5 2.5 0 0 1 6.5 3Z"/><path d="M14 3V8H19M8 12H15M8 16H13"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11V16M12 7.5H12.1"/>',
+  logout: '<path d="M10 4H6A3 3 0 0 0 3 7V17A3 3 0 0 0 6 20H10"/><path d="M9 12H21M16.5 7.5L21 12L16.5 16.5"/>',
+  check: '<path d="M5.5 12L10 16.5L18.5 7.5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="M16 16L21 21"/>'
+};
+const ic = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+const VARIANTS = [
+  { key: 'A', name: '分组纸卡（默认）', short: '纸白描边分组 · 原生对齐' },
+  { key: 'B', name: '通栏清单 + 置顶摘要', short: '零嵌套卡片 · 高频扫描' },
+  { key: 'C', name: '快捷磁贴 + 2×2 表单', short: '大触控目标 · 单手友好' }
+];
+const PALETTES = [
+  { id: 'forest', name: '墨绿', accent: '#256455', surface: '#FAF8F3', paper: '#FFFEFA', ink: '#243B35', selection: '#EAF1EC' },
+  { id: 'moss', name: '苔绿', accent: '#5E6535', surface: '#FAF8F0', paper: '#FEFDF8', ink: '#383C2C', selection: '#EEF0E1' },
+  { id: 'teal', name: '松石', accent: '#2B6470', surface: '#F5F9F7', paper: '#FCFEFD', ink: '#283C40', selection: '#E4EFEE' },
+  { id: 'mist', name: '雾蓝', accent: '#416187', surface: '#F5F7FB', paper: '#FDFDFF', ink: '#2C3A4B', selection: '#E7EEF8' },
+  { id: 'iris', name: '灰紫', accent: '#655679', surface: '#F8F6FA', paper: '#FEFCFF', ink: '#3B3345', selection: '#EEE9F3' },
+  { id: 'berry', name: '烟粉', accent: '#825370', surface: '#FBF6F8', paper: '#FFFCFD', ink: '#463541', selection: '#F4E9F0' },
+  { id: 'clay', name: '陶橙', accent: '#865338', surface: '#FBF7F1', paper: '#FFFDF9', ink: '#44372D', selection: '#F4E9DC' },
+  { id: 'amber', name: '琥珀', accent: '#765923', surface: '#FAF7F0', paper: '#FFFDF8', ink: '#423A29', selection: '#F2EAD7' }
+];
+const PAGES = [
+  { id: 'profile', label: '我的' },
+  { id: 'settings', label: '设置' },
+  { id: 'feedback-form', label: '反馈表单' },
+  { id: 'feedback-list', label: '反馈列表' }
+];
+const FORM_STATES = [
+  { id: 'normal', label: '正常输入' },
+  { id: 'pressed', label: '按压态' },
+  { id: 'submitting', label: '提交中' },
+  { id: 'success', label: '提交成功' },
+  { id: 'field-error', label: '字段校验失败' },
+  { id: 'network-error', label: '网络失败（保留输入）' }
+];
+const VIEWPORTS = [
+  { id: 'regular', label: '常规屏 405dp · 100%' },
+  { id: 'narrow', label: '窄屏 320dp · 100%' },
+  { id: 'narrow-200', label: '窄屏 320dp · 200% 大字' },
+  { id: 'ime', label: '窄屏 + 键盘弹出 (IME)' },
+  { id: 'long', label: '长标签压力' }
+];
+const ACCOUNTS = [
+  { id: 'member', label: '教务会员（在线）' },
+  { id: 'guest', label: '游客模式' },
+  { id: 'offline', label: '离线状态' }
+];
+const CATEGORIES = [
+  { id: 'BUG', label: '问题反馈', desc: '异常、闪退或显示错位' },
+  { id: 'FEATURE', label: '功能建议', desc: '新能力或流程优化' },
+  { id: 'EXPERIENCE', label: '体验优化', desc: '排版、交互或可读性' },
+  { id: 'OTHER', label: '其他', desc: '其它使用疑问' }
+];
+
+const params = new URLSearchParams(location.search);
+const initialVariant = ['A', 'B', 'C'].includes((params.get('variant') || '').toUpperCase())
+  ? params.get('variant').toUpperCase() : 'A';
+const initialPage = PAGES.some(p => p.id === params.get('page')) ? params.get('page') : 'profile';
+
+const state = {
+  variant: initialVariant,
+  compare: false,
+  page: initialPage,
+  formState: 'normal',
+  viewport: 'regular',
+  account: 'member',
+  palette: 'forest',
+  showGrade: true,
+  category: 'BUG',
+  title: '双栏周卡在 320 dp 窄屏下长课程名显示核对',
+  content: '进入「我的 → 设置 → 个性化」切换配色后返回周课表，期望长课程名与教室信息保持清晰可读。',
+  showLogoutDialog: false,
+  notice: '初始加载完成，点击手机内入口或控制栏切换状态。'
+};
+
+function syncUrl() {
+  const next = new URL(location.href);
+  next.searchParams.set('variant', state.variant);
+  next.searchParams.set('page', state.page);
+  history.replaceState(null, '', next);
+}
+
+function applyPalette() {
+  const p = PALETTES.find(x => x.id === state.palette) || PALETTES[0];
+  const root = document.documentElement.style;
+  root.setProperty('--accent', p.accent);
+  root.setProperty('--surface', p.surface);
+  root.setProperty('--paper', p.paper);
+  root.setProperty('--ink', p.ink);
+  root.setProperty('--selection', p.selection);
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function getProfileCopy() {
+  const long = state.viewport === 'long';
+  const guest = state.account === 'guest';
+  const offline = state.account === 'offline';
+  return {
+    name: long ? '林知远（计算机与数学学院软件工程方向）' : '林知远',
+    studentId: '20241832',
+    identities: guest
+      ? ['游客']
+      : (long ? ['2025届软件协会技术研发部负责人', '教务与快速课表共建成员'] : ['2025届宣传部部长']),
+    showJw: !guest && !offline,
+    jwSub: long ? '已绑定 2 个学号（主修与辅修），点击进入切换、备注与解绑' : '已绑定 1 个学号，点击管理',
+    online: !offline,
+    modeTitle: guest ? '班级课表' : '快速课表',
+    showGradeOption: !guest && !offline,
+    personalizationSub: long
+      ? '七列周表 / 双栏周卡 / 日期轴周程、八套主体配色、自定义辅色与课程卡外观'
+      : '布局、主体配色与课表外观',
+    titleLabel: long ? '反馈标题（建议包含页面名称与现象关键词）' : '标题',
+    contentLabel: long ? '详细问题描述与复现操作步骤说明' : '详细描述'
+  };
+}
+
+function renderBottomNav(showGrade) {
+  const tabs = [
+    { id: 'calendar', label: '日历', icon: 'calendar' },
+    { id: 'schedule', label: '课表', icon: 'schedule' },
+    ...(showGrade ? [{ id: 'grade', label: '成绩', icon: 'grade' }] : []),
+    { id: 'profile', label: '我的', icon: 'profile', active: true }
+  ];
+  return `<nav class="bottom-nav" style="grid-template-columns:repeat(${tabs.length},1fr)" aria-label="底栏导航">
+    ${tabs.map(t => `<button type="button" class="nav-item ${t.active ? 'active' : ''}" data-action="nav-${t.id}">
+      <span class="nav-pill">${ic(t.icon)}</span><span>${t.label}</span>
+    </button>`).join('')}
+  </nav>`;
+}
+
+function renderProfileBody(variantKey, c) {
+  const p = PALETTES.find(x => x.id === state.palette) || PALETTES[0];
+  if (variantKey === 'A') {
+    return `<div class="phone-body">
+      <div class="paper-card">
+        <button type="button" class="list-row" data-action="edit-profile">
+          <div class="avatar">林</div>
+          <div class="row-text">
+            <span class="row-title">${esc(c.name)}</span>
+            <span class="row-sub">学号 ${c.studentId}</span>
+            <div class="tag-wrap">${c.identities.map(t => `<span class="id-tag">${esc(t)}</span>`).join('')}</div>
+          </div>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+      </div>
+
+      <div class="sec-head">账号与服务</div>
+      <div class="paper-card">
+        ${c.showJw ? `<button type="button" class="list-row" data-action="jw">
+          <span class="icon-badge">${ic('academic')}</span>
+          <span class="row-text"><span class="row-title">教务账号</span><span class="row-sub">${esc(c.jwSub)}</span></span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button><div class="divider"></div>` : ''}
+        <button type="button" class="list-row" data-action="open-feedback" ${c.online ? '' : 'disabled'}>
+          <span class="icon-badge">${ic('feedback')}</span>
+          <span class="row-text">
+            <span class="row-title">意见反馈</span>
+            <span class="row-sub">${c.online ? '提交建议、查看 Issue 与维护者处理进度' : '当前离线，联网后可提交和查看反馈'}</span>
+          </span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+      </div>
+
+      <div class="sec-head">偏好与设置</div>
+      <div class="paper-card">
+        <button type="button" class="list-row" data-action="open-settings">
+          <span class="icon-badge">${ic('settings')}</span>
+          <span class="row-text">
+            <span class="row-title">设置</span>
+            <span class="row-sub">个性化、课表模式、授权与关于</span>
+          </span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+      </div>
+    </div>`;
+  }
+
+  if (variantKey === 'B') {
+    return `<div class="phone-body flush">
+      <div class="b-header-band">
+        <button type="button" class="list-row" style="padding:4px 0" data-action="edit-profile">
+          <div class="avatar">林</div>
+          <div class="row-text">
+            <span class="row-title">${esc(c.name)}</span>
+            <span class="row-sub">学号 ${c.studentId}</span>
+            <div class="tag-wrap">${c.identities.map(t => `<span class="id-tag">${esc(t)}</span>`).join('')}</div>
+          </div>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+        <div class="b-stats-strip">
+          <div class="b-stat"><small>当前课表模式</small><strong>${esc(c.modeTitle)}</strong></div>
+          <div class="b-stat"><small>外观主题</small><strong>${esc(p.name)} · 七列周表</strong></div>
+        </div>
+      </div>
+
+      <div class="sec-head" style="padding-left:16px">常用入口</div>
+      <div class="b-flush-list">
+        ${c.showJw ? `<button type="button" class="list-row" data-action="jw">
+          <span class="icon-badge">${ic('academic')}</span>
+          <span class="row-text"><span class="row-title">教务账号</span><span class="row-sub">${esc(c.jwSub)}</span></span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button><div class="divider"></div>` : ''}
+        <button type="button" class="list-row" data-action="open-feedback" ${c.online ? '' : 'disabled'}>
+          <span class="icon-badge">${ic('feedback')}</span>
+          <span class="row-text">
+            <span class="row-title">意见反馈</span>
+            <span class="row-sub">${c.online ? '查看 Issue 与提交问题建议' : '离线不可用，联网后恢复'}</span>
+          </span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="open-settings">
+          <span class="icon-badge">${ic('settings')}</span>
+          <span class="row-text">
+            <span class="row-title">设置与个性化</span>
+            <span class="row-sub">切换布局、配色、课表模式与账号安全</span>
+          </span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+      </div>
+    </div>`;
+  }
+
+  // Variant C
+  return `<div class="phone-body">
+    <div class="paper-card c-profile-center">
+      <div class="avatar lg">林</div>
+      <strong style="font-size:calc(17px * var(--font-scale));word-break:break-word">${esc(c.name)}</strong>
+      <span style="font-size:calc(12px * var(--font-scale));color:var(--muted)">学号 ${c.studentId}</span>
+      <div class="tag-wrap" style="justify-content:center">${c.identities.map(t => `<span class="id-tag">${esc(t)}</span>`).join('')}</div>
+    </div>
+
+    <div class="sec-head">快捷功能</div>
+    <div class="c-tile-grid">
+      <button type="button" class="c-tile" data-action="edit-profile">
+        <span class="icon-badge">${ic('profile')}</span>
+        <span class="row-text"><span class="row-title">个人信息</span><span class="row-sub">头像与网名资料</span></span>
+      </button>
+      ${c.showJw ? `<button type="button" class="c-tile" data-action="jw">
+        <span class="icon-badge">${ic('academic')}</span>
+        <span class="row-text"><span class="row-title">教务账号</span><span class="row-sub">已绑定 1 个学号</span></span>
+      </button>` : `<button type="button" class="c-tile" data-action="open-settings">
+        <span class="icon-badge">${ic('palette')}</span>
+        <span class="row-text"><span class="row-title">个性化</span><span class="row-sub">${esc(p.name)} · 七列周表</span></span>
+      </button>`}
+      <button type="button" class="c-tile" data-action="open-feedback" ${c.online ? '' : 'disabled'}>
+        <span class="icon-badge">${ic('feedback')}</span>
+        <span class="row-text"><span class="row-title">意见反馈</span><span class="row-sub">${c.online ? '提交与跟进 Issue' : '当前离线'}</span></span>
+      </button>
+      <button type="button" class="c-tile" data-action="open-settings">
+        <span class="icon-badge">${ic('settings')}</span>
+        <span class="row-text"><span class="row-title">设置</span><span class="row-sub">个性化与模式</span></span>
+      </button>
+    </div>
+  </div>`;
+}
+
+function renderSettingsBody(variantKey, c) {
+  const p = PALETTES.find(x => x.id === state.palette) || PALETTES[0];
+  const swatch = `<span class="swatch-dot" style="width:18px;height:18px;background:${p.accent}"></span>`;
+
+  if (variantKey === 'A') {
+    return `<div class="phone-body">
+      <div class="sec-head first">课表与外观</div>
+      <div class="paper-card">
+        <button type="button" class="list-row" data-action="pick-mode">
+          <span class="icon-badge mode">${ic('schedule')}</span>
+          <span class="row-text"><span class="row-title">${esc(c.modeTitle)}</span><span class="row-sub">当前课表模式 · 点击切换</span></span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="open-personalization">
+          <span class="icon-badge">${ic('palette')}</span>
+          <span class="row-text"><span class="row-title">个性化</span><span class="row-sub">${esc(c.personalizationSub)}</span></span>
+          <span class="row-trailing">${swatch}${ic('chevron')}</span>
+        </button>
+        ${c.showGradeOption ? `<div class="divider"></div>
+        <button type="button" class="list-row" role="switch" aria-checked="${state.showGrade}" data-action="toggle-grade">
+          <span class="row-text"><span class="row-title">显示成绩</span><span class="row-sub">在教务课表和快速课表的底栏显示「成绩」</span></span>
+          <span class="m3-switch ${state.showGrade ? 'on' : ''}" aria-hidden="true"></span>
+        </button>` : ''}
+      </div>
+
+      <div class="sec-head">账号与授权</div>
+      <div class="paper-card">
+        <button type="button" class="list-row" data-action="mcp">
+          <span class="icon-badge">${ic('key')}</span>
+          <span class="row-text"><span class="row-title">MCP 密钥管理</span><span class="row-sub">管理教务 MCP 一次性访问密钥</span></span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+      </div>
+
+      <div class="sec-head">帮助与关于</div>
+      <div class="paper-card">
+        <button type="button" class="list-row" data-action="announcements"><span class="icon-badge">${ic('bell')}</span><span class="row-text"><span class="row-title">课表公告</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="privacy"><span class="icon-badge">${ic('shield')}</span><span class="row-text"><span class="row-title">隐私协议</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="changelog"><span class="icon-badge">${ic('update')}</span><span class="row-text"><span class="row-title">更新日志</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="about"><span class="icon-badge">${ic('info')}</span><span class="row-text"><span class="row-title">关于</span></span><span class="row-trailing"><span style="font-size:calc(12px * var(--font-scale))">v2.8</span>${ic('chevron')}</span></button>
+      </div>
+
+      <div style="margin-top:22px">
+        <button type="button" class="outlined-btn danger" data-action="logout">${ic('logout')}<span>退出登录</span></button>
+      </div>
+    </div>`;
+  }
+
+  if (variantKey === 'B') {
+    return `<div class="phone-body flush">
+      <button type="button" class="b-theme-hero" data-action="open-personalization">
+        <span class="icon-badge mode">${ic('palette')}</span>
+        <span class="row-text">
+          <span class="row-title">个性化 · ${esc(p.name)} / 七列周表</span>
+          <span class="row-sub">${esc(c.personalizationSub)}</span>
+        </span>
+        <span class="row-trailing">${swatch}${ic('chevron')}</span>
+      </button>
+
+      <div class="sec-head" style="padding-left:16px">课表与显示</div>
+      <div class="b-flush-list">
+        <button type="button" class="list-row" data-action="pick-mode">
+          <span class="icon-badge">${ic('schedule')}</span>
+          <span class="row-text"><span class="row-title">课表模式：${esc(c.modeTitle)}</span><span class="row-sub">点击切换个人、网页或班级课表</span></span>
+          <span class="row-trailing">${ic('chevron')}</span>
+        </button>
+        ${c.showGradeOption ? `<div class="divider"></div>
+        <button type="button" class="list-row" role="switch" aria-checked="${state.showGrade}" data-action="toggle-grade">
+          <span class="row-text"><span class="row-title">底栏显示成绩</span><span class="row-sub">教务与快速课表可用</span></span>
+          <span class="m3-switch ${state.showGrade ? 'on' : ''}" aria-hidden="true"></span>
+        </button>` : ''}
+      </div>
+
+      <div class="sec-head" style="padding-left:16px">账号与帮助</div>
+      <div class="b-flush-list">
+        <button type="button" class="list-row" data-action="mcp"><span class="row-text"><span class="row-title">MCP 密钥管理</span><span class="row-sub">管理教务 MCP 一次性访问密钥</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="announcements"><span class="row-text"><span class="row-title">课表公告</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="privacy"><span class="row-text"><span class="row-title">隐私协议</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="changelog"><span class="row-text"><span class="row-title">更新日志</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+        <div class="divider"></div>
+        <button type="button" class="list-row" data-action="about"><span class="row-text"><span class="row-title">关于软协课表</span></span><span class="row-trailing"><span>v2.8</span>${ic('chevron')}</span></button>
+      </div>
+
+      <div style="padding:18px 16px 0;text-align:center">
+        <button type="button" class="text-btn" style="color:var(--error);width:100%" data-action="logout">退出当前平台账号</button>
+      </div>
+    </div>`;
+  }
+
+  // Variant C
+  return `<div class="phone-body">
+    <div class="c-tile-grid">
+      <button type="button" class="c-tile" data-action="pick-mode">
+        <span class="icon-badge mode">${ic('schedule')}</span>
+        <span class="row-text"><span class="row-title">${esc(c.modeTitle)}</span><span class="row-sub">切换课表模式</span></span>
+      </button>
+      <button type="button" class="c-tile" data-action="open-personalization">
+        <div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+          <span class="icon-badge">${ic('palette')}</span>${swatch}
+        </div>
+        <span class="row-text"><span class="row-title">个性化</span><span class="row-sub">${esc(p.name)} · 七列周表</span></span>
+      </button>
+    </div>
+
+    ${c.showGradeOption ? `<div class="sec-head">界面开关</div>
+    <div class="paper-card">
+      <button type="button" class="list-row" role="switch" aria-checked="${state.showGrade}" data-action="toggle-grade">
+        <span class="row-text"><span class="row-title">显示成绩</span><span class="row-sub">在教务和快速课表底栏展示</span></span>
+        <span class="m3-switch ${state.showGrade ? 'on' : ''}" aria-hidden="true"></span>
+      </button>
+    </div>` : ''}
+
+    <div class="sec-head">授权与信息</div>
+    <div class="paper-card">
+      <button type="button" class="list-row" data-action="mcp"><span class="icon-badge">${ic('key')}</span><span class="row-text"><span class="row-title">MCP 密钥管理</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+      <div class="divider"></div>
+      <button type="button" class="list-row" data-action="announcements"><span class="icon-badge">${ic('bell')}</span><span class="row-text"><span class="row-title">课表公告</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+      <div class="divider"></div>
+      <button type="button" class="list-row" data-action="privacy"><span class="icon-badge">${ic('shield')}</span><span class="row-text"><span class="row-title">隐私协议</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+      <div class="divider"></div>
+      <button type="button" class="list-row" data-action="changelog"><span class="icon-badge">${ic('update')}</span><span class="row-text"><span class="row-title">更新日志</span></span><span class="row-trailing">${ic('chevron')}</span></button>
+      <div class="divider"></div>
+      <button type="button" class="list-row" data-action="about"><span class="icon-badge">${ic('info')}</span><span class="row-text"><span class="row-title">关于</span></span><span class="row-trailing"><span>v2.8</span>${ic('chevron')}</span></button>
+    </div>
+
+    <div style="margin-top:20px">
+      <button type="button" class="outlined-btn danger" style="background:var(--error-bg)" data-action="logout">${ic('logout')}<span>退出登录</span></button>
+    </div>
+  </div>`;
+}
+
+function renderFeedbackFormBody(variantKey, c) {
+  const fs = state.formState;
+  const submitting = fs === 'submitting';
+  const pressed = fs === 'pressed';
+  const fieldErr = fs === 'field-error';
+  const netErr = fs === 'network-error';
+  const success = fs === 'success';
+  const titleVal = fieldErr ? '太短' : state.title;
+  const contentVal = fieldErr ? '不足十字' : state.content;
+
+  const banner = success
+    ? `<div class="status-banner success" role="status">${ic('check')}<div><strong>反馈已提交</strong>Issue #128 已创建并同步至反馈列表，可在「意见反馈」查看维护者处理进度。</div></div>`
+    : netErr
+      ? `<div class="status-banner error" role="alert">${ic('info')}<div><strong>提交失败</strong>网络连接超时，已为你保留当前填写的标题与描述，可检查网络后重新提交。</div></div>`
+      : '';
+
+  const fieldsHtml = `
+    <div class="field-wrap">
+      <label class="field-label ${fieldErr ? 'err' : ''}">${esc(c.titleLabel)}</label>
+      <input class="sap-input ${fieldErr ? 'err' : ''}" data-field="title" value="${esc(titleVal)}" ${submitting ? 'disabled' : ''} placeholder="例如：第 15 周周三下午教室显示偏窄">
+      <div class="field-support ${fieldErr ? 'err' : ''}">${fieldErr ? '标题须为 4～120 个字符' : `简洁说明问题或建议（${titleVal.length}/120）`}</div>
+    </div>
+    <div class="field-wrap" style="margin-top:14px">
+      <label class="field-label ${fieldErr ? 'err' : ''}">${esc(c.contentLabel)}</label>
+      <textarea class="sap-textarea ${fieldErr ? 'err' : ''}" data-field="content" ${submitting ? 'disabled' : ''} placeholder="发生了什么？你希望怎样改进？">${esc(contentVal)}</textarea>
+      <div class="field-support ${fieldErr ? 'err' : ''}">${fieldErr ? '请用 10～5000 个字符描述问题或建议' : `至少 10 个字符（${contentVal.length}/5000）`}</div>
+    </div>`;
+
+  const attachHtml = `
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+      <div style="flex:1;min-width:150px">
+        <div style="font-weight:600;font-size:calc(14px * var(--font-scale))">图片附件（可选）</div>
+        <div class="field-support" style="margin-top:2px">最多 4 张，单张不超过 8MB</div>
+      </div>
+      <button type="button" class="outlined-btn" data-action="pick-image" ${submitting ? 'disabled' : ''}>上传图片</button>
+    </div>
+    <div class="field-support" style="margin-top:8px">仅在点击后打开系统图片选择器，并只读取你选中的图片。</div>`;
+
+  const submitBtn = `<button type="button" class="primary-btn ${submitting ? 'loading' : ''} ${pressed ? 'sim-pressed' : ''}" data-action="submit-feedback" ${submitting ? 'disabled' : ''}>
+    ${submitting ? '<span class="spinner" aria-hidden="true"></span><span>提交中…</span>' : '<span>提交 Issue</span>'}
+  </button>`;
+
+  if (variantKey === 'A') {
+    return `<div class="phone-body">
+      ${banner}
+      <div class="sec-head first">选择分类</div>
+      <div class="paper-card paper-pad">
+        <div class="filter-flow" role="radiogroup" aria-label="反馈分类">
+          ${CATEGORIES.map(cat => `<button type="button" class="m3-chip ${state.category === cat.id ? 'selected' : ''}" data-cat="${cat.id}" ${submitting ? 'disabled' : ''}>${cat.label}</button>`).join('')}
+        </div>
+      </div>
+      <div class="sec-head">反馈内容</div>
+      <div class="paper-card paper-pad">${fieldsHtml}</div>
+      <div class="sec-head">图片附件</div>
+      <div class="paper-card paper-pad">${attachHtml}</div>
+      <div style="margin-top:16px">${submitBtn}</div>
+    </div>`;
+  }
+
+  if (variantKey === 'B') {
+    return `<div class="phone-body">
+      ${banner}
+      <div class="field-label" style="margin-bottom:8px">反馈分类</div>
+      <div class="filter-flow" style="margin-bottom:16px">
+        ${CATEGORIES.map(cat => `<button type="button" class="m3-chip ${state.category === cat.id ? 'selected' : ''}" data-cat="${cat.id}" ${submitting ? 'disabled' : ''}>${cat.label}</button>`).join('')}
+      </div>
+      ${fieldsHtml}
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--rule)">${attachHtml}</div>
+    </div>
+    <div class="b-sticky-footer">${submitBtn}</div>`;
+  }
+
+  // Variant C
+  return `<div class="phone-body">
+    ${banner}
+    <div class="sec-head first">第一步 · 选择问题类型</div>
+    <div class="c-cat-grid" role="radiogroup" aria-label="反馈分类">
+      ${CATEGORIES.map(cat => `<button type="button" class="c-cat-card ${state.category === cat.id ? 'selected' : ''}" data-cat="${cat.id}" ${submitting ? 'disabled' : ''}>
+        <strong>${cat.label}</strong><small>${cat.desc}</small>
+      </button>`).join('')}
+    </div>
+    <div class="sec-head">第二步 · 填写说明与附件</div>
+    <div class="paper-card paper-pad">
+      ${fieldsHtml}
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--rule)">${attachHtml}</div>
+    </div>
+    <div style="margin-top:16px">${submitBtn}</div>
+  </div>`;
+}
+
+function renderFeedbackListBody() {
+  const issues = [
+    { id: 128, status: 'OPEN', cat: 'EXPERIENCE', catText: '体验优化', title: '双栏周卡下长课程名称与教室信息希望保持两行完整展示', body: '在 320 dp 窄屏查看长课名时，希望清晰读到教学楼与教室号。', meta: '林知远 · 12-07 18:45 · 我的 · 回复 3' },
+    { id: 124, status: 'CLOSED', cat: 'FEATURE', catText: '功能建议', title: '离线状态下查看门户课表缓存的提示信息已更清晰', body: '校园网断开时能够一眼区分已确认无课与需要重新登录。', meta: '陈同学 · 12-06 20:15 · 回复 2' },
+    { id: 121, status: 'OPEN', cat: 'BUG', catText: '问题反馈', title: '反馈表单放大字体后上传图片按钮文字换行异常', body: '在系统字体 200% 时按钮被挤压成竖排单字，建议改为自适应折行布局。', meta: '王同学 · 12-07 11:00 · 回复 1' }
+  ];
+  const catClass = { BUG: 'badge-bug', FEATURE: 'badge-feature', EXPERIENCE: 'badge-exp' };
+  return `<div class="phone-body">
+    <div class="paper-card paper-pad" style="margin-bottom:12px">
+      <strong style="font-size:calc(16px * var(--font-scale))">一起把软协课表做得更好</strong>
+      <p style="margin:6px 0 12px;font-size:calc(12px * var(--font-scale));color:var(--muted);line-height:1.45">提交问题或建议，查看大家的反馈和维护者处理进度。</p>
+      <button type="button" class="primary-btn" data-action="go-feedback-form">提交新反馈</button>
+    </div>
+    <div class="field-wrap" style="margin-bottom:10px">
+      <label class="field-label">搜索反馈</label>
+      <input class="sap-input" placeholder="输入功能或问题关键词">
+    </div>
+    <div class="filter-flow" style="margin-bottom:12px">
+      <span class="m3-chip selected">开放</span>
+      <span class="m3-chip">已关闭</span>
+      <span class="m3-chip">全部</span>
+      <span class="m3-chip">我的</span>
+    </div>
+    <div style="display:grid;gap:10px">
+      ${issues.map(it => `<div class="paper-card paper-pad">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px">
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <span class="badge-pill ${it.status === 'OPEN' ? 'badge-open' : 'badge-closed'}">${it.status === 'OPEN' ? '开放' : '已关闭'}</span>
+            <span class="badge-pill ${catClass[it.cat] || 'badge-closed'}">${it.catText}</span>
+          </div>
+          <span style="font-size:calc(11px * var(--font-scale));color:var(--muted)">#${it.id}</span>
+        </div>
+        <div style="margin-top:8px;font-weight:700;font-size:calc(15px * var(--font-scale));line-height:1.35">${it.title}</div>
+        <div style="margin-top:4px;font-size:calc(12px * var(--font-scale));color:var(--muted);line-height:1.4">${it.body}</div>
+        <div style="margin-top:10px;font-size:calc(11px * var(--font-scale));color:var(--muted)">${it.meta}</div>
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function renderImeKeyboard() {
+  return `<div class="ime-sheet" aria-label="Android 软键盘安全区示意">
+    <div class="ime-bar"><span>Gboard 软键盘已弹出（imePadding 避让生效）</span><span>完成</span></div>
+    <div class="ime-row">${'QWERTYUIOP'.split('').map(k => `<span class="ime-key">${k}</span>`).join('')}</div>
+    <div class="ime-row">${'ASDFGHJKL'.split('').map(k => `<span class="ime-key">${k}</span>`).join('')}</div>
+    <div class="ime-row"><span class="ime-key wide">中/英</span>${'ZXCVBNM'.split('').map(k => `<span class="ime-key">${k}</span>`).join('')}<span class="ime-key wide">退格</span></div>
+  </div>`;
+}
+
+function renderPhone(variantMeta) {
+  const c = getProfileCopy();
+  const isNarrow = ['narrow', 'narrow-200', 'ime'].includes(state.viewport);
+  const isFont200 = state.viewport === 'narrow-200';
+  const showIme = state.viewport === 'ime' && (state.page === 'feedback-form' || state.page === 'feedback-list');
+
+  const pageMeta = {
+    'profile': { title: '我的', back: false, action: '' },
+    'settings': { title: '设置', back: true, action: '' },
+    'feedback-form': { title: '提交反馈', back: true, action: '' },
+    'feedback-list': { title: '意见反馈', back: true, action: '<button type="button" class="text-btn" data-action="go-feedback-form">新建</button>' }
+  }[state.page];
+
+  let bodyHtml = '';
+  if (state.page === 'profile') bodyHtml = renderProfileBody(variantMeta.key, c);
+  else if (state.page === 'settings') bodyHtml = renderSettingsBody(variantMeta.key, c);
+  else if (state.page === 'feedback-form') bodyHtml = renderFeedbackFormBody(variantMeta.key, c);
+  else bodyHtml = renderFeedbackListBody();
+
+  const dialogHtml = state.showLogoutDialog ? `<div class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="dialog-box">
+      <h3 id="dlgTitle">退出登录</h3>
+      <p>退出后需重新输入平台账号密码登录。确定退出？</p>
+      <div class="dialog-actions">
+        <button type="button" class="text-btn" data-action="close-dialog">取消</button>
+        <button type="button" class="text-btn" style="color:var(--error)" data-action="confirm-logout">退出登录</button>
+      </div>
+    </div>
+  </div>` : '';
+
+  return `<article class="variant-col" data-variant-card="${variantMeta.key}">
+    <div class="variant-heading">
+      <strong>变体 ${variantMeta.key} · ${variantMeta.name}</strong>
+      <span>${variantMeta.short}</span>
+    </div>
+    <div class="phone ${isNarrow ? 'narrow' : ''} ${isFont200 ? 'font-200' : ''}">
+      <div class="status-bar"><span>21:30</span><span>5G · 92%</span></div>
+      <div class="top-bar ${pageMeta.back ? 'has-back' : ''}">
+        ${pageMeta.back ? `<button type="button" class="icon-btn" aria-label="返回" data-action="go-back">${ic('back')}</button>` : ''}
+        <h2 class="top-bar-title">${pageMeta.title}</h2>
+        ${pageMeta.action}
+      </div>
+      ${bodyHtml}
+      ${showIme ? renderImeKeyboard() : ''}
+      ${state.page === 'profile' ? renderBottomNav(c.showGradeOption && state.showGrade) : ''}
+      ${dialogHtml}
+    </div>
+  </article>`;
+}
+
+function renderControls() {
+  const mk = (items, current, attr) => items.map(it =>
+    `<button type="button" class="ctrl-chip ${it.id === current ? 'active' : ''}" data-${attr}="${it.id}">
+      ${it.accent ? `<span class="swatch-dot" style="background:${it.accent}"></span>` : ''}${it.label || it.name}
+    </button>`
+  ).join('');
+  document.getElementById('pageControls').innerHTML = mk(PAGES, state.page, 'page');
+  document.getElementById('formStateControls').innerHTML = mk(FORM_STATES, state.formState, 'form-state');
+  document.getElementById('viewportControls').innerHTML = mk(VIEWPORTS, state.viewport, 'viewport');
+  document.getElementById('accountControls').innerHTML = mk(ACCOUNTS, state.account, 'account');
+  document.getElementById('paletteControls').innerHTML = mk(PALETTES, state.palette, 'palette');
+
+  const cmp = document.getElementById('compareToggle');
+  cmp.classList.toggle('active', state.compare);
+  cmp.textContent = state.compare ? '返回单变体视图' : '并排对比 A / B / C';
+}
+
+function renderInspector() {
+  const v = VARIANTS.find(x => x.key === state.variant);
+  const p = PALETTES.find(x => x.id === state.palette);
+  const vp = VIEWPORTS.find(x => x.id === state.viewport);
+  const fs = FORM_STATES.find(x => x.id === state.formState);
+  const pg = PAGES.find(x => x.id === state.page);
+  const acc = ACCOUNTS.find(x => x.id === state.account);
+
+  document.getElementById('variantLabel').innerHTML = `${v.key} · ${v.name}<span class="kbd-hint">← / →</span>`;
+  document.getElementById('stateDump').innerHTML = [
+    ['当前变体', `变体 ${v.key}（${v.name}）`],
+    ['当前页面', pg.label],
+    ['主题配色', `${p.name}（${p.accent}）`],
+    ['视口 / 字体', vp.label],
+    ['账号与网络', acc.label],
+    ['反馈表单状态', fs.label],
+    ['底栏「成绩」开关', state.showGrade ? '开启' : '关闭'],
+    ['最近操作', state.notice]
+  ].map(([k, val]) => `<div class="inspector-row"><dt>${k}</dt><dd>${esc(val)}</dd></div>`).join('');
+}
+
+function render() {
+  applyPalette();
+  syncUrl();
+  renderControls();
+  const stage = document.getElementById('mainStage');
+  stage.classList.toggle('compare-mode', state.compare);
+  document.getElementById('stateInspector').style.display = state.compare ? 'none' : '';
+
+  const targets = state.compare ? VARIANTS : [VARIANTS.find(x => x.key === state.variant)];
+  document.getElementById('previewStage').innerHTML = targets.map(renderPhone).join('');
+  renderInspector();
+}
+
+function stepVariant(delta) {
+  const idx = VARIANTS.findIndex(x => x.key === state.variant);
+  state.variant = VARIANTS[(idx + delta + VARIANTS.length) % VARIANTS.length].key;
+  state.notice = `切换到变体 ${state.variant}`;
+  render();
+}
+
+document.getElementById('prevVariant').addEventListener('click', () => stepVariant(-1));
+document.getElementById('nextVariant').addEventListener('click', () => stepVariant(1));
+document.getElementById('compareToggle').addEventListener('click', () => {
+  state.compare = !state.compare;
+  state.notice = state.compare ? '进入 A / B / C 并排对比' : `回到单变体视图（变体 ${state.variant}）`;
+  render();
+});
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.dataset.page) { state.page = btn.dataset.page; state.notice = `切换页面到「${btn.textContent.trim()}」`; render(); return; }
+  if (btn.dataset.formState) {
+    state.formState = btn.dataset.formState;
+    state.page = 'feedback-form';
+    state.notice = `切换反馈表单状态：${btn.textContent.trim()}`;
+    render(); return;
+  }
+  if (btn.dataset.viewport) { state.viewport = btn.dataset.viewport; state.notice = `切换视口：${btn.textContent.trim()}`; render(); return; }
+  if (btn.dataset.account) { state.account = btn.dataset.account; state.notice = `切换账号状态：${btn.textContent.trim()}`; render(); return; }
+  if (btn.dataset.palette) { state.palette = btn.dataset.palette; state.notice = `切换主题配色：${btn.textContent.trim()}`; render(); return; }
+  if (btn.dataset.cat) { state.category = btn.dataset.cat; state.notice = `选择反馈分类：${btn.dataset.cat}`; render(); return; }
+
+  const act = btn.dataset.action;
+  if (!act) return;
+  if (act === 'open-settings') { state.page = 'settings'; state.notice = '从「我的」进入「设置」'; render(); }
+  else if (act === 'open-feedback') { state.page = 'feedback-list'; state.notice = '从「我的」进入「意见反馈」'; render(); }
+  else if (act === 'go-feedback-form') { state.page = 'feedback-form'; state.notice = '进入「提交反馈」表单'; render(); }
+  else if (act === 'go-back') {
+    state.page = state.page === 'feedback-form' ? 'feedback-list' : 'profile';
+    state.notice = `返回「${state.page === 'profile' ? '我的' : '意见反馈'}」`;
+    render();
+  }
+  else if (act === 'toggle-grade') { state.showGrade = !state.showGrade; state.notice = `「显示成绩」已${state.showGrade ? '开启' : '关闭'}`; render(); }
+  else if (act === 'open-personalization') { state.notice = '点击「个性化」入口（由 #37 / #41 承接统一页面导航）'; renderInspector(); }
+  else if (act === 'pick-mode') { state.notice = '点击「课表模式」入口（保留既有模式选择弹层）'; renderInspector(); }
+  else if (act === 'logout') { state.showLogoutDialog = true; state.notice = '打开「退出登录」确认弹窗'; render(); }
+  else if (act === 'close-dialog') { state.showLogoutDialog = false; state.notice = '取消退出登录'; render(); }
+  else if (act === 'confirm-logout') { state.showLogoutDialog = false; state.notice = '确认退出登录（样例状态，不触发真实登出）'; render(); }
+  else if (act === 'submit-feedback') {
+    if (state.title.trim().length < 4 || state.content.trim().length < 10) {
+      state.formState = 'field-error';
+      state.notice = '字段校验未通过，已保留用户输入并提示对应字段';
+    } else {
+      state.formState = 'submitting';
+      state.notice = '进入「提交中…」禁用防重状态';
+      render();
+      setTimeout(() => {
+        if (state.formState === 'submitting') {
+          state.formState = 'success';
+          state.notice = '提交成功，展示内联状态提示';
+          render();
+        }
+      }, 900);
+      return;
+    }
+    render();
+  }
+  else {
+    state.notice = `触发既有功能入口：${act}`;
+    renderInspector();
+  }
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset && el.dataset.field === 'title') {
+    state.title = el.value;
+    if (state.formState === 'field-error') state.formState = 'normal';
+    renderInspector();
+  } else if (el.dataset && el.dataset.field === 'content') {
+    state.content = el.value;
+    if (state.formState === 'field-error') state.formState = 'normal';
+    renderInspector();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || document.activeElement?.isContentEditable) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepVariant(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepVariant(1); }
+});
+
+render();
+</script>
+</body>
+</html>
