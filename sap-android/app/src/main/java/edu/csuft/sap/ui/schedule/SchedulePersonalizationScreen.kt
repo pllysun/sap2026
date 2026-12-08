@@ -102,7 +102,6 @@ import edu.csuft.sap.ui.profile.hexOf
 import edu.csuft.sap.ui.theme.SapDateFont
 import edu.csuft.sap.ui.theme.SapPalette
 import edu.csuft.sap.ui.theme.SapTheme
-import edu.csuft.sap.ui.theme.ThemeState
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.max
@@ -134,9 +133,7 @@ internal fun SchedulePersonalizationScreen(
     val context = LocalContext.current
     var localLayout by rememberSaveable { mutableStateOf(PersonalizationLayout.Grid) }
     var localPalette by rememberSaveable { mutableStateOf(SapPalette.Forest) }
-    var localAccentArgb by rememberSaveable {
-        mutableStateOf(ThemeState.accent.takeUnless { it == ThemeState.DEFAULT }?.toArgb())
-    }
+    var localAccentArgb by rememberSaveable { mutableStateOf<Int?>(null) }
     val layout = if (useSharedState) PersonalizationState.layout else localLayout
     val palette = if (useSharedState) PersonalizationState.palette else localPalette
     val customAccent = if (useSharedState) PersonalizationState.customAccent else localAccentArgb?.let { Color(it) }

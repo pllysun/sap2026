@@ -19,49 +19,33 @@ import java.time.LocalDate
 internal object PersonalizationState {
     var layout by mutableStateOf(PersonalizationLayout.Grid)
         private set
-    var palette by mutableStateOf(SapPalette.Forest)
-        private set
-    var customAccent by mutableStateOf<Color?>(null)
-        private set
+    val palette: SapPalette get() = ThemeState.preference.palette
+    val customAccent: Color? get() = ThemeState.preference.customAccent
 
-    val effectiveAccent: Color
-        get() = customAccent ?: palette.accent
+    val effectiveAccent: Color get() = ThemeState.accent
 
     val summaryLabel: String
         get() = "${layout.label} · ${paletteLabel(palette)}"
-
-    fun syncFromLoadedAccent(loadedAccent: Color) {
-        customAccent = loadedAccent.takeUnless { it == palette.accent }
-    }
 
     fun selectLayout(next: PersonalizationLayout) {
         layout = next
     }
 
-    fun selectPalette(context: Context?, next: SapPalette) {
-        if (next != palette) {
-            palette = next
-            customAccent = null
-            if (context != null) ThemeState.setAccent(context, next.accent)
-        }
+    fun selectPalette(context: Context, next: SapPalette) {
+        ThemeState.setPalette(context, next)
     }
 
-    fun selectCustomAccent(context: Context?, color: Color) {
-        customAccent = color
-        if (context != null) ThemeState.setAccent(context, color)
+    fun selectCustomAccent(context: Context, color: Color) {
+        ThemeState.setAccent(context, color)
     }
 
-    fun resetGeneral(context: Context?) {
+    fun resetGeneral(context: Context) {
         layout = PersonalizationLayout.Grid
-        palette = SapPalette.Forest
-        customAccent = null
-        if (context != null) ThemeState.setAccent(context, SapPalette.Forest.accent)
+        ThemeState.reset(context)
     }
 
     internal fun resetForTest() {
         layout = PersonalizationLayout.Grid
-        palette = SapPalette.Forest
-        customAccent = null
     }
 }
 

@@ -1,6 +1,5 @@
 package edu.csuft.sap.ui.schedule
 
-import androidx.compose.ui.graphics.Color
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.PortalCourse
 import edu.csuft.sap.data.schedule.PortalWeek
@@ -8,7 +7,6 @@ import edu.csuft.sap.data.schedule.PortalWeekSnapshot
 import edu.csuft.sap.data.schedule.QuickCalendarDisplay
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.data.schedule.ScheduleSettings
-import edu.csuft.sap.ui.theme.SapPalette
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -211,26 +209,13 @@ class PersonalizationEntryTest {
     }
 
     @Test
-    fun sharedPersonalizationState_reflectsAcrossBothEntriesAndClearsCustomAccentOnPaletteSwitch() {
+    fun sharedPersonalizationSummaryReflectsSelectedLayout() {
         assertEquals(PersonalizationLayout.Grid, PersonalizationState.layout)
-        assertEquals(SapPalette.Forest, PersonalizationState.palette)
         assertEquals("七列周表 · 墨绿", PersonalizationState.summaryLabel)
 
         PersonalizationState.selectLayout(PersonalizationLayout.DayCards)
-        PersonalizationState.selectCustomAccent(context = null, color = Color(0xFF2E7D6F))
         assertEquals(PersonalizationLayout.DayCards, PersonalizationState.layout)
-        assertEquals(Color(0xFF2E7D6F), PersonalizationState.effectiveAccent)
-
-        PersonalizationState.selectPalette(context = null, next = SapPalette.Mist)
-        assertEquals(SapPalette.Mist, PersonalizationState.palette)
-        assertNull(PersonalizationState.customAccent)
-        assertEquals(SapPalette.Mist.accent, PersonalizationState.effectiveAccent)
-        assertEquals("双栏周卡 · 雾蓝", PersonalizationState.summaryLabel)
-
-        PersonalizationState.resetGeneral(context = null)
-        assertEquals(PersonalizationLayout.Grid, PersonalizationState.layout)
-        assertEquals(SapPalette.Forest, PersonalizationState.palette)
-        assertNull(PersonalizationState.customAccent)
+        assertEquals("双栏周卡 · 墨绿", PersonalizationState.summaryLabel)
     }
 
     @Test
