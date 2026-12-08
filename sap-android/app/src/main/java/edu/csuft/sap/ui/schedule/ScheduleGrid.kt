@@ -152,6 +152,7 @@ fun ScheduleGrid(
     periods: List<Period> = Periods.current,
     highlightedCourseIds: Set<String> = emptySet(),
     minimumHeight: Dp = 0.dp,
+    readOnly: Boolean = false,
 ) {
     val count = periodCount.coerceIn(8, 16)
     val density = LocalDensity.current
@@ -178,7 +179,7 @@ fun ScheduleGrid(
         // 背景层：时间列 + 空格 + 午休/晚分隔。
         // 整层一个 detectTapGestures 按坐标命中“空格”，取代每格一个 clickable（省去上百个交互节点）。
         Column(
-            Modifier.fillMaxSize().pointerInput(days, rows, timeColWidth) {
+            Modifier.fillMaxSize().then(if (readOnly) Modifier else Modifier.pointerInput(days, rows, timeColWidth) {
                 detectTapGestures { off ->
                     val timeW = timeColWidth.toPx()
                     if (off.x < timeW || days.isEmpty() || size.width <= timeW) return@detectTapGestures
@@ -187,13 +188,16 @@ fun ScheduleGrid(
                     val index = rows.indexOfFirst { off.y >= it.top.toPx() && off.y < it.bottom.toPx() }
                     if (index >= 0) onEmptyClickNow(days[col], index + 1)
                 }
-            },
+            }),
         ) {
             rows.forEachIndexed { index, row ->
                 val node = index + 1
                 val rowHeight = row.height
                 Row(Modifier.fillMaxWidth().height(rowHeight)) {
-                    TimeCell(node, Periods.period(node, periods), rowHeight, timeColWidth, settings.cardScale)
+                    TimeCell(
+                        node, Periods.period(node, periods), rowHeight, timeColWidth, settings.cardScale,
+                        showTimes = !readOnly || density.fontScale <= 1.3f,
+                    )
                     for (day in days) {
                         val columnColor = when {
                             settings.backgroundImagePath != null -> Color.Transparent
@@ -227,7 +231,7 @@ fun ScheduleGrid(
                     val date = weekDates?.getOrNull(day - 1)
                     DayCards(
                         courses.filter { it.day == day }, date, today, now, rows,
-                        settings, periods, highlightedCourseIds, onCourseClick,
+                        settings, periods, highlightedCourseIds, onCourseClick.takeUnless { readOnly },
                     )
                 }
             }
@@ -283,14 +287,21 @@ private fun isOngoing(course: DisplayCourse, date: LocalDate?, today: LocalDate,
 }
 
 @Composable
-private fun TimeCell(node: Int, period: Period?, rowHeight: Dp, width: Dp, textScale: Float) {
+private fun TimeCell(
+    node: Int,
+    period: Period?,
+    rowHeight: Dp,
+    width: Dp,
+    textScale: Float,
+    showTimes: Boolean,
+) {
     Column(
         Modifier.width(width).height(rowHeight),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("$node", fontSize = (14f * textScale).sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-        if (period != null) {
+        if (showTimes && period != null) {
             Text(period.start, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = (10f * textScale).sp, maxLines = 1)
             Text(period.end, fontSize = (8f * textScale).sp, color = MaterialTheme.colorScheme.outline,
@@ -322,7 +333,7 @@ private fun DayCards(
     settings: ScheduleSettings,
     periods: List<Period>,
     highlightedCourseIds: Set<String>,
-    onCourseClick: (DisplayCourse) -> Unit,
+    onCourseClick: ((DisplayCourse) -> Unit)?,
 ) {
     fun isHighlighted(course: DisplayCourse) =
         !course.isCustom && course.sourceId in highlightedCourseIds
@@ -361,7 +372,7 @@ private fun DayCards(
             ongoing = isOngoing(c, date, today, now, periods),
             highlighted = card.highlighted,
             settings = settings,
-            onClick = { onCourseClick(c) },
+            onClick = onCourseClick?.let { open -> { open(c) } },
         )
     }
 }
@@ -386,7 +397,7 @@ private fun CourseCard(
     ongoing: Boolean,
     highlighted: Boolean,
     settings: ScheduleSettings,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val color = if (highlighted) {
@@ -424,7 +435,7 @@ private fun CourseCard(
                     else -> Modifier
                 },
             )
-            .clickable(onClick = onClick),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(
             Modifier.fillMaxSize().padding(settings.innerPaddingDp.dp),
