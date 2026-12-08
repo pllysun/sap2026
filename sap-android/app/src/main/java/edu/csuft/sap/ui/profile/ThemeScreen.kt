@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +50,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -147,40 +154,75 @@ private fun Swatch(name: String, color: Color, selected: Boolean, onClick: () ->
 // ---------- 取色盘 ----------
 
 @Composable
-private fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDismiss: () -> Unit) {
+internal fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDismiss: () -> Unit) {
     val hsv = remember {
         FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toArgb(), it) }
     }
-    var hue by remember { mutableFloatStateOf(hsv[0]) }
-    var sat by remember { mutableFloatStateOf(hsv[1]) }
-    var value by remember { mutableFloatStateOf(hsv[2]) }
+    var hue by rememberSaveable { mutableFloatStateOf(hsv[0]) }
+    var sat by rememberSaveable { mutableFloatStateOf(hsv[1]) }
+    var value by rememberSaveable { mutableFloatStateOf(hsv[2]) }
     val color = Color.hsv(hue, sat, value)
+    var hexInput by rememberSaveable { mutableStateOf<String?>(null) }
+    val validRgb = hexInput?.let(::parseRgbHex)
+    val invalidHex = hexInput != null && validRgb == null
+
+    fun updateColorFromHex(text: String) {
+        hexInput = text
+        val rgbValue = parseRgbHex(text) ?: return
+        val next = FloatArray(3)
+        android.graphics.Color.colorToHSV(rgbValue or 0xFF000000.toInt(), next)
+        hue = next[0]
+        sat = next[1]
+        value = next[2]
+    }
 
     AlertDialog(
+        modifier = Modifier.imePadding(),
         onDismissRequest = onDismiss,
-        title = { Text("取色盘") },
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("取色盘", Modifier.semantics { heading() }) },
         text = {
-            Column {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 SatValPanel(
                     hue = hue, sat = sat, value = value,
-                    onChange = { s, v -> sat = s; value = v },
-                    modifier = Modifier.fillMaxWidth().height(176.dp),
+                    onChange = { s, v -> hexInput = null; sat = s; value = v },
+                    modifier = Modifier.fillMaxWidth().height(104.dp),
                 )
-                Spacer(Modifier.height(16.dp))
-                HueBar(hue = hue, onChange = { hue = it }, modifier = Modifier.fillMaxWidth().height(24.dp))
-                Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                HueBar(
+                    hue = hue,
+                    onChange = { hexInput = null; hue = it },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        Modifier.size(40.dp).background(color, RoundedCornerShape(8.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
+                        Modifier.size(32.dp).background(color, MaterialTheme.shapes.small)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small),
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Text(hexOf(color), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    OutlinedTextField(
+                        value = hexInput ?: hexOf(color),
+                        onValueChange = ::updateColorFromHex,
+                        modifier = Modifier.weight(1f),
+                        label = { Text("辅色色值") },
+                        singleLine = true,
+                        isError = invalidHex,
+                        supportingText = if (invalidHex) {
+                            { Text("输入 6 位十六进制色值，例如 256455。") }
+                        } else null,
+                    )
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(color) }) { Text("使用") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = {
+            TextButton(onClick = {
+                onConfirm(validRgb?.let { Color(it or 0xFF000000.toInt()) } ?: color)
+            }, enabled = !invalidHex, modifier = Modifier.heightIn(min = 48.dp)) { Text("使用辅色") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
+        },
     )
 }
 
@@ -188,17 +230,18 @@ private fun ColorPickerDialog(initial: Color, onConfirm: (Color) -> Unit, onDism
 private fun SatValPanel(hue: Float, sat: Float, value: Float, onChange: (Float, Float) -> Unit, modifier: Modifier) {
     val hueColor = Color.hsv(hue, 1f, 1f)
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val latestChange by rememberUpdatedState(onChange)
     Canvas(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .onSizeChanged { size = it }
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { pos -> emitSV(pos, size, onChange) },
-                ) { change, _ -> emitSV(change.position, size, onChange) }
+                    onDragStart = { pos -> emitSV(pos, size, latestChange) },
+                ) { change, _ -> emitSV(change.position, size, latestChange) }
             }
             .pointerInput(Unit) {
-                detectTapGestures { pos -> emitSV(pos, size, onChange) }
+                detectTapGestures { pos -> emitSV(pos, size, latestChange) }
             },
     ) {
         drawRect(brush = Brush.horizontalGradient(listOf(Color.White, hueColor)))
@@ -213,6 +256,7 @@ private fun SatValPanel(hue: Float, sat: Float, value: Float, onChange: (Float, 
 @Composable
 private fun HueBar(hue: Float, onChange: (Float) -> Unit, modifier: Modifier) {
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val latestChange by rememberUpdatedState(onChange)
     val hueColors = remember { (0..6).map { Color.hsv(it * 60f, 1f, 1f) } }
     Canvas(
         modifier = modifier
@@ -220,11 +264,11 @@ private fun HueBar(hue: Float, onChange: (Float) -> Unit, modifier: Modifier) {
             .onSizeChanged { size = it }
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { pos -> emitHue(pos.x, size, onChange) },
-                ) { change, _ -> emitHue(change.position.x, size, onChange) }
+                    onDragStart = { pos -> emitHue(pos.x, size, latestChange) },
+                ) { change, _ -> emitHue(change.position.x, size, latestChange) }
             }
             .pointerInput(Unit) {
-                detectTapGestures { pos -> emitHue(pos.x, size, onChange) }
+                detectTapGestures { pos -> emitHue(pos.x, size, latestChange) }
             },
     ) {
         drawRect(brush = Brush.horizontalGradient(hueColors))
@@ -249,7 +293,12 @@ private fun emitHue(x: Float, size: IntSize, onChange: (Float) -> Unit) {
 
 // ---------- 共用 ----------
 
-private fun hexOf(c: Color): String = "#%06X".format(0xFFFFFF and c.toArgb())
+private val rgbHexPattern = Regex("#?[0-9a-fA-F]{6}")
+
+private fun parseRgbHex(text: String): Int? = text.trim().takeIf(rgbHexPattern::matches)
+    ?.removePrefix("#")?.toIntOrNull(16)
+
+internal fun hexOf(c: Color): String = "#%06X".format(0xFFFFFF and c.toArgb())
 
 private fun onColorOf(c: Color): Color = if (c.luminance() > 0.55f) Color(0xFF1F2329) else Color.White
 

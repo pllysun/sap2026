@@ -84,6 +84,7 @@ class DesignGalleryActivity : ComponentActivity() {
             }
             SapTheme {
                 when {
+                    screen.startsWith("personalization") -> PersonalizationPreview(screen)
                     screen == "mode-switch" -> ModeSwitchPreview()
                     screen.startsWith("calendar") -> CalendarPreview(screen == "calendar-month")
                     screen == "registration-flow" -> AuthScreen(onLoggedIn = {}, onOffline = {})

@@ -1,12 +1,5 @@
 package edu.csuft.sap.ui.schedule
 
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.defaultMinSize
-import edu.csuft.sap.ui.theme.SapDateFont
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.foundation.layout.heightIn
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,50 +7,52 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,13 +62,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -84,29 +84,32 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import edu.csuft.sap.data.schedule.DisplayCourse
-import edu.csuft.sap.data.schedule.PORTAL_ZONE
 import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleAppearanceLimits
 import edu.csuft.sap.data.schedule.ScheduleBackgroundStore
 import edu.csuft.sap.data.schedule.ScheduleSettings
-import edu.csuft.sap.data.schedule.WeekUtil
 import edu.csuft.sap.data.schedule.defaultQuickScheduleSettings
-import edu.csuft.sap.data.schedule.displayPeriodCount
 import edu.csuft.sap.data.schedule.withDefaultPersonalization
+import edu.csuft.sap.ui.common.SapConfirmDialog
+import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
+import edu.csuft.sap.ui.profile.ColorPickerDialog
+import edu.csuft.sap.ui.profile.hexOf
+import edu.csuft.sap.ui.theme.SapDateFont
+import edu.csuft.sap.ui.theme.SapPalette
+import edu.csuft.sap.ui.theme.SapTheme
+import edu.csuft.sap.ui.theme.ThemeState
 import java.io.File
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private val scheduleDayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+internal val scheduleDayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
-/** 上半屏实时课表预览，下半屏分类调整个性化参数。 */
 @Composable
-fun SchedulePersonalizationScreen(
+internal fun SchedulePersonalizationScreen(
     settings: ScheduleSettings,
     courses: List<DisplayCourse>,
     selectedWeek: Int,
@@ -114,12 +117,70 @@ fun SchedulePersonalizationScreen(
     fixedWeekStart: LocalDate? = null,
     onEditPeriodTimes: (() -> Unit)? = null,
     periods: List<Period> = Periods.current,
+    previewSource: PersonalizationPreviewSource = if (courses.isEmpty()) {
+        PersonalizationPreviewSource.Example
+    } else {
+        PersonalizationPreviewSource.Schedule
+    },
+    highlightedCourseIds: Set<String> = emptySet(),
+    onBack: () -> Unit,
+) {
+    var layout by rememberSaveable { mutableStateOf(PersonalizationLayout.Grid) }
+    var palette by rememberSaveable { mutableStateOf(SapPalette.Forest) }
+    var accentArgb by rememberSaveable {
+        mutableStateOf(ThemeState.accent.takeUnless { it == ThemeState.DEFAULT }?.toArgb())
+    }
+    SapTheme(palette, accentArgb?.let { Color(it) } ?: palette.accent) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            SchedulePersonalizationContent(
+                settings, courses, selectedWeek, onSave, fixedWeekStart, onEditPeriodTimes, periods,
+                previewSource, highlightedCourseIds, layout, palette, accentArgb?.let { Color(it) },
+                onLayout = { layout = it },
+                onPalette = {
+                    if (it != palette) {
+                        palette = it
+                        accentArgb = null
+                    }
+                },
+                onAccent = { accentArgb = it.toArgb() },
+                onResetGeneral = {
+                    layout = PersonalizationLayout.Grid
+                    palette = SapPalette.Forest
+                    accentArgb = null
+                },
+                onBack = onBack,
+            )
+        }
+    }
+}
+
+private enum class PersonalizationDialog { Accent, GeneralReset, AppearanceReset }
+
+@Composable
+private fun SchedulePersonalizationContent(
+    settings: ScheduleSettings,
+    courses: List<DisplayCourse>,
+    selectedWeek: Int,
+    onSave: (ScheduleSettings) -> Unit,
+    fixedWeekStart: LocalDate?,
+    onEditPeriodTimes: (() -> Unit)?,
+    periods: List<Period>,
+    previewSource: PersonalizationPreviewSource,
+    highlightedCourseIds: Set<String>,
+    layout: PersonalizationLayout,
+    palette: SapPalette,
+    customAccent: Color?,
+    onLayout: (PersonalizationLayout) -> Unit,
+    onPalette: (SapPalette) -> Unit,
+    onAccent: (Color) -> Unit,
+    onResetGeneral: () -> Unit,
     onBack: () -> Unit,
 ) {
     var draft by remember(settings) { mutableStateOf(settings) }
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var decodingImage by remember { mutableStateOf(false) }
-    var showResetConfirm by remember { mutableStateOf(false) }
+    var dialog by rememberSaveable { mutableStateOf<PersonalizationDialog?>(null) }
+    val accent = customAccent ?: palette.accent
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -139,40 +200,45 @@ fun SchedulePersonalizationScreen(
         onSave(next)
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
-            Text("个性化", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showResetConfirm = true }) { Text("恢复默认") }
-        }
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            SchedulePreview(
-                settings = draft,
-                sourceCourses = courses,
-                initialWeek = selectedWeek,
-                fixedWeekStart = fixedWeekStart,
-                periods = periods,
-            )
-            if (decodingImage) {
-                Box(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f)),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
-            }
-        }
-
-        HorizontalDivider()
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SapTopBar("个性化", onBack = onBack)
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item {
+                PersonalizationWeekPreview(
+                    settings = draft,
+                    sourceCourses = courses,
+                    week = selectedWeek,
+                    fixedWeekStart = fixedWeekStart,
+                    periods = periods,
+                    source = previewSource,
+                    layout = layout,
+                    highlightedCourseIds = highlightedCourseIds,
+                )
+            }
+            item {
+                AppearanceGroup("课表布局") {
+                    PersonalizationLayoutOptions(layout, onLayout)
+                }
+            }
+            item {
+                AppearanceGroup("主体配色") {
+                    PersonalizationPaletteOptions(palette, onPalette)
+                }
+            }
+            item {
+                AppearanceGroup("自定义辅色") {
+                    PersonalizationAccentRow(accent, hexOf(accent), customAccent != null) {
+                        dialog = PersonalizationDialog.Accent
+                    }
+                }
+            }
             item {
                 AppearanceGroup("课程颜色") {
                     AppearanceSlider(
@@ -188,7 +254,7 @@ fun SchedulePersonalizationScreen(
                         Text("200% · 浓", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(
+                        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).toggleable(
                             value = draft.colorIntensityAffectsCustom,
                             role = Role.Checkbox,
                             onValueChange = { commit(draft.copy(colorIntensityAffectsCustom = it)) },
@@ -358,23 +424,47 @@ fun SchedulePersonalizationScreen(
                                 .clip(RoundedCornerShape(10.dp)),
                         )
                     }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         OutlinedButton(
                             onClick = {
                                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             enabled = !decodingImage,
-                        ) { Text(if (draft.backgroundImagePath.isNullOrBlank()) "选择图片" else "更换图片") }
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                when {
+                                    decodingImage -> "正在读取图片"
+                                    draft.backgroundImagePath.isNullOrBlank() -> "选择图片"
+                                    else -> "更换图片"
+                                },
+                            )
+                        }
                         if (!draft.backgroundImagePath.isNullOrBlank()) {
-                            TextButton(onClick = {
-                                ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
-                                commit(draft.copy(backgroundImagePath = null))
-                            }) { Text("移除背景", color = MaterialTheme.colorScheme.error) }
+                            TextButton(
+                                onClick = {
+                                    ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
+                                    commit(draft.copy(backgroundImagePath = null))
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("移除背景", color = MaterialTheme.colorScheme.error) }
                         }
                     }
+                }
+            }
+            item {
+                AppearanceGroup("恢复默认") {
+                    TextButton(
+                        onClick = { dialog = PersonalizationDialog.GeneralReset },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("恢复通用个性化") }
+                    TextButton(
+                        onClick = { dialog = PersonalizationDialog.AppearanceReset },
+                        modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+                    ) { Text("恢复当前课表外观", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
@@ -392,106 +482,41 @@ fun SchedulePersonalizationScreen(
         )
     }
 
-    if (showResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
-            title = { Text("恢复默认设置") },
-            text = { Text("将恢复课表外观、布局和背景设置，不影响开学日期与学期周数。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
-                    val reset = if (fixedWeekStart == null) {
-                        draft.withDefaultPersonalization()
-                    } else {
-                        draft.withDefaultPersonalization(defaultQuickScheduleSettings).copy(
-                            weekStartSunday = defaultQuickScheduleSettings.weekStartSunday,
-                            showNowLine = defaultQuickScheduleSettings.showNowLine,
-                            periodsPerDay = defaultQuickScheduleSettings.periodsPerDay,
-                        )
-                    }
-                    commit(reset)
-                    showResetConfirm = false
-                }) { Text("恢复") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) { Text("取消") }
+    when (dialog) {
+        PersonalizationDialog.Accent -> ColorPickerDialog(
+            initial = accent,
+            onConfirm = { onAccent(it); dialog = null },
+            onDismiss = { dialog = null },
+        )
+        PersonalizationDialog.GeneralReset -> SapConfirmDialog(
+            title = "恢复通用个性化？",
+            message = "将布局改为七列周表，主体配色恢复为墨绿，并清除自定义辅色。当前课表的课程卡、文字和背景会保留。",
+            confirmLabel = "恢复通用设置",
+            onDismiss = { dialog = null },
+            onConfirm = { onResetGeneral(); dialog = null },
+        )
+        PersonalizationDialog.AppearanceReset -> SapConfirmDialog(
+            title = "恢复当前课表外观？",
+            message = "仅恢复当前课表的课程卡、文字、显示尺寸和背景。全 App 的课表布局、主体配色和自定义辅色会保留。",
+            confirmLabel = "恢复当前外观",
+            onDismiss = { dialog = null },
+            destructive = true,
+            onConfirm = {
+                ScheduleBackgroundStore.deleteOwned(context, draft.backgroundImagePath)
+                val reset = if (fixedWeekStart == null) {
+                    draft.withDefaultPersonalization()
+                } else {
+                    draft.withDefaultPersonalization(defaultQuickScheduleSettings).copy(
+                        weekStartSunday = defaultQuickScheduleSettings.weekStartSunday,
+                        showNowLine = defaultQuickScheduleSettings.showNowLine,
+                        periodsPerDay = defaultQuickScheduleSettings.periodsPerDay,
+                    )
+                }
+                commit(reset)
+                dialog = null
             },
         )
-    }
-}
-
-@Composable
-private fun SchedulePreview(
-    settings: ScheduleSettings,
-    sourceCourses: List<DisplayCourse>,
-    initialWeek: Int,
-    fixedWeekStart: LocalDate?,
-    periods: List<Period>,
-) {
-    val totalWeeks = if (fixedWeekStart != null) 1 else settings.totalWeeks.coerceAtLeast(1)
-    val pagerState = rememberPagerState(
-        initialPage = (initialWeek - 1).coerceIn(0, totalWeeks - 1),
-        pageCount = { totalWeeks },
-    )
-    val allCourses = sourceCourses.ifEmpty { previewCourses }
-    val periodCount = remember(settings.dailyPeriods, allCourses) { settings.displayPeriodCount(allCourses) }
-    val days = remember(settings.showWeekend, settings.weekStartSunday) { settings.displayDays() }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("效果预览", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            if (fixedWeekStart == null) {
-                Text(
-                    "第 ${pagerState.currentPage + 1} 周 · 左右滑动切换",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            ScheduleBackgroundLayer(settings, Modifier.fillMaxSize())
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                val week = page + 1
-                val dates = fixedWeekStart?.let { monday -> (0L..6L).map(monday::plusDays) }
-                    ?: WeekUtil.datesOfWeek(settings.semesterStartDate, week)
-                val weekCourses = remember(allCourses, week, settings.showNonWeek) {
-                    allCourses.mapNotNull { course ->
-                        val thisWeek = course.occursInWeek(week)
-                        when {
-                            thisWeek -> course.copy(isThisWeek = true)
-                            settings.showNonWeek -> course.copy(isThisWeek = false)
-                            else -> null
-                        }
-                    }
-                }
-                Column(Modifier.fillMaxSize()) {
-                    ScheduleWeekHeader(
-                        days = days,
-                        dates = dates,
-                        settings = settings,
-                        today = if (fixedWeekStart != null) LocalDate.now(PORTAL_ZONE) else LocalDate.now(),
-                    )
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        ScheduleGrid(
-                            days = days,
-                            courses = weekCourses,
-                            periodCount = periodCount,
-                            showNowLine = fixedWeekStart != null && settings.showNowLine,
-                            settings = settings,
-                            weekDates = dates,
-                            onCourseClick = {},
-                            onEmptyClick = { _, _ -> },
-                            timeZone = if (fixedWeekStart != null) PORTAL_ZONE else ZoneId.systemDefault(),
-                            periods = periods,
-                        )
-                    }
-                }
-            }
-        }
+        null -> Unit
     }
 }
 
@@ -526,8 +551,12 @@ internal fun ScheduleWeekHeader(
     val dateSize = (11f * settings.cardScale).sp
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         val columnWidth = (maxWidth - settings.sidebarWidthDp.dp) / days.size.coerceAtLeast(1)
-            val weekdayWidth = with(LocalDensity.current) { weekdaySize.toDp() * 2f }
+        val density = LocalDensity.current
+        val weekdayWidth = with(density) { weekdaySize.toDp() * 2f }
         val abbreviated = columnWidth < weekdayWidth + 4.dp
+        // Keep enough room for two serif digits inside the date cell at large system font sizes.
+        val maximumDigitWidth = ((columnWidth - 8.dp) * 0.77f).coerceAtLeast(1.dp)
+        val fittedDateSize = minOf(dateSize.value, with(density) { maximumDigitWidth.toSp().value }).sp
         Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.width(settings.sidebarWidthDp.dp).height(settings.headerHeightDp.dp),
@@ -567,7 +596,8 @@ internal fun ScheduleWeekHeader(
                             Text(
                                 date.dayOfMonth.toString(),
                                 fontFamily = SapDateFont,
-                                fontSize = dateSize,
+                                fontSize = fittedDateSize,
+                                lineHeight = (fittedDateSize.value * 1.2f).sp,
                                 color = if (isToday) colors.onPrimary else colors.onSurface,
                                 maxLines = 1,
                             )
@@ -581,11 +611,14 @@ internal fun ScheduleWeekHeader(
 
 @Composable
 private fun AppearanceGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.large
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface).padding(14.dp),
+        Modifier.fillMaxWidth().background(colors.surface, shape)
+            .border(1.dp, colors.outlineVariant, shape).padding(12.dp),
     ) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(8.dp))
         content()
     }
 }
@@ -599,35 +632,36 @@ private fun AppearanceSlider(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 14.sp)
-        Spacer(Modifier.weight(1f))
-        Text(valueText, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(valueText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Slider(
-        value = value.coerceIn(range.first.toFloat(), range.last.toFloat()),
+        value = value,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
         valueRange = range.first.toFloat()..range.last.toFloat(),
-        colors = SliderDefaults.colors(
-            thumbColor = MaterialTheme.colorScheme.primary,
-            activeTrackColor = MaterialTheme.colorScheme.primary,
-            inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-            activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-            inactiveTickColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
-        ),
-        modifier = Modifier.fillMaxWidth().height(34.dp).semantics { contentDescription = title },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+            contentDescription = title
+            stateDescription = valueText
+        },
     )
 }
 
 @Composable
 private fun AppearanceSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -785,7 +819,7 @@ private fun DrawScope.drawCropImage(
     )
 }
 
-private val previewCourses = listOf(
+internal val personalizationExampleCourses = listOf(
     // weeks 为空=每周展示，保证没有真实课表时无论当前第几周都有可调节的效果样例。
     DisplayCourse("高等数学", "张老师", "理科楼 A201", 1, 1, 2, emptyList(), 0, false),
     DisplayCourse("自建课程", "李老师", "外语楼 302", 2, 3, 4, emptyList(), 2, true, customId = "preview-custom"),
