@@ -488,7 +488,7 @@ private fun QuickScheduleWeekPage(
                 when {
                     state.needsLogin && state.hasIdentity -> {
                         QuickPortalReloginCard(
-                            message = if (snapshot != null) "当前显示缓存课表，重新登录后可更新" else "门户登录已失效",
+                            message = if (snapshot != null) "当前显示缓存课表，登录后可更新" else "门户登录已失效",
                             onRelogin = { onLogin(QuickPortalLoginMethod.Sms) },
                         )
                     }

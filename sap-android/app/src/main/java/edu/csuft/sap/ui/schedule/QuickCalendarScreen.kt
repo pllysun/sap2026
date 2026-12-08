@@ -148,7 +148,7 @@ internal fun QuickCalendarContent(
         when {
             state.needsLogin && state.identity != null -> item {
                 QuickPortalReloginCard(
-                    message = if (!monthView && state.snapshot != null) "当前显示缓存课表，重新登录后可更新" else "门户登录已失效",
+                    message = if (!monthView && state.snapshot != null) "当前显示缓存课表，登录后可更新" else "门户登录已失效",
                     onRelogin = { onLogin(QuickPortalLoginMethod.Sms) })
             }
             !monthView && state.needsLogin -> item {

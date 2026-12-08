@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.groupCourseArrangements
 import edu.csuft.sap.data.schedule.parseCourseClockTime
+import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.CourseColor
 import edu.csuft.sap.ui.theme.adjustedCourseColor
 import edu.csuft.sap.ui.theme.scheduleCourseColor
@@ -512,13 +514,17 @@ private fun CourseCard(
             verticalArrangement = verticalArrangement,
         ) {
             if (highlighted || changedOverlap) {
-                Text(
-                    "变更",
-                    color = fg,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
+                if (compactText) {
+                    Icon(AppIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
+                } else {
+                    Text(
+                        "变更",
+                        color = fg,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
             }
             Text(
                 course.name,
