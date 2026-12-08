@@ -203,12 +203,22 @@ private fun UsagePrivacyNote() {
 }
 
 @Composable
-fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit, member: Boolean = MemberState.hasFullAppFeatures, offline: Boolean = false) {
+fun PrivacyScreen(
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit,
+    member: Boolean = MemberState.hasFullAppFeatures,
+    offline: Boolean = false,
+    memberHeader: (@Composable () -> Unit)? = null,
+) {
     if (offline) { OfflinePrivacyScreen(modifier, onBack); return }
     if (!member) { GuestPrivacyScreen(modifier, onBack); return }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SettingsTopBar("教务功能隐私协议", onBack)
+        if (memberHeader == null) SettingsTopBar("教务功能隐私协议", onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
+            if (memberHeader != null) {
+                memberHeader()
+                Spacer(Modifier.height(16.dp))
+            }
             Para("软协课表（以下简称“本应用”）非常重视你的隐私。本协议说明我们收集哪些信息、如何使用与存储，以及你拥有的权利。")
             Para("软件协会会员及以上身份，或云控开放完整能力的账号，可以使用教务、Web、班级和快速课表。只有主动绑定教务账号后，服务器才会加密保存教务账号密码，用于同步个人教务数据。")
             Section("一、我们收集的信息")

@@ -26,7 +26,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.account.AppMode
-import edu.csuft.sap.ui.auth.AuthViewModel
 import edu.csuft.sap.ui.auth.AuthScreen
-import edu.csuft.sap.ui.auth.LoginContent
 import edu.csuft.sap.ui.common.ModeOptionRow
 import edu.csuft.sap.ui.common.ModePickerHeader
 import edu.csuft.sap.ui.icons.AnimatedAppIcon
@@ -50,7 +47,6 @@ import edu.csuft.sap.ui.icons.SyncIcon
 import edu.csuft.sap.ui.home.HomeScreen
 import edu.csuft.sap.ui.theme.SapTheme
 import edu.csuft.sap.ui.theme.SapPalette
-import kotlinx.coroutines.delay
 
 /** Real production composables with local sample state. Never authenticates a user. */
 class DesignGalleryActivity : ComponentActivity() {
@@ -90,37 +86,14 @@ class DesignGalleryActivity : ComponentActivity() {
                     screen == "schedule-weeks" -> ScheduleWeeksPreview()
                     screen == "schedule-periods" -> SchedulePeriodsPreview()
                     screen.startsWith("week-picker") -> WeekPickerPreview(screen)
-                    screen.startsWith("login") -> LoginPreview(screen)
+                    screen == "auth" -> AuthEntryGallery()
+                    screen.startsWith("login") || screen.startsWith("portal") ||
+                        screen.startsWith("academic") || screen.startsWith("recovery") -> AuthEntryGallery(screen)
                     else -> IconGallery(screen == "icons")
                 }
             }
         }
     }
-}
-
-@Composable
-private fun LoginPreview(screen: String) {
-    var studentId by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var error by rememberSaveable { mutableStateOf(when (screen) {
-        "login-error" -> "请输入学号和密码"
-        "login-long-error" -> "暂时无法验证你的登录信息，请检查学号和密码后重试。如仍无法登录，请联系软件协会管理员。"
-        else -> null
-    }) }
-    var loading by rememberSaveable { mutableStateOf(screen == "login-loading") }
-    LaunchedEffect(loading) {
-        if (loading && screen != "login-loading") {
-            delay(1500)
-            loading = false
-            error = "学号或密码有误，请重新输入"
-        }
-    }
-    LoginContent(AuthViewModel.UiState(loading = loading, error = error), studentId, password,
-        onStudentIdChange = { studentId = it; error = null },
-        onPasswordChange = { password = it; error = null },
-        onLogin = {
-            if (studentId.isBlank() || password.isBlank()) error = "请输入学号和密码" else loading = true
-        })
 }
 
 @Composable
