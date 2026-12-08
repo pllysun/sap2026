@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -260,6 +261,10 @@ fun WebSettingsScreen(
                                     onClick = { showLogoutConfirm = true },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                                     shape = MaterialTheme.shapes.medium,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                                 ) {
                                     Row(
@@ -269,10 +274,10 @@ fun WebSettingsScreen(
                                         Icon(
                                             AppIcons.Logout,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.size(18.dp),
                                         )
-                                        Text("退出登录", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                                        Text("退出登录", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))

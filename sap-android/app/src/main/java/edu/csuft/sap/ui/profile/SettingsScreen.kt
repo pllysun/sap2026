@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -55,6 +59,7 @@ import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.data.account.supportsGradeTab
 import edu.csuft.sap.ui.common.ModeOptionRow
 import edu.csuft.sap.ui.common.ModePickerHeader
+import edu.csuft.sap.ui.common.SapActionTile
 import edu.csuft.sap.ui.common.SapListRow
 import edu.csuft.sap.ui.common.SapSectionCard
 import edu.csuft.sap.ui.common.SapSectionDivider
@@ -105,10 +110,13 @@ fun AppSettingsScreen(
     }
     val scope = rememberCoroutineScope()
     var selectingMode by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val fontScale = LocalDensity.current.fontScale
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxSize().background(colors.background)) {
         SettingsTopBar("设置", onBack)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val viewportHeight = maxHeight
+            val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -116,26 +124,60 @@ fun AppSettingsScreen(
                     .heightIn(min = viewportHeight)
                     .padding(horizontal = 16.dp, vertical = 16.dp),
             ) {
-                SapSectionHeader("课表与外观")
-                // 课表模式与个性化统一入口；可见模式由云控与当前账号能力决定。
-                SapSectionCard {
-                    SapListRow(
+                // 变体 C：顶部并排「课表模式」与「个性化」双核心磁贴（极窄超大字自动退化为单列）
+                val modeTile: @Composable (Modifier) -> Unit = { m ->
+                    SapActionTile(
                         title = mode.title,
-                        supporting = "当前课表模式 · 点击切换",
-                        leading = { ModeIcon(mode, selected = true, size = 40.dp) },
+                        supporting = "切换课表模式",
+                        leading = { ModeIcon(mode, selected = true, size = 38.dp) },
                         onClick = { showModes = true },
-                        trailing = { ChevronIcon() },
+                        modifier = m,
                     )
-                    SapSectionDivider()
-                    PersonalizationRow(personalizationSummary, onTheme)
-                    if (showGradeOption) {
-                        SapSectionDivider()
+                }
+                val personalizationTile: @Composable (Modifier) -> Unit = { m ->
+                    SapActionTile(
+                        title = "个性化",
+                        supporting = personalizationSummary,
+                        leading = { IconBadge(AppIcons.Palette, size = 38.dp) },
+                        trailingTop = {
+                            Box(
+                                Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.primary)
+                                    .border(1.dp, colors.outlineVariant, CircleShape),
+                            )
+                        },
+                        onClick = onTheme,
+                        modifier = m,
+                    )
+                }
+
+                if (singleColumn) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        modeTile(Modifier.fillMaxWidth())
+                        personalizationTile(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        modeTile(Modifier.weight(1f).fillMaxHeight())
+                        personalizationTile(Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+
+                if (showGradeOption) {
+                    Spacer(Modifier.height(20.dp))
+                    SapSectionHeader("界面开关")
+                    SapSectionCard {
                         GradeToggleRow(checked = showGrade, onCheckedChange = toggleGrade)
                     }
                 }
 
                 Spacer(Modifier.height(20.dp))
-                SapSectionHeader("账号与授权")
+                SapSectionHeader("授权与信息")
                 SapSectionCard {
                     NavRow(
                         title = "MCP 密钥管理",
@@ -143,11 +185,7 @@ fun AppSettingsScreen(
                         onClick = onMcpKeys,
                         icon = AppIcons.Key,
                     )
-                }
-
-                Spacer(Modifier.height(20.dp))
-                SapSectionHeader("帮助与关于")
-                SapSectionCard {
+                    SapSectionDivider()
                     NavRow("课表公告", onClick = onAnnouncements, icon = AppIcons.Bell)
                     SapSectionDivider()
                     NavRow("隐私协议", onClick = onPrivacy, icon = AppIcons.Shield)
@@ -166,7 +204,7 @@ fun AppSettingsScreen(
                                 Text(
                                     "v${BuildConfig.VERSION_NAME}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = colors.onSurfaceVariant,
                                 )
                                 ChevronIcon()
                             }
@@ -180,7 +218,11 @@ fun AppSettingsScreen(
                     onClick = onLogout,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                    ),
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f)),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -189,10 +231,10 @@ fun AppSettingsScreen(
                         Icon(
                             AppIcons.Logout,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = colors.onErrorContainer,
                             modifier = Modifier.size(18.dp),
                         )
-                        Text("退出登录", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                        Text("退出登录", style = MaterialTheme.typography.labelLarge, color = colors.onErrorContainer)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -440,31 +482,6 @@ fun AboutScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
 @Composable
 internal fun SettingsTopBar(title: String, onBack: () -> Unit) {
     SapTopBar(title, onBack = onBack)
-}
-
-@Composable
-private fun PersonalizationRow(summary: String, onClick: () -> Unit) {
-    SapListRow(
-        title = "个性化",
-        supporting = summary,
-        leading = { IconBadge(AppIcons.Palette, size = 36.dp) },
-        onClick = onClick,
-        trailing = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                )
-                ChevronIcon()
-            }
-        },
-    )
 }
 
 @Composable

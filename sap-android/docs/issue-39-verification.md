@@ -1,15 +1,16 @@
 # Issue #39 · 我的、设置与反馈页面自检与验证记录
 
-## 范围与实现摘要
+## 范围与验收结论
 
-- 目标分支：`codex/issue-39-profile-settings-feedback`（基于 `codex/schedule-ui` `b2fa153`）
+- **验收结论**：需求方明确验收通过三变体 UI 原型，并选定 **变体 C（快捷磁贴 + 2×2 表单）** 落盘至原生代码。
+- 目标合入分支：`codex/schedule-ui`（开发分支 `codex/issue-39-profile-settings-feedback`，原型与证据归档分支 `codex/issue-39-profile-settings-feedback-prototype`）
 - 涉及原生文件：
-  - `sap-android/app/src/main/java/edu/csuft/sap/ui/common/Controls.kt`（修复 `SapListRow` 透明容器以保留按压/焦点反馈、将 `SapTextField` 升级为持久外置顶标签与可读禁用态、新增 `SapSectionHeader` / `SapSectionCard` / `SapSectionDivider` / `SapStatusBanner`）
-  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/ProfileScreen.kt`（抽取 `ProfileOverviewContent`、按「账号与服务 / 偏好与设置」分组呈现、离线反馈语义禁用与「离线」标注、复用 `SapTopBar` / `SapConfirmDialog` / `SapTextField` / `SapPrimaryButton`、`ProfileEditScreen` 接入 `imePadding()` 与 ≥48 dp 性别单选芯片）
-  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/SettingsScreen.kt`（清晰划分「课表与外观 / 账号与授权 / 帮助与关于」、展示「个性化」入口与当前辅色圆点、整行 `Role.Switch` 语义的「显示成绩」开关、底部危险态退出按钮）
-  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/WebSettingsScreen.kt`（对齐 B 版分组卡片与「个性化」入口）
-  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/IdentityTags.kt`（改用 Material 3 `labelMedium` 与 `FlowRow` 间距）
-  - `sap-android/app/src/main/java/edu/csuft/sap/ui/feedback/FeedbackScreen.kt`（抽取 `FeedbackListContent` / `FeedbackCreateContent`、字段级校验 `validateFeedbackForm` 并保留用户输入、高对比度低饱和状态与分类胶囊 `feedbackStatusTone` / `feedbackCategoryTone`、`FlowRow` 分类与附件布局、48 dp 图片移除与回复触控区、全页面接入 `imePadding()`）
+  - `sap-android/app/src/main/java/edu/csuft/sap/ui/common/Controls.kt`（修复 `SapListRow` 透明容器以保留按压/焦点反馈、将 `SapTextField` 升级为持久外置顶标签与可读禁用态、新增 `SapSectionHeader` / `SapSectionCard` / `SapSectionDivider` / `SapActionTile` / `SapStatusBanner`）
+  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/ProfileScreen.kt`（变体 C 居中大头像身份卡 + 2×2 快捷磁贴网格、极窄大字自动退化单列、离线反馈「离线」标注与禁用、复用 `SapTopBar` / `SapConfirmDialog` / `SapTextField` / `SapPrimaryButton`、`ProfileEditScreen` 接入 `imePadding()` 与 ≥ 48 dp 性别芯片）
+  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/SettingsScreen.kt`（变体 C 顶部并排「课表模式 + 个性化」双核心磁贴含辅色圆点、「界面开关」整行 `Role.Switch`、「授权与信息」分组卡、柔和底色 `errorContainer` 退出按钮）
+  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/WebSettingsScreen.kt`（对齐 B 版分组卡片、「个性化」入口与退出按钮）
+  - `sap-android/app/src/main/java/edu/csuft/sap/ui/profile/IdentityTags.kt`（改用 Material 3 `labelMedium` 与居中折行支持）
+  - `sap-android/app/src/main/java/edu/csuft/sap/ui/feedback/FeedbackScreen.kt`（变体 C「第一步 · 选择问题类型」2×2 带副标题单选格 +「第二步 · 填写说明与附件」统一卡片、字段级校验 `validateFeedbackForm` 并保留用户输入、高对比度状态与分类胶囊、48 dp 图片移除与回复触控区、全页 `imePadding()`）
   - `sap-android/app/src/debug/java/edu/csuft/sap/design/ProfileSettingsFeedbackPreview.kt` 与 `DesignGalleryActivity.kt`（调试设计图库入口）
   - `sap-android/app/src/test/java/edu/csuft/sap/ui/feedback/FeedbackFormValidationTest.kt`（字段校验边界与八套色板状态/分类胶囊 ≥ 4.5:1 对比度回归）
 
@@ -34,9 +35,9 @@
 | 级别 | 发现的问题 | 修复措施 | 复查证据 |
 | --- | --- | --- | --- |
 | P1 | 320 dp + 200% 系统字体下，`SapTextField` 长标签（3 行）在 Material 3 浮动标签模式下顶部被卡片边缘裁切，且在浅灰底输入框上方出现白色补丁框。 | 将 `SapTextField` 改为在 `OutlinedTextField` 上方渲染持久可见 `labelLarge` 顶标签，天然支持任意行数折行且消除浮动切口。 | `13-feedback-long-320dp-font200-forest.png`、`07-feedback-field-error-405dp-forest.png`、`16-login-regression-405dp.png` |
-| P1 | 320 dp + 200% 字体下长用户名换行至 4 行时，居中对齐的头像悬在中间。 | 个人页身份卡头像改为顶部对齐（`Alignment.Top` + `2.dp` 顶距），与姓名首行锚定。 | `10-profile-long-320dp-font200-forest.png` |
-| P2 | 反馈表单「提交中…」在 405 dp 首屏仅露出底部按钮顶边，且禁用输入文字偏淡。 | 收紧表单卡内边距并将描述 `minLines` 调为 4；将禁用态文字对比度调至 `0.72f` 便于核对已提交内容。 | `05-feedback-submitting-405dp-forest.png` |
-| P2 | 离线状态下「意见反馈」行仅靠弱化透明度区分，右侧仍显示可进入箭头。 | 离线态保留可读说明文字对比度，右侧箭头替换为明确「离线」语义标签。 | `02-profile-offline-405dp-mist.png` |
+| P1 | 变体 C 的双列磁贴与 2×2 分类格在 320 dp + 200% 超大字体下容易产生窄列单字折行。 | 基于 `BoxWithConstraints` 与 `LocalDensity.current.fontScale`，当 `maxWidth < 340.dp && fontScale >= 1.5f` 时自动退化为全宽单列卡片。 | `10-profile-long-320dp-font200-forest.png`、`11-settings-long-320dp-font200-clay.png`、`12-feedback-error-320dp-font200-clay.png` |
+| P2 | 反馈表单「提交中…」在 405 dp 首屏按钮偏低，且禁用输入文字偏淡。 | 整合「第二步 · 填写说明与附件」为单卡并将描述 `minLines` 调为 4；将禁用态文字对比度调至 `0.72f` 便于核对已提交内容。 | `05-feedback-submitting-405dp-forest.png` |
+| P2 | 离线状态下「意见反馈」仅靠弱化透明度区分不够直观。 | 离线态磁贴右上角显示明确「离线」语义标签并保留可读说明文字对比度。 | `02-profile-offline-405dp-mist.png` |
 
 ## 构建、单元测试与 Lint 结果
 
