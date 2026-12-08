@@ -62,7 +62,7 @@ internal fun RegistrationPreview(screen: String) {
     )
 }
 
-private fun sampleCaptcha(): RegistrationCaptcha {
+internal fun sampleCaptcha(): RegistrationCaptcha {
     val bitmap = Bitmap.createBitmap(160, 50, Bitmap.Config.ARGB_8888)
     Canvas(bitmap).apply {
         drawColor(Color.WHITE)

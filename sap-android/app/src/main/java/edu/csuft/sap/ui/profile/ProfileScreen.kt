@@ -1,5 +1,6 @@
 package edu.csuft.sap.ui.profile
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,29 +15,33 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,23 +58,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import edu.csuft.sap.data.account.AppMode
 import edu.csuft.sap.data.account.BoundAccount
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.MemberState
-import edu.csuft.sap.di.Graph
 import edu.csuft.sap.ui.common.LoadingBox
-import edu.csuft.sap.ui.common.SapCard
-import edu.csuft.sap.ui.common.ScreenHeader
+import edu.csuft.sap.ui.common.SapActionTile
+import edu.csuft.sap.ui.common.SapConfirmDialog
+import edu.csuft.sap.ui.common.SapPrimaryButton
+import edu.csuft.sap.ui.common.SapSectionCard
+import edu.csuft.sap.ui.common.SapSectionDivider
+import edu.csuft.sap.ui.common.SapSectionHeader
+import edu.csuft.sap.ui.common.SapStatusBanner
+import edu.csuft.sap.ui.common.SapTextField
+import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.feedback.FeedbackScreen
 import edu.csuft.sap.ui.icons.AppIcons
-import edu.csuft.sap.ui.icons.ChevronIcon
 import edu.csuft.sap.ui.icons.IconBadge
 import kotlinx.coroutines.launch
 
@@ -104,16 +115,13 @@ fun ProfileScreen(
 
     // 退出确认弹窗：放在路由判断之前，使「我的」页与「设置」页两个入口都能弹出
     if (showLogoutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showLogoutConfirm = false },
-            title = { Text("退出登录") },
-            text = { Text("退出后需重新输入平台账号密码登录。确定退出？") },
-            confirmButton = {
-                TextButton(onClick = { showLogoutConfirm = false; vm.logout(onLoggedOut) }) {
-                    Text("退出登录", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") } },
+        SapConfirmDialog(
+            title = "退出登录",
+            message = "退出后需重新输入平台账号密码登录。确定退出？",
+            confirmLabel = "退出登录",
+            destructive = true,
+            onDismiss = { showLogoutConfirm = false },
+            onConfirm = { showLogoutConfirm = false; vm.logout(onLoggedOut) },
         )
     }
 
@@ -174,109 +182,184 @@ fun ProfileScreen(
         return
     }
 
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        ScreenHeader("我的")
-        if (state.loading && state.user == null) {
+    if (state.loading && state.user == null) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            SapTopBar("我的")
             LoadingBox()
-            return@Column
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            // 用户信息卡：点击进入「个人信息」二级菜单（查看/编辑软协平台资料）
-            SapCard(onClick = { route = ProfileRoute.PROFILE_EDIT }) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ProfileAvatar(avatarBitmap, state.user?.name)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(state.user?.name ?: state.user?.nickname ?: "当前账号", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                        state.user?.studentId?.let {
-                            Text("学号 $it", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                        }
-                        // 平台身份（游客 / 2025正式成员 / 2025宣传部部长 / 2026会长…）
-                        IdentityTags(identityLabels(state.identities, MemberState.roleCodes))
-                    }
-                    ChevronIcon()
-                }
-            }
+        return
+    }
+    val boundCount = state.accounts.count { !it.isLocal }
+    val jwSupporting = when {
+        boundCount > 0 -> "已绑定 $boundCount 个学号，点击管理"
+        MemberState.hasFullAppFeatures -> "未绑定，点击绑定"
+        else -> "教务课表暂不可用"
+    }
+    ProfileOverviewContent(
+        modifier = modifier,
+        avatarBitmap = avatarBitmap,
+        displayName = state.user?.name ?: state.user?.nickname ?: "当前账号",
+        studentId = state.user?.studentId,
+        identities = identityLabels(state.identities, MemberState.roleCodes),
+        showJwAccounts = MemberState.isJw,
+        jwSupporting = jwSupporting,
+        online = ConnectivityState.online,
+        onEditProfile = { route = ProfileRoute.PROFILE_EDIT },
+        onJwAccounts = { route = ProfileRoute.JW_ACCOUNTS },
+        onPersonalization = { route = ProfileRoute.THEME },
+        onFeedback = { route = ProfileRoute.FEEDBACK },
+        onSettings = { route = ProfileRoute.SETTINGS },
+    )
+}
 
-            // 教务账号：二级菜单（绑定 / 切换 / 备注 / 解绑 都在子页里管理）。
-            // Web/班级模式使用同一「我的」布局，但不展示与当前模式无关的教务账号入口。
-            if (MemberState.isJw) {
-                val boundCount = state.accounts.count { !it.isLocal }
-                Box(Modifier.padding(top = 12.dp)) {
-                    SapCard(onClick = { route = ProfileRoute.JW_ACCOUNTS }) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            IconBadge(AppIcons.Academic, Modifier.padding(end = 14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("教务账号", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    when {
-                                        boundCount > 0 -> "已绑定 $boundCount 个学号，点击管理"
-                                        MemberState.hasFullAppFeatures -> "未绑定，点击绑定"
-                                        else -> "教务课表暂不可用"
-                                    },
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                            ChevronIcon()
-                        }
-                    }
-                }
-            }
-
-            Box(Modifier.padding(top = 12.dp)) {
-                SapCard(onClick = if (ConnectivityState.online) ({ route = ProfileRoute.FEEDBACK }) else null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        IconBadge(AppIcons.Feedback, Modifier.padding(end = 14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("意见反馈", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+@Composable
+internal fun ProfileOverviewContent(
+    displayName: String,
+    studentId: String?,
+    identities: List<String>,
+    showJwAccounts: Boolean,
+    jwSupporting: String,
+    online: Boolean,
+    onEditProfile: () -> Unit,
+    onJwAccounts: () -> Unit,
+    onFeedback: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    avatarBitmap: Bitmap? = null,
+    onPersonalization: () -> Unit = onSettings,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SapTopBar("我的")
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+            ) {
+                // 变体 C：居中大头像身份头，点击进入「个人信息」二级菜单
+                SapSectionCard(onClick = onEditProfile) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp)
+                            .semantics(mergeDescendants = true) {},
+                    ) {
+                        ProfileAvatar(avatarBitmap, displayName, size = 68.dp)
+                        Text(
+                            displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                        studentId?.let {
                             Text(
-                                if (ConnectivityState.online) "提交建议、查看 Issue 与维护者处理进度"
-                                else "当前离线，联网后可提交和查看反馈",
-                                fontSize = 12.sp,
+                                "学号 $it",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                         }
-                        ChevronIcon()
+                        IdentityTags(identities, centered = true)
                     }
                 }
-            }
-        }
 
-        // 设置 固定在底部（退出登录已移至「设置」页内）
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            SapCard(onClick = { route = ProfileRoute.SETTINGS }) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    IconBadge(AppIcons.Settings, Modifier.padding(end = 14.dp))
-                    Text("设置", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    ChevronIcon(Modifier.padding(start = 8.dp))
+                Spacer(Modifier.height(20.dp))
+                SapSectionHeader("快捷功能")
+
+                // 2×2 大圆角动作磁贴（极窄屏 + 超大字自动退化为单列防挤压）
+                val tileItems: List<@Composable (Modifier) -> Unit> = listOf(
+                    { m ->
+                        SapActionTile(
+                            title = "个人信息",
+                            supporting = "头像与网名资料",
+                            leading = { IconBadge(AppIcons.Profile, size = 36.dp) },
+                            onClick = onEditProfile,
+                            modifier = m,
+                        )
+                    },
+                    if (showJwAccounts) {
+                        { m ->
+                            SapActionTile(
+                                title = "教务账号",
+                                supporting = jwSupporting,
+                                leading = { IconBadge(AppIcons.Academic, size = 36.dp) },
+                                onClick = onJwAccounts,
+                                modifier = m,
+                            )
+                        }
+                    } else {
+                        { m ->
+                            SapActionTile(
+                                title = "个性化",
+                                supporting = "布局、配色与课表外观",
+                                leading = { IconBadge(AppIcons.Palette, size = 36.dp) },
+                                onClick = onPersonalization,
+                                modifier = m,
+                            )
+                        }
+                    },
+                    { m ->
+                        SapActionTile(
+                            title = "意见反馈",
+                            supporting = if (online) "提交与跟进 Issue" else "当前离线，联网后可用",
+                            leading = { IconBadge(AppIcons.Feedback, size = 36.dp) },
+                            enabled = online,
+                            trailingTop = if (online) null else {
+                                {
+                                    Text(
+                                        "离线",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            onClick = onFeedback,
+                            modifier = m,
+                        )
+                    },
+                    { m ->
+                        SapActionTile(
+                            title = "设置",
+                            supporting = "个性化、模式与关于",
+                            leading = { IconBadge(AppIcons.Settings, size = 36.dp) },
+                            onClick = onSettings,
+                            modifier = m,
+                        )
+                    },
+                )
+
+                if (singleColumn) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        tileItems.forEach { renderTile -> renderTile(Modifier.fillMaxWidth()) }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        tileItems.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                pair.forEach { renderTile ->
+                                    renderTile(Modifier.weight(1f).fillMaxHeight())
+                                }
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
-
 }
 
 /** 顶部返回栏（子页共用）。 */
 @Composable
 private fun SubBar(title: String, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-    }
+    SapTopBar(title, onBack = onBack)
 }
 
 /** 教务账号二级菜单：绑定 / 切换 / 备注 / 解绑。 */
@@ -290,19 +373,29 @@ private fun JwAccountsScreen(modifier: Modifier, vm: ProfileViewModel, onBack: (
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SubBar("教务账号", onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Box {
-                SapCard {
+            SapSectionCard {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("已绑定学号", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text("已绑定学号", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         if (bound.isNotEmpty() && MemberState.isMember) {
-                            TextButton(onClick = { showBind = true }) { Text("添加") }
+                            TextButton(onClick = { showBind = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("添加")
+                            }
                         }
                     }
                     if (bound.isEmpty()) {
-                        Text("绑定后即可查看课表、成绩与考试安排。", fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                        Text(
+                            "绑定后即可查看课表、成绩与考试安排。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                         if (MemberState.hasFullAppFeatures) {
-                            Button(onClick = { showBind = true }, modifier = Modifier.padding(top = 12.dp)) { Text("绑定教务账号") }
+                            SapPrimaryButton(
+                                label = "绑定教务账号",
+                                onClick = { showBind = true },
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            )
                         }
                     } else {
                         bound.forEach { a ->
@@ -370,61 +463,93 @@ fun ProfileEditScreen(modifier: Modifier, vm: ProfileViewModel, onBack: () -> Un
     }
     val avatarShown = avatarUrlOf(avatar, state.avatarVersion)
 
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         SubBar("个人信息", onBack)
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // 头像（点击更换）
             Box(
                 Modifier.padding(top = 8.dp).size(96.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(enabled = !uploading) { picker.launch("image/*") },
+                    .clickable(enabled = !uploading, role = Role.Button, onClickLabel = "更换头像") {
+                        picker.launch("image/*")
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 ProfileAvatar(avatarBitmap, user?.name, size = 96.dp, previewUrl = avatarShown)
                 if (uploading) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
             }
-            Text("点击更换头像", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "点击更换头像",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
 
             Spacer(Modifier.height(20.dp))
-            SapCard {
+            SapSectionCard {
                 InfoLine("姓名", user?.name ?: "—")
-                ThinDivider()
+                SapSectionDivider()
                 InfoLine("学号", user?.studentId ?: "—")
-                if (!user?.grade.isNullOrBlank()) { ThinDivider(); InfoLine("年级", user?.grade!!) }
-                ThinDivider()
+                if (!user?.grade.isNullOrBlank()) {
+                    SapSectionDivider()
+                    InfoLine("年级", user?.grade!!)
+                }
+                SapSectionDivider()
                 InfoLine("身份", identityLabels(state.identities, MemberState.roleCodes).joinToString(" / "))
             }
 
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
-                value = nickname, onValueChange = { nickname = it },
-                label = { Text("网名") }, singleLine = true,
+            Spacer(Modifier.height(16.dp))
+            SapTextField(
+                value = nickname,
+                onValueChange = { nickname = it },
+                label = "网名",
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             // 性别选择
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("性别", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                GenderChip("男", gender == 1) { gender = 1 }
-                Spacer(Modifier.width(8.dp))
-                GenderChip("女", gender == 2) { gender = 2 }
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "性别",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+                )
+                FilterChip(
+                    selected = gender == 1,
+                    onClick = { gender = 1 },
+                    label = { Text("男") },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                FilterChip(
+                    selected = gender == 2,
+                    onClick = { gender = 2 },
+                    label = { Text("女") },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
             }
 
             state.profileError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                SapStatusBanner(
+                    message = it,
+                    isError = true,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
             }
 
-            Button(
+            SapPrimaryButton(
+                label = "保存",
                 onClick = { vm.saveProfile(nickname.trim().ifBlank { null }, gender, avatar.ifBlank { null }, onBack) },
-                enabled = !state.profileSaving && !uploading,
+                enabled = !uploading,
+                loadingLabel = if (state.profileSaving) "保存中…" else null,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-            ) {
-                if (state.profileSaving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                else Text("保存")
-            }
+            )
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -432,25 +557,20 @@ fun ProfileEditScreen(modifier: Modifier, vm: ProfileViewModel, onBack: () -> Un
 
 @Composable
 private fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
     }
-}
-
-@Composable
-private fun ThinDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-}
-
-@Composable
-private fun GenderChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(bg).clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 7.dp),
-    ) { Text(text, fontSize = 14.sp, color = fg) }
 }
 
 @Composable
@@ -461,38 +581,48 @@ private fun AccountRow(
     onNickname: () -> Unit,
     onUnbind: () -> Unit,
 ) {
-    val bg = if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    val bg = if (active) MaterialTheme.colorScheme.primaryContainer
+    else MaterialTheme.colorScheme.surfaceVariant
     Column(
         Modifier.fillMaxWidth().padding(top = 10.dp)
-            .background(bg, RoundedCornerShape(12.dp))
-            .clickable(enabled = !active, onClick = onSwitch)
+            .clip(MaterialTheme.shapes.medium)
+            .background(bg)
+            .clickable(enabled = !active, role = Role.Button, onClickLabel = "切换账号", onClick = onSwitch)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(account.nickname ?: account.account, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(account.nickname ?: account.account, style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (account.nickname != null) account.account else "学号",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 1.dp),
                 )
             }
             if (active) {
                 Box(
                     Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                ) { Text("当前", fontSize = 11.sp, color = MaterialTheme.colorScheme.onPrimary) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) { Text("当前", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary) }
             } else {
-                Text("切换", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                Text("切换", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
-        Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onNickname, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text("备注", fontSize = 12.sp)
+        Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(
+                onClick = onNickname,
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text("备注", style = MaterialTheme.typography.labelLarge)
             }
-            TextButton(onClick = onUnbind, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text("解绑", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            TextButton(
+                onClick = onUnbind,
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text("解绑", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -552,7 +682,7 @@ private fun BindDialog(
             Column {
                 when {
                     needCaptcha -> {
-                        Text("教务要求验证码，自动识别未通过，请照图输入：", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("教务要求验证码，自动识别未通过，请照图输入：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         CaptchaImage(captchaImage)
                         OutlinedTextField(captcha, { captcha = it }, label = { Text("验证码") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -561,17 +691,17 @@ private fun BindDialog(
                         Text(
                             if (mfaPhone.isNullOrBlank()) "该账号开启了短信二次验证，验证码已发送至你的安全手机，请输入："
                             else "该账号开启了短信二次验证，验证码已发送至 $mfaPhone，请输入：",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedTextField(mfaCode, { mfaCode = it }, label = { Text("短信验证码") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                        TextButton(onClick = onResendMfa, enabled = !loading, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                            Text("没收到？重新发送", fontSize = 12.sp)
+                        TextButton(onClick = onResendMfa, enabled = !loading, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("没收到？重新发送", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     else -> {
-                        Text("使用你的学校统一身份认证（教务）账号密码", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("使用你的学校统一身份认证（教务）账号密码", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(account, { account = it }, label = { Text("学校账号") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
                         OutlinedTextField(password, { password = it }, label = { Text("学校密码") }, singleLine = true,
@@ -580,7 +710,7 @@ private fun BindDialog(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             }
         },
         confirmButton = {
@@ -628,7 +758,7 @@ private fun NicknameDialog(
         title = { Text("备注名") },
         text = {
             Column {
-                Text("给学号 ${account.account} 起个好认的名字（留空则不显示）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("给学号 ${account.account} 起个好认的名字（留空则不显示）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     nickname,
                     { if (it.length <= 40) nickname = it },
@@ -639,7 +769,7 @@ private fun NicknameDialog(
                     Text(
                         it,
                         color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }

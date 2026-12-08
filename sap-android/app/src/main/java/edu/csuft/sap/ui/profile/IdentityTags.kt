@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import edu.csuft.sap.data.remote.dto.IdentityDto
 
 /**
@@ -56,19 +55,30 @@ fun identityLabels(identities: List<IdentityDto>, roles: List<Int>): List<String
 /** 平台身份标签云（小药丸）。labels 为空时不渲染。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun IdentityTags(labels: List<String>, modifier: Modifier = Modifier) {
+fun IdentityTags(
+    labels: List<String>,
+    modifier: Modifier = Modifier,
+    centered: Boolean = false,
+) {
     if (labels.isEmpty()) return
-    FlowRow(modifier = modifier) {
+    FlowRow(
+        modifier = modifier.padding(top = 6.dp),
+        horizontalArrangement = if (centered) {
+            androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp, androidx.compose.ui.Alignment.CenterHorizontally)
+        } else {
+            androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+        },
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+    ) {
         labels.forEach { label ->
             Text(
                 label,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier
-                    .padding(end = 6.dp, top = 4.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
     }

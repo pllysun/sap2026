@@ -1,46 +1,51 @@
 package edu.csuft.sap.ui.feedback
 
-import edu.csuft.sap.ui.common.SapContentState
-import edu.csuft.sap.ui.common.SapPrimaryButton
-import edu.csuft.sap.ui.common.SapStateContent
-import edu.csuft.sap.ui.common.SapTextField
-import edu.csuft.sap.ui.common.SapTopBar
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,18 +63,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import edu.csuft.sap.data.remote.dto.FeedbackCommentDto
 import edu.csuft.sap.data.remote.dto.FeedbackIssueDto
 import edu.csuft.sap.data.repository.FeedbackImageUpload
 import edu.csuft.sap.ui.common.LoadingBox
-import edu.csuft.sap.ui.common.SapCard
+import edu.csuft.sap.ui.common.SapConfirmDialog
+import edu.csuft.sap.ui.common.SapContentState
+import edu.csuft.sap.ui.common.SapPrimaryButton
+import edu.csuft.sap.ui.common.SapSectionCard
+import edu.csuft.sap.ui.common.SapSectionHeader
+import edu.csuft.sap.ui.common.SapStateContent
+import edu.csuft.sap.ui.common.SapStatusBanner
+import edu.csuft.sap.ui.common.SapTextField
+import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -86,11 +101,50 @@ private data class SelectedFeedbackImage(
     val upload: FeedbackImageUpload,
 )
 
-private val categories = listOf(
+internal data class FeedbackFormErrors(
+    val titleError: String? = null,
+    val contentError: String? = null,
+) {
+    val hasErrors: Boolean get() = titleError != null || contentError != null
+}
+
+internal fun validateFeedbackForm(title: String, content: String): FeedbackFormErrors {
+    val cleanTitle = title.trim()
+    val cleanContent = content.trim()
+    return FeedbackFormErrors(
+        titleError = if (cleanTitle.length !in 4..120) "标题须为 4～120 个字符" else null,
+        contentError = if (cleanContent.length !in 10..5000) "请用 10～5000 个字符描述问题或建议" else null,
+    )
+}
+
+internal data class FeedbackBadgeTone(
+    val container: Color,
+    val content: Color,
+)
+
+internal fun feedbackStatusTone(status: String, colors: ColorScheme): FeedbackBadgeTone =
+    if (status == "OPEN") FeedbackBadgeTone(colors.primaryContainer, colors.onPrimaryContainer)
+    else FeedbackBadgeTone(colors.surfaceVariant, colors.onSurfaceVariant)
+
+internal fun feedbackCategoryTone(category: String, colors: ColorScheme): FeedbackBadgeTone = when (category) {
+    "BUG" -> FeedbackBadgeTone(colors.errorContainer, colors.onErrorContainer)
+    "FEATURE" -> FeedbackBadgeTone(Color(0xFFE7EFF7), Color(0xFF23496D))
+    "EXPERIENCE" -> FeedbackBadgeTone(Color(0xFFF5ECDB), Color(0xFF6B4411))
+    else -> FeedbackBadgeTone(colors.surfaceVariant, colors.onSurfaceVariant)
+}
+
+internal val feedbackCategories = listOf(
     "BUG" to "问题反馈",
     "FEATURE" to "功能建议",
     "EXPERIENCE" to "体验优化",
     "OTHER" to "其他",
+)
+
+private val feedbackCategoryDetails = listOf(
+    Triple("BUG", "问题反馈", "异常、闪退或显示错位"),
+    Triple("FEATURE", "功能建议", "新能力或流程优化"),
+    Triple("EXPERIENCE", "体验优化", "排版、交互或可读性"),
+    Triple("OTHER", "其他", "其它使用疑问"),
 )
 
 /** App 内嵌的软协课表 Issue 中心。 */
@@ -131,7 +185,7 @@ fun FeedbackScreen(
     }
 
     when (route) {
-        FeedbackRoute.LIST -> FeedbackList(
+        FeedbackRoute.LIST -> FeedbackListContent(
             modifier = modifier,
             state = state,
             onBack = onBack,
@@ -147,6 +201,7 @@ fun FeedbackScreen(
             modifier = modifier,
             state = state,
             onBack = { route = FeedbackRoute.LIST },
+            onClearError = vm::clearError,
             onSubmit = { title, content, category, images ->
                 vm.create(title, content, category, images) { route = FeedbackRoute.DETAIL }
             },
@@ -162,8 +217,9 @@ fun FeedbackScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeedbackList(
+internal fun FeedbackListContent(
     modifier: Modifier,
     state: FeedbackViewModel.UiState,
     onBack: () -> Unit,
@@ -176,85 +232,120 @@ private fun FeedbackList(
     onSearch: (String) -> Unit,
 ) {
     var keyword by remember(state.keyword) { mutableStateOf(state.keyword) }
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         FeedbackTopBar("意见反馈", onBack) {
-            TextButton(onClick = onCreate) { Text("新建") }
+            TextButton(onClick = onCreate, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("新建")
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                SapCard {
-                    Text("一起把软协课表做得更好", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "提交问题或建议，查看大家的反馈和维护者处理进度。相同问题可以直接在已有 Issue 下补充。",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-                        Text("提交新反馈")
+            item(key = "intro") {
+                SapSectionCard {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("一起把软协课表做得更好", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "提交问题或建议，查看大家的反馈和维护者处理进度。相同问题可以直接在已有 Issue 下补充。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        SapPrimaryButton(
+                            label = "提交新反馈",
+                            onClick = onCreate,
+                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                        )
                     }
                 }
             }
-            item {
-                OutlinedTextField(
+            item(key = "search") {
+                SapTextField(
                     value = keyword,
                     onValueChange = { keyword = it },
-                    label = { Text("搜索反馈") },
+                    label = "搜索反馈",
+                    placeholder = "输入功能或问题关键词",
                     leadingIcon = { Icon(AppIcons.Search, null, Modifier.size(20.dp)) },
-                    placeholder = { Text("输入功能或问题关键词") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSearch(keyword) }),
-                    trailingIcon = { TextButton(onClick = { onSearch(keyword) }) { Text("搜索") } },
+                    trailingIcon = {
+                        IconButton(onClick = { onSearch(keyword) }) {
+                            Icon(AppIcons.ArrowRight, "执行搜索", Modifier.size(20.dp))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("OPEN" to "开放", "CLOSED" to "已关闭", "ALL" to "全部")) { item ->
-                        FilterChip(selected = state.status == item.first, onClick = { onStatus(item.first) },
-                            label = { Text(item.second) })
+            item(key = "status-filters") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("OPEN" to "开放", "CLOSED" to "已关闭", "ALL" to "全部").forEach { item ->
+                        FilterChip(
+                            selected = state.status == item.first,
+                            onClick = { onStatus(item.first) },
+                            label = { Text(item.second) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
                     }
-                    item {
-                        FilterChip(selected = state.mine, onClick = { onMine(!state.mine) }, label = { Text("我的") })
+                    FilterChip(
+                        selected = state.mine,
+                        onClick = { onMine(!state.mine) },
+                        label = { Text("我的") },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                }
+            }
+            item(key = "category-filters") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = state.category == "ALL",
+                        onClick = { onCategory("ALL") },
+                        label = { Text("全部分类") },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                    feedbackCategories.forEach { item ->
+                        FilterChip(
+                            selected = state.category == item.first,
+                            onClick = { onCategory(item.first) },
+                            label = { Text(item.second) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
                     }
                 }
             }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(selected = state.category == "ALL", onClick = { onCategory("ALL") }, label = { Text("全部分类") })
-                    }
-                    items(categories) { item ->
-                        FilterChip(selected = state.category == item.first, onClick = { onCategory(item.first) },
-                            label = { Text(item.second) })
-                    }
-                }
-            }
-            item {
+            item(key = "count-bar") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${state.total} 条反馈", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRefresh, enabled = !state.loading) { Text("刷新") }
+                    Text(
+                        "${state.total} 条反馈",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onRefresh,
+                        enabled = !state.loading,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("刷新") }
                 }
             }
             if (state.loading && state.issues.isEmpty()) {
-                item {
-                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-                    }
+                item(key = "loading") {
+                    SapStateContent("正在加载反馈…", state = SapContentState.Loading)
                 }
             } else if (state.error != null && state.issues.isEmpty()) {
-                item {
+                item(key = "error") {
                     EmptyOrError(state.error, "重新加载", onRefresh)
                 }
             } else if (state.issues.isEmpty()) {
-                item { EmptyOrError("没有符合条件的反馈", null, null) }
+                item(key = "empty") { EmptyOrError("没有符合条件的反馈", null, null) }
             } else {
                 items(state.issues, key = { it.id }) { issue ->
                     IssueCard(issue, onClick = { onOpen(issue.id) })
@@ -264,50 +355,67 @@ private fun FeedbackList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IssueCard(issue: FeedbackIssueDto, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick)
-            .padding(15.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusPill(issue.status)
-            CategoryPill(issue.categoryText, issue.category, Modifier.padding(start = 7.dp))
-            Spacer(Modifier.weight(1f))
-            Text("#${issue.id}", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-        }
-        Text(
-            issue.title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-        Text(
-            issue.content.replace("\n", " "),
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 5.dp),
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${issue.reporterName ?: "用户"} · ${shortDate(issue.updatedAt)}",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.weight(1f),
-            )
-            if (issue.mine) Text("我的", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = 10.dp))
-            if (issue.images.isNotEmpty()) {
-                Text("图片 ${issue.images.size}", fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 10.dp))
+    SapSectionCard(onClick = onClick) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    StatusPill(issue.status)
+                    CategoryPill(issue.categoryText, issue.category)
+                }
+                Text("#${issue.id}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("回复 ${issue.commentCount}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                issue.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Text(
+                issue.content.replace("\n", " "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "${issue.reporterName ?: "用户"} · ${shortDate(issue.updatedAt)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (issue.mine) {
+                    Text("我的", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                if (issue.images.isNotEmpty()) {
+                    Text(
+                        "图片 ${issue.images.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    "回复 ${issue.commentCount}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -317,11 +425,13 @@ private fun FeedbackCreate(
     modifier: Modifier,
     state: FeedbackViewModel.UiState,
     onBack: () -> Unit,
+    onClearError: () -> Unit,
     onSubmit: (String, String, String, List<FeedbackImageUpload>) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("BUG") }
+    var fieldErrors by remember { mutableStateOf(FeedbackFormErrors()) }
     var selectedImages by remember { mutableStateOf<List<SelectedFeedbackImage>>(emptyList()) }
     var imageError by remember { mutableStateOf<String?>(null) }
     var readingImages by remember { mutableStateOf(false) }
@@ -344,118 +454,331 @@ private fun FeedbackCreate(
             readingImages = false
         }
     }
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    FeedbackCreateContent(
+        modifier = modifier,
+        category = category,
+        onCategoryChange = { category = it },
+        title = title,
+        onTitleChange = {
+            if (it.length <= 120) {
+                title = it
+                if (fieldErrors.titleError != null) fieldErrors = fieldErrors.copy(titleError = null)
+                if (state.error != null) onClearError()
+            }
+        },
+        titleError = fieldErrors.titleError,
+        content = content,
+        onContentChange = {
+            if (it.length <= 5000) {
+                content = it
+                if (fieldErrors.contentError != null) fieldErrors = fieldErrors.copy(contentError = null)
+                if (state.error != null) onClearError()
+            }
+        },
+        contentError = fieldErrors.contentError,
+        selectedImageUris = selectedImages.map { it.uri },
+        readingImages = readingImages,
+        imageError = imageError,
+        submitting = state.submitting,
+        submitError = state.error,
+        submitSuccessMessage = null,
+        onBack = onBack,
+        onPickImages = {
+            imageError = null
+            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onRemoveImage = { uri -> selectedImages = selectedImages.filterNot { it.uri == uri } },
+        onSubmit = {
+            val validation = validateFeedbackForm(title, content)
+            if (validation.hasErrors) {
+                fieldErrors = validation
+            } else {
+                fieldErrors = FeedbackFormErrors()
+                onSubmit(title, content, category, selectedImages.map { it.upload })
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FeedbackCreateContent(
+    category: String,
+    onCategoryChange: (String) -> Unit,
+    title: String,
+    onTitleChange: (String) -> Unit,
+    titleError: String?,
+    content: String,
+    onContentChange: (String) -> Unit,
+    contentError: String?,
+    selectedImageUris: List<Uri>,
+    readingImages: Boolean,
+    imageError: String?,
+    submitting: Boolean,
+    submitError: String?,
+    submitSuccessMessage: String?,
+    onBack: () -> Unit,
+    onPickImages: () -> Unit,
+    onRemoveImage: (Uri) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+    titleLabel: String = "标题",
+    contentLabel: String = "详细描述",
+    submitLabel: String = "提交 Issue",
+) {
+    val editable = !submitting
+    val fontScale = LocalDensity.current.fontScale
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxSize().background(colors.background).imePadding()) {
         FeedbackTopBar("提交反馈", onBack)
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                Text("选择分类", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 7.dp)) {
-                    items(categories) { item ->
-                        FilterChip(selected = category == item.first, onClick = { category = item.first }, label = { Text(item.second) })
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!submitSuccessMessage.isNullOrBlank()) {
+                    item(key = "success-banner") {
+                        SapStatusBanner(
+                            title = "反馈已提交",
+                            message = submitSuccessMessage,
+                            isError = false,
+                        )
                     }
                 }
-            }
-            item {
-                SapTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 120) title = it },
-                    label = "标题",
-                    supportingText = "简洁说明问题或建议（4～120 字）",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            item {
-                SapTextField(
-                    value = content,
-                    onValueChange = { if (it.length <= 5000) content = it },
-                    label = "详细描述",
-                    placeholder = "发生了什么？你希望怎样改进？如能复现，请写清操作步骤。",
-                    supportingText = "${content.length}/5000",
-                    singleLine = false,
-                    minLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            item {
-                Column {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("图片附件（可选）", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                "最多 4 张，单张不超过 8MB",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                imageError = null
-                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                            enabled = !readingImages && !state.submitting && selectedImages.size < MAX_FEEDBACK_IMAGES,
-                        ) {
-                            if (readingImages) {
-                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text("读取中…", modifier = Modifier.padding(start = 6.dp))
-                            } else Text(if (selectedImages.isEmpty()) "上传图片" else "继续添加")
-                        }
+                if (!submitError.isNullOrBlank()) {
+                    item(key = "error-banner") {
+                        SapStatusBanner(
+                            title = "提交失败",
+                            message = submitError,
+                            isError = true,
+                        )
                     }
-                    Text(
-                        "仅在点击后打开系统图片选择器，并只读取你选中的图片。",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    if (selectedImages.isNotEmpty()) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 10.dp),
-                        ) {
-                            items(selectedImages, key = { it.uri.toString() }) { image ->
-                                Box(Modifier.size(86.dp)) {
-                                    AsyncImage(
-                                        model = image.uri,
-                                        contentDescription = "待上传反馈图片",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
-                                    )
-                                    Box(
-                                        Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp)
-                                            .clip(CircleShape).background(Color(0xB3000000))
-                                            .clickable(enabled = !state.submitting) {
-                                                selectedImages = selectedImages.filterNot { it.uri == image.uri }
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(AppIcons.Close, "移除图片", tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+                item(key = "category") {
+                    SapSectionHeader("第一步 · 选择问题类型")
+                    // 变体 C：2×2 带副标题的大触控单选格（极窄超大字退化为单列）
+                    Column(
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (singleColumn) {
+                            feedbackCategoryDetails.forEach { (id, label, desc) ->
+                                FeedbackCategoryTile(
+                                    label = label,
+                                    description = desc,
+                                    selected = category == id,
+                                    enabled = editable,
+                                    onClick = { onCategoryChange(id) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        } else {
+                            feedbackCategoryDetails.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    pair.forEach { (id, label, desc) ->
+                                        FeedbackCategoryTile(
+                                            label = label,
+                                            description = desc,
+                                            selected = category == id,
+                                            enabled = editable,
+                                            onClick = { onCategoryChange(id) },
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-                    imageError?.let {
-                        Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 7.dp))
+                }
+                item(key = "fields-and-attachments") {
+                    SapSectionHeader("第二步 · 填写说明与附件")
+                    SapSectionCard {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SapTextField(
+                                value = title,
+                                onValueChange = onTitleChange,
+                                label = titleLabel,
+                                placeholder = "例如：第 15 周周三下午教室显示偏窄",
+                                supportingText = "简洁说明问题或建议（${title.length}/120）",
+                                errorMessage = titleError,
+                                enabled = editable,
+                                singleLine = false,
+                                minLines = 1,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SapTextField(
+                                value = content,
+                                onValueChange = onContentChange,
+                                label = contentLabel,
+                                placeholder = "发生了什么？你希望怎样改进？如能复现，请写清操作步骤。",
+                                supportingText = "至少 10 个字符（${content.length}/5000）",
+                                errorMessage = contentError,
+                                enabled = editable,
+                                singleLine = false,
+                                minLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HorizontalDivider(color = colors.outlineVariant)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f, fill = true).align(Alignment.CenterVertically)) {
+                                    Text("图片附件（可选）", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "最多 $MAX_FEEDBACK_IMAGES 张，单张不超过 8MB",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onPickImages,
+                                    enabled = !readingImages && editable && selectedImageUris.size < MAX_FEEDBACK_IMAGES,
+                                    modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                ) {
+                                    if (readingImages) {
+                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Text("读取中…", modifier = Modifier.padding(start = 6.dp))
+                                    } else {
+                                        Text(if (selectedImageUris.isEmpty()) "上传图片" else "继续添加")
+                                    }
+                                }
+                            }
+                            Text(
+                                "仅在点击后打开系统图片选择器，并只读取你选中的图片。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (selectedImageUris.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(selectedImageUris, key = { it.toString() }) { uri ->
+                                        Box(Modifier.size(92.dp)) {
+                                            AsyncImage(
+                                                model = uri,
+                                                contentDescription = "待上传反馈图片",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+                                            )
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(48.dp)
+                                                    .clickable(
+                                                        enabled = editable,
+                                                        role = Role.Button,
+                                                        onClickLabel = "移除图片",
+                                                    ) { onRemoveImage(uri) },
+                                                contentAlignment = Alignment.TopEnd,
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .padding(4.dp)
+                                                        .size(24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xCC1F2329)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(AppIcons.Close, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            imageError?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error,
+                                )
+                            }
+                        }
                     }
                 }
+                item(key = "submit") {
+                    SapPrimaryButton(
+                        label = submitLabel,
+                        onClick = onSubmit,
+                        enabled = !readingImages,
+                        loadingLabel = if (submitting) "提交中…" else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
-            state.error?.let { message ->
-                item { Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun FeedbackCategoryTile(
+    label: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val bg = if (selected) colors.primaryContainer else colors.surface
+    val borderColor = if (selected) colors.primary else colors.outlineVariant
+    val titleColor = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.56f)
+        selected -> colors.primary
+        else -> colors.onSurface
+    }
+    val descColor = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.72f)
+        selected -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
+    Surface(
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        shape = MaterialTheme.shapes.medium,
+        color = bg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.titleSmall, color = titleColor)
+                if (selected) {
+                    Icon(
+                        AppIcons.Check,
+                        contentDescription = null,
+                        tint = titleColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
-            item {
-                SapPrimaryButton(
-                    label = "提交 Issue",
-                    onClick = { onSubmit(title, content, category, selectedImages.map { it.upload }) },
-                    enabled = !readingImages,
-                    loadingLabel = if (state.submitting) "提交中…" else null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Text(description, style = MaterialTheme.typography.bodySmall, color = descColor)
         }
     }
 }
@@ -476,7 +799,7 @@ private fun FeedbackDetail(
     var showCloseConfirm by remember { mutableStateOf(false) }
     var previewImage by remember(issue?.id) { mutableStateOf<String?>(null) }
     val visibleReplyCounts = remember(issue?.id) { mutableStateMapOf<Long, Int>() }
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         FeedbackTopBar(
             issue?.let { "Issue #${it.id}" } ?: "反馈详情",
             onBack,
@@ -485,6 +808,7 @@ private fun FeedbackDetail(
                 TextButton(
                     onClick = { showCloseConfirm = true },
                     enabled = !state.closing && !state.submitting,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(if (state.closing) "关闭中…" else "关闭")
                 }
@@ -503,66 +827,84 @@ private fun FeedbackDetail(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item {
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surface).padding(16.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                StatusPill(issue.status)
-                                CategoryPill(issue.categoryText, issue.category, Modifier.padding(start = 7.dp))
-                            }
-                            Text(issue.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                                lineHeight = 28.sp, modifier = Modifier.padding(top = 13.dp))
-                            Text(
-                                "${issue.reporterName ?: "用户"} 提交于 ${formatDate(issue.createdAt)}",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 7.dp),
-                            )
-                            Box(Modifier.fillMaxWidth().padding(vertical = 14.dp).height(1.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant))
-                            Text(issue.content, fontSize = 15.sp, lineHeight = 23.sp)
-                            if (issue.images.isNotEmpty()) {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                    modifier = Modifier.padding(top = 14.dp),
+                    item(key = "issue-body") {
+                        SapSectionCard {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    items(issue.images, key = { it }) { url ->
-                                        AsyncImage(
-                                            model = url,
-                                            contentDescription = "反馈图片",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(92.dp).clip(RoundedCornerShape(10.dp))
-                                                .clickable { previewImage = url },
-                                        )
+                                    StatusPill(issue.status)
+                                    CategoryPill(issue.categoryText, issue.category)
+                                }
+                                Text(
+                                    issue.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                                Text(
+                                    "${issue.reporterName ?: "用户"} 提交于 ${formatDate(issue.createdAt)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                                Text(issue.content, style = MaterialTheme.typography.bodyMedium)
+                                if (issue.images.isNotEmpty()) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                        modifier = Modifier.padding(top = 14.dp),
+                                    ) {
+                                        items(issue.images, key = { it }) { url ->
+                                            AsyncImage(
+                                                model = url,
+                                                contentDescription = "反馈图片",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.size(92.dp).clip(RoundedCornerShape(10.dp))
+                                                    .clickable { previewImage = url },
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     if (issue.status == "CLOSED") {
-                        item {
-                            Column(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                        item(key = "closed-banner") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(AppIcons.Check, null, Modifier.padding(end = 8.dp).size(18.dp))
-                                    Text("该 Issue 已关闭", fontWeight = FontWeight.Medium)
+                                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(AppIcons.Check, null, Modifier.padding(end = 8.dp).size(18.dp))
+                                        Text("该 Issue 已关闭", style = MaterialTheme.typography.titleSmall)
+                                    }
+                                    Text(
+                                        "由 ${issue.closedByName ?: "用户"} 关闭于 ${formatDate(issue.closedAt)}。如问题仍存在，请新建反馈并引用 #${issue.id}。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
                                 }
-                                Text(
-                                    "由 ${issue.closedByName ?: "用户"} 关闭于 ${formatDate(issue.closedAt)}。如问题仍存在，请新建反馈并引用 #${issue.id}。",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
                             }
                         }
                     }
-                    item { Text("讨论时间线 · ${issue.commentCount} 条回复", fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    item(key = "timeline-heading") {
+                        Text(
+                            "讨论时间线 · ${issue.commentCount} 条回复",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                     if (issue.comments.isEmpty()) {
-                        item { EmptyOrError("暂时还没有回复", null, null) }
+                        item(key = "empty-comments") { EmptyOrError("暂时还没有回复", null, null) }
                     } else {
                         items(threads, key = { it.root.id }) { thread ->
                             val shown = visibleReplyCounts[thread.root.id] ?: FEEDBACK_REPLY_PAGE_SIZE
@@ -582,96 +924,78 @@ private fun FeedbackDetail(
                         }
                     }
                     state.error?.let { message ->
-                        item { Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+                        item(key = "detail-error") {
+                            SapStatusBanner(message = message, isError = true)
+                        }
                     }
                 }
                 if (canReply) {
-                    Column(
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        replyTarget?.let { target ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "正在回复 ${target.authorName ?: "用户"}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    "取消",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable { replyTarget = null }.padding(4.dp),
-                                )
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            replyTarget?.let { target ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "正在回复 ${target.authorName ?: "用户"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = { replyTarget = null },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) { Text("取消") }
+                                }
                             }
+                            SapTextField(
+                                value = reply,
+                                onValueChange = { if (it.length <= 2000) reply = it },
+                                label = "补充回复",
+                                placeholder = replyTarget?.authorName?.let { "回复 @$it…" } ?: "补充信息或回复讨论…",
+                                singleLine = false,
+                                minLines = 2,
+                                enabled = !state.submitting && !state.closing,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SapPrimaryButton(
+                                label = "发布回复",
+                                onClick = { if (reply.isNotBlank()) showReplyConfirm = true },
+                                enabled = reply.isNotBlank() && !state.closing,
+                                loadingLabel = if (state.submitting) "发布中…" else null,
+                                modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+                            )
                         }
-                        OutlinedTextField(
-                            value = reply,
-                            onValueChange = { if (it.length <= 2000) reply = it },
-                            placeholder = {
-                                Text(
-                                    replyTarget?.authorName?.let { "回复 @$it…" }
-                                        ?: "补充信息或回复讨论…",
-                                )
-                            },
-                            minLines = 2,
-                            maxLines = 5,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Button(
-                            onClick = { if (reply.isNotBlank()) showReplyConfirm = true },
-                            enabled = reply.isNotBlank() && !state.submitting && !state.closing,
-                            modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-                        ) { Text(if (state.submitting) "发布中…" else "发布回复") }
                     }
                 }
             }
         }
     }
     if (showReplyConfirm) {
-        AlertDialog(
-            onDismissRequest = { showReplyConfirm = false },
-            title = { Text("发布回复") },
-            text = {
-                Text(
-                    replyTarget?.authorName?.let { "将回复 @$it，内容会展示在其回复下方，确定发布？" }
-                        ?: "回复将展示在此 Issue 的共享时间线中，确定发布？",
-                )
+        SapConfirmDialog(
+            title = "发布回复",
+            message = replyTarget?.authorName?.let { "将回复 @$it，内容会展示在其回复下方，确定发布？" }
+                ?: "回复将展示在此 Issue 的共享时间线中，确定发布？",
+            confirmLabel = "发布",
+            onDismiss = { showReplyConfirm = false },
+            onConfirm = {
+                showReplyConfirm = false
+                onComment(reply, replyTarget?.id)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showReplyConfirm = false
-                        onComment(reply, replyTarget?.id)
-                    },
-                ) { Text("发布") }
-            },
-            dismissButton = { TextButton(onClick = { showReplyConfirm = false }) { Text("取消") } },
         )
     }
     if (showCloseConfirm && issue != null) {
-        AlertDialog(
-            onDismissRequest = { if (!state.closing) showCloseConfirm = false },
-            title = { Text("关闭 Issue #${issue.id}") },
-            text = { Text("关闭后不能继续回复，但不会删除反馈正文、图片或讨论记录。确定关闭？") },
-            confirmButton = {
-                TextButton(
-                    enabled = !state.closing,
-                    onClick = {
-                        showCloseConfirm = false
-                        onClose()
-                    },
-                ) { Text("确认关闭") }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !state.closing,
-                    onClick = { showCloseConfirm = false },
-                ) { Text("取消") }
+        SapConfirmDialog(
+            title = "关闭 Issue #${issue.id}",
+            message = "关闭后不能继续回复，但不会删除反馈正文、图片或讨论记录。确定关闭？",
+            confirmLabel = "确认关闭",
+            destructive = true,
+            onDismiss = { if (!state.closing) showCloseConfirm = false },
+            onConfirm = {
+                showCloseConfirm = false
+                onClose()
             },
         )
     }
@@ -753,18 +1077,22 @@ private fun CommentCard(
                 } else {
                     Text(
                         (comment.authorName ?: "用").take(1),
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (comment.adminReply) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }
             Column(Modifier.weight(1f).padding(start = 9.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         comment.authorName ?: "用户",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                     if (comment.adminReply) {
                         CommentRolePill("维护者", maintainer = true)
@@ -773,18 +1101,21 @@ private fun CommentCard(
                         CommentRolePill("提问者", maintainer = false)
                     }
                 }
-                Text(shortDate(comment.createdAt), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                Text(
+                    shortDate(comment.createdAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        Text(comment.content, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 10.dp))
+        Text(comment.content, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         if (canReply) {
-            Text(
-                "回复",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.align(Alignment.End).clickable { onReply(comment) }
-                    .padding(start = 12.dp, top = 8.dp, bottom = 2.dp),
-            )
+            TextButton(
+                onClick = { onReply(comment) },
+                modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
+            ) {
+                Text("回复", style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
@@ -792,14 +1123,14 @@ private fun CommentCard(
 @Composable
 private fun CommentRolePill(text: String, maintainer: Boolean) {
     val background = if (maintainer) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.tertiaryContainer
+    else MaterialTheme.colorScheme.secondaryContainer
     val foreground = if (maintainer) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onTertiaryContainer
+    else MaterialTheme.colorScheme.onSecondaryContainer
     Box(
-        Modifier.padding(start = 7.dp).clip(RoundedCornerShape(999.dp))
-            .background(background).padding(horizontal = 7.dp, vertical = 2.dp),
+        Modifier.clip(RoundedCornerShape(999.dp))
+            .background(background).padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
-        Text(text, fontSize = 9.sp, color = foreground)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = foreground)
     }
 }
 
@@ -829,24 +1160,23 @@ private fun FeedbackTopBar(title: String, onBack: () -> Unit, action: @Composabl
 @Composable
 private fun StatusPill(status: String) {
     val open = status == "OPEN"
-    val color = if (open) Color(0xFF16A34A) else MaterialTheme.colorScheme.outline
-    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.12f))
-        .padding(horizontal = 9.dp, vertical = 4.dp)) {
-        Text(if (open) "开放" else "已关闭", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = color)
+    val tone = feedbackStatusTone(status, MaterialTheme.colorScheme)
+    Box(
+        Modifier.clip(RoundedCornerShape(999.dp)).background(tone.container)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(if (open) "开放" else "已关闭", style = MaterialTheme.typography.labelMedium, color = tone.content)
     }
 }
 
 @Composable
 private fun CategoryPill(text: String, category: String, modifier: Modifier = Modifier) {
-    val color = when (category) {
-        "BUG" -> Color(0xFFDC2626)
-        "FEATURE" -> Color(0xFF2563EB)
-        "EXPERIENCE" -> Color(0xFFD97706)
-        else -> MaterialTheme.colorScheme.outline
-    }
-    Box(modifier.clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.1f))
-        .padding(horizontal = 9.dp, vertical = 4.dp)) {
-        Text(text, fontSize = 10.sp, color = color)
+    val tone = feedbackCategoryTone(category, MaterialTheme.colorScheme)
+    Box(
+        modifier.clip(RoundedCornerShape(999.dp)).background(tone.container)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tone.content)
     }
 }
 

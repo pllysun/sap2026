@@ -1,16 +1,17 @@
 package edu.csuft.sap.ui.profile
 
-import edu.csuft.sap.ui.common.SapListRow
-import edu.csuft.sap.ui.common.SapTopBar
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,18 +20,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,17 +38,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.csuft.sap.BuildConfig
 import edu.csuft.sap.R
@@ -57,7 +59,12 @@ import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.data.account.supportsGradeTab
 import edu.csuft.sap.ui.common.ModeOptionRow
 import edu.csuft.sap.ui.common.ModePickerHeader
-import edu.csuft.sap.ui.common.pressFade
+import edu.csuft.sap.ui.common.SapActionTile
+import edu.csuft.sap.ui.common.SapListRow
+import edu.csuft.sap.ui.common.SapSectionCard
+import edu.csuft.sap.ui.common.SapSectionDivider
+import edu.csuft.sap.ui.common.SapSectionHeader
+import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.common.ScrollSheet
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.icons.ChevronIcon
@@ -67,8 +74,9 @@ import edu.csuft.sap.ui.icons.title
 import edu.csuft.sap.update.Changelog
 import edu.csuft.sap.update.UpdateDialog
 import edu.csuft.sap.update.UpdateViewModel
+import kotlinx.coroutines.launch
 
-/** App 设置入口：隐私协议 / 关于 / 退出登录。 */
+/** App 设置入口：课表与外观（含个性化）/ 账号与授权 / 帮助与关于 / 退出登录。 */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun AppSettingsScreen(
@@ -85,8 +93,13 @@ fun AppSettingsScreen(
     onBack: () -> Unit,
     openModesInitially: Boolean = false,
     onModePickerOpened: () -> Unit = {},
+    showGradeOption: Boolean = supportsGradeTab(mode, MemberState.accessResolved && MemberState.hasFullAppFeatures),
+    showGrade: Boolean = MemberState.showGrade,
+    onShowGradeChange: ((Boolean) -> Unit)? = null,
+    personalizationSummary: String = "布局、主体配色与课表外观",
 ) {
     val ctx = LocalContext.current
+    val toggleGrade: (Boolean) -> Unit = onShowGradeChange ?: { MemberState.setShowGrade(ctx, it) }
     var showModeInfo by remember { mutableStateOf(false) }
     var showModes by remember { mutableStateOf(false) }
     LaunchedEffect(openModesInitially) {
@@ -97,75 +110,135 @@ fun AppSettingsScreen(
     }
     val scope = rememberCoroutineScope()
     var selectingMode by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val fontScale = LocalDensity.current.fontScale
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxSize().background(colors.background)) {
         SettingsTopBar("设置", onBack)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val viewportHeight = maxHeight
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight).padding(20.dp)) {
-            Text("课表与显示", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            // 课表模式统一入口；可见模式由云控与当前账号能力决定。
-            Card {
-                    Row(
-                        Modifier.fillMaxWidth().clickable { showModes = true }.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ModeIcon(mode, Modifier.padding(end = 14.dp), selected = true, size = 44.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(mode.title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                            Text("当前课表模式 · 点击切换", fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp))
-                        }
-                        ChevronIcon()
-                    }
-                    RowDivider()
-                    ThemeRow(onTheme)
-            }
-            if (supportsGradeTab(mode, MemberState.accessResolved && MemberState.hasFullAppFeatures)) {
-                Spacer(Modifier.height(12.dp))
-                Card {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("显示成绩", fontSize = 16.sp)
-                            Text(
-                                "在教务课表和快速课表的底栏显示「成绩」",
-                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 2.dp),
+            val viewportHeight = maxHeight
+            val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = viewportHeight)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+            ) {
+                // 变体 C：顶部并排「课表模式」与「个性化」双核心磁贴（极窄超大字自动退化为单列）
+                val modeTile: @Composable (Modifier) -> Unit = { m ->
+                    SapActionTile(
+                        title = mode.title,
+                        supporting = "切换课表模式",
+                        leading = { ModeIcon(mode, selected = true, size = 38.dp) },
+                        onClick = { showModes = true },
+                        modifier = m,
+                    )
+                }
+                val personalizationTile: @Composable (Modifier) -> Unit = { m ->
+                    SapActionTile(
+                        title = "个性化",
+                        supporting = personalizationSummary,
+                        leading = { IconBadge(AppIcons.Palette, size = 38.dp) },
+                        trailingTop = {
+                            Box(
+                                Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.primary)
+                                    .border(1.dp, colors.outlineVariant, CircleShape),
                             )
-                        }
-                        Switch(checked = MemberState.showGrade, onCheckedChange = { MemberState.setShowGrade(ctx, it) })
+                        },
+                        onClick = onTheme,
+                        modifier = m,
+                    )
+                }
+
+                if (singleColumn) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        modeTile(Modifier.fillMaxWidth())
+                        personalizationTile(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        modeTile(Modifier.weight(1f).fillMaxHeight())
+                        personalizationTile(Modifier.weight(1f).fillMaxHeight())
                     }
                 }
+
+                if (showGradeOption) {
+                    Spacer(Modifier.height(20.dp))
+                    SapSectionHeader("界面开关")
+                    SapSectionCard {
+                        GradeToggleRow(checked = showGrade, onCheckedChange = toggleGrade)
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+                SapSectionHeader("授权与信息")
+                SapSectionCard {
+                    NavRow(
+                        title = "MCP 密钥管理",
+                        supporting = "管理教务 MCP 一次性访问密钥",
+                        onClick = onMcpKeys,
+                        icon = AppIcons.Key,
+                    )
+                    SapSectionDivider()
+                    NavRow("课表公告", onClick = onAnnouncements, icon = AppIcons.Bell)
+                    SapSectionDivider()
+                    NavRow("隐私协议", onClick = onPrivacy, icon = AppIcons.Shield)
+                    SapSectionDivider()
+                    NavRow("更新日志", onClick = onChangelog, icon = AppIcons.Update)
+                    SapSectionDivider()
+                    SapListRow(
+                        title = "关于",
+                        leading = { IconBadge(AppIcons.Info, size = 36.dp) },
+                        onClick = onAbout,
+                        trailing = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                ChevronIcon()
+                            }
+                        },
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                    ),
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            AppIcons.Logout,
+                            contentDescription = null,
+                            tint = colors.onErrorContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("退出登录", style = MaterialTheme.typography.labelLarge, color = colors.onErrorContainer)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
-            Text("账号与授权", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 26.dp, bottom = 10.dp))
-            Card {
-                NavRow("MCP 密钥管理", onMcpKeys, AppIcons.Key)
-            }
-            Text("帮助与关于", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 26.dp, bottom = 10.dp))
-            Card {
-                NavRow("课表公告", onAnnouncements, AppIcons.Bell)
-                RowDivider()
-                NavRow("隐私协议", onPrivacy, AppIcons.Shield)
-                RowDivider()
-                NavRow("更新日志", onChangelog, AppIcons.Update)
-                RowDivider()
-                NavRow("关于", onAbout, AppIcons.Info)
-            }
-            Spacer(Modifier.height(28.dp))
-            Spacer(Modifier.weight(1f))
-        OutlinedButton(
-            onClick = onLogout,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) { Text("退出登录", color = MaterialTheme.colorScheme.error) }
-        }
         }
     }
     if (showModes) {
@@ -203,12 +276,22 @@ private fun UsagePrivacyNote() {
 }
 
 @Composable
-fun PrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit, member: Boolean = MemberState.hasFullAppFeatures, offline: Boolean = false) {
+fun PrivacyScreen(
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit,
+    member: Boolean = MemberState.hasFullAppFeatures,
+    offline: Boolean = false,
+    memberHeader: (@Composable () -> Unit)? = null,
+) {
     if (offline) { OfflinePrivacyScreen(modifier, onBack); return }
     if (!member) { GuestPrivacyScreen(modifier, onBack); return }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SettingsTopBar("教务功能隐私协议", onBack)
+        if (memberHeader == null) SettingsTopBar("教务功能隐私协议", onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
+            if (memberHeader != null) {
+                memberHeader()
+                Spacer(Modifier.height(16.dp))
+            }
             Para("软协课表（以下简称“本应用”）非常重视你的隐私。本协议说明我们收集哪些信息、如何使用与存储，以及你拥有的权利。")
             Para("软件协会会员及以上身份，或云控开放完整能力的账号，可以使用教务、Web、班级和快速课表。只有主动绑定教务账号后，服务器才会加密保存教务账号密码，用于同步个人教务数据。")
             Section("一、我们收集的信息")
@@ -321,20 +404,24 @@ fun OfflinePrivacyScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
 fun ChangelogScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SettingsTopBar("更新日志", onBack)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Changelog.entries.forEachIndexed { i, e ->
                 if (i > 0) Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("v${e.versionName}", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text("  (build ${e.versionCode})", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("v${e.versionName}", style = MaterialTheme.typography.titleMedium)
+                    Text("(build ${e.versionCode})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))
-                    Text(e.date, fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(e.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                 }
                 Spacer(Modifier.height(6.dp))
                 e.changes.forEach { c ->
                     Row(Modifier.padding(top = 4.dp)) {
-                        Text("·  ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(c, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 21.sp)
+                        Text("·  ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(c, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -351,40 +438,41 @@ fun AboutScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SettingsTopBar("关于", onBack)
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Image(
                 painter = painterResource(R.drawable.app_logo),
                 contentDescription = "软协课表",
-                modifier = Modifier.padding(top = 16.dp).size(96.dp)
-                    .clip(RoundedCornerShape(22.dp)),
+                modifier = Modifier.padding(top = 16.dp).size(88.dp)
+                    .clip(RoundedCornerShape(20.dp)),
             )
-            Text("软协课表", fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 14.dp))
+            Text("软协课表", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 14.dp))
             Text(
                 "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
 
-            Box(Modifier.padding(top = 24.dp).fillMaxWidth()) {
-                Card {
-                    NavRow("检查更新", onClick = { updateVm.check(manual = true) }, icon = AppIcons.Refresh)
-                    RowDivider()
-                    InfoRow("应用名称", "软协课表")
-                    RowDivider()
-                    InfoRow("版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    RowDivider()
-                    InfoRow("包名", BuildConfig.APPLICATION_ID)
-                    RowDivider()
-                    InfoRow("开发", "中南林业科技大学软件协会")
-                }
+            SapSectionCard(modifier = Modifier.padding(top = 24.dp)) {
+                NavRow("检查更新", onClick = { updateVm.check(manual = true) }, icon = AppIcons.Refresh)
+                SapSectionDivider()
+                InfoRow("应用名称", "软协课表")
+                SapSectionDivider()
+                InfoRow("版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                SapSectionDivider()
+                InfoRow("包名", BuildConfig.APPLICATION_ID)
+                SapSectionDivider()
+                InfoRow("开发", "中南林业科技大学软件协会")
             }
+            Spacer(Modifier.height(14.dp))
             Para("面向校内用户的校园教务助手，提供课表、成绩、考试安排与教学评价等功能。" +
                 "教务数据均来自学校教务系统，仅供本人查看，请勿用于非法用途。")
             Text(
                 "© 2026 中南林业科技大学软件协会",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.outline,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(top = 16.dp),
             )
             Spacer(Modifier.height(20.dp))
@@ -407,55 +495,77 @@ internal fun SettingsTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
-    Column(
-        // 先 clip 再 background，保证整行按下高亮被裁到圆角内（首尾行不溢出圆角）
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface),
-    ) { content() }
-}
-
-@Composable
-private fun RowDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp)
-        .background(MaterialTheme.colorScheme.outlineVariant))
-}
-
-@Composable
-private fun ThemeRow(onClick: () -> Unit) {
+private fun GradeToggleRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().pressFade(onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(AppIcons.Palette, Modifier.padding(end = 12.dp), size = 34.dp)
-        Text("主题色", fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-        ChevronIcon(Modifier.padding(start = 10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("显示成绩", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "在教务课表和快速课表的底栏显示「成绩」",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
 @Composable
-private fun NavRow(title: String, onClick: () -> Unit, icon: ImageVector? = null) {
-    SapListRow(title, onClick = onClick, icon = icon) { ChevronIcon() }
+private fun NavRow(
+    title: String,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+    supporting: String? = null,
+) {
+    SapListRow(
+        title = title,
+        supporting = supporting,
+        leading = icon?.let { { IconBadge(it, size = 36.dp) } },
+        onClick = onClick,
+        trailing = { ChevronIcon() },
+    )
 }
 
 @Composable
 private fun InfoRow(label: String, value: String) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
 private fun Section(text: String) {
-    Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).semantics { heading() },
+    )
 }
 
 @Composable
 private fun Para(text: String) {
-    Text(text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 21.sp)
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

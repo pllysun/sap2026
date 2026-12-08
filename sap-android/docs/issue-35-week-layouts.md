@@ -34,10 +34,23 @@
 | 既有班级课表 | 用班级缓存样例进入真实课表页，切学期后点开该周课程，系统返回后仍显示该周。见 `Existing-class-grid.png`。 |
 | 横屏与减少动效 | 关闭系统动画后，横屏日期轴仍能显示和浏览课程，见 `Timeline-landscape.png`。 |
 
-模拟器启用了 TalkBack，检查课程与日期的可访问名称及底栏选中态。验证范围为模拟器触控和 Android 无障碍层级，真机与逐项朗读尚待验证。原型在等待需求方操作验收。
+模拟器启用了 TalkBack，检查课程与日期的可访问名称及底栏选中态。验证范围为模拟器触控和 Android 无障碍层级，真机与逐项朗读尚待验证。
 
 ### 七列周表的今日与休息提示
 
 根据验收反馈，A 版今日日期和今日列继续使用主题辅色。两条休息分隔带使用实底暖灰及上下细线，在日期列交叉处独立显示。午休和晚间标签移至左侧节次轴，跨分隔带的课程块无需遮住标签。极窄栏放大字体时允许简写，Android 无障碍名称仍为「午休」「晚间」。
 
 用 Impeccable 捕获 720 px 与 375 px 浏览器视口的修正版，确认两条横带和今日列使用不同底色。Android Debug versionCode 186 在 405 dp 墨绿下复查两条分隔带，在 320 dp、200% 字体与雾蓝下逐条滚动复查。截图为 `Grid-405dp.png`、`Grid-lunch-320dp-font200.png`、`Grid-evening-320dp-font200.png`。
+
+
+## 验收结论
+
+2026-12-08，需求方明确确认修正版通过。A 版今日列使用主题辅色，午休与晚间时段使用暖灰横向分隔和独立标签。B 版保留双栏按天阅读，C 版保留日期轴排序。三版沿用同一份课程数据和变更语义。
+
+[已验收 HTML 原型](https://github.com/pllysun/sap2026/blob/ce53585ad39fc88f5583218ca7bab67ac4132531/sap-android/docs/issue-35-week-layouts.prototype.html) · [模拟器和浏览器截图](https://github.com/pllysun/sap2026/tree/ce53585ad39fc88f5583218ca7bab67ac4132531/sap-android/docs/issue-35-evidence)
+
+## 合入回归
+
+以开发分支提交 `2f46494` 为合入基线，复用开发分支已有的日历课程详情与变更文字。Android 15 模拟器安装合入后的 Debug APK 2.8，versionCode 190。复查了七列周表的休息分隔、变更详情与返回、双栏周卡的单节长课名、320 dp 与 200% 系统字体下的日期轴，以及原有日历样例通往同一课程详情的路径。
+
+合入回归执行 `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug`，334 个单元测试通过，Lint 0 个错误、91 条警告。

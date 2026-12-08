@@ -8,14 +8,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,8 +28,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,21 +43,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import edu.csuft.sap.data.account.AppMode
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.MemberState
-import edu.csuft.sap.di.Graph
 import edu.csuft.sap.ui.common.LoadingBox
 import edu.csuft.sap.ui.common.ModeOptionRow
-import edu.csuft.sap.ui.common.SapCard
+import edu.csuft.sap.ui.common.SapConfirmDialog
+import edu.csuft.sap.ui.common.SapListRow
+import edu.csuft.sap.ui.common.SapSectionCard
+import edu.csuft.sap.ui.common.SapSectionDivider
+import edu.csuft.sap.ui.common.SapSectionHeader
 import edu.csuft.sap.ui.common.ScreenHeader
 import edu.csuft.sap.ui.feedback.FeedbackScreen
+import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.icons.ChevronIcon
+import edu.csuft.sap.ui.icons.IconBadge
 
 private enum class WebRoute { HOME, PROFILE_EDIT, FEEDBACK, THEME, ANNOUNCEMENTS, PRIVACY, CHANGELOG }
 
@@ -77,16 +87,13 @@ fun WebSettingsScreen(
     BackHandler(enabled = route != WebRoute.HOME) { route = WebRoute.HOME }
 
     if (showLogoutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showLogoutConfirm = false },
-            title = { Text("退出登录") },
-            text = { Text("退出后需重新登录。确定退出？") },
-            confirmButton = {
-                TextButton(onClick = { showLogoutConfirm = false; vm.logout(onLoggedOut) }) {
-                    Text("退出登录", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") } },
+        SapConfirmDialog(
+            title = "退出登录",
+            message = "退出后需重新登录。确定退出？",
+            confirmLabel = "退出登录",
+            destructive = true,
+            onDismiss = { showLogoutConfirm = false },
+            onConfirm = { showLogoutConfirm = false; vm.logout(onLoggedOut) },
         )
     }
 
@@ -109,115 +116,99 @@ fun WebSettingsScreen(
                     // 让退出入口与内容处于同一滚动容器：内容不足一屏时由最小高度推到页面底部，
                     // 内容超出一屏时随设置内容自然滚动，不会固定遮挡或脱离上下文。
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                        // 个人信息：在线时可编辑；离线兜底时显示「离线模式」且不可点。
-                        SapCard(onClick = if (ConnectivityState.online) ({ route = WebRoute.PROFILE_EDIT }) else null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                if (!ConnectivityState.online) {
-                                    // 离线：当前账号位直接展示「离线模式」，不显示账号/学号
-                                    Box(
-                                        Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("离", fontSize = 20.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                    }
-                                    Column(Modifier.padding(start = 14.dp)) {
-                                        Text("离线模式", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                                        Text("服务器暂时连不上，仅本地课表可用，联网后自动恢复", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                                    }
-                                } else {
-                                    ProfileAvatar(avatarBitmap, state.user?.name ?: state.user?.nickname)
-                                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                                        Text(state.user?.name ?: state.user?.nickname ?: "当前账号", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                                        state.user?.studentId?.let {
-                                            Text("学号 $it", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = maxHeight)
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                        ) {
+                            // 个人信息：在线时可编辑；离线兜底时显示「离线模式」且不可点。
+                            SapSectionCard(onClick = if (ConnectivityState.online) ({ route = WebRoute.PROFILE_EDIT }) else null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp)
+                                        .semantics(mergeDescendants = true) {},
+                                ) {
+                                    if (!ConnectivityState.online) {
+                                        Box(
+                                            Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("离", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                         }
-                                        // 平台身份（游客 / 2025正式成员 / 2025宣传部部长 / 2026会长…）
-                                        IdentityTags(identityLabels(state.identities, MemberState.roleCodes))
+                                        Column(Modifier.padding(start = 14.dp)) {
+                                            Text("离线模式", style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "服务器暂时连不上，仅本地课表可用，联网后自动恢复",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(top = 2.dp),
+                                            )
+                                        }
+                                    } else {
+                                        ProfileAvatar(avatarBitmap, state.user?.name ?: state.user?.nickname, size = 52.dp)
+                                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                            Text(state.user?.name ?: state.user?.nickname ?: "当前账号", style = MaterialTheme.typography.titleMedium)
+                                            state.user?.studentId?.let {
+                                                Text(
+                                                    "学号 $it",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(top = 2.dp),
+                                                )
+                                            }
+                                            IdentityTags(identityLabels(state.identities, MemberState.roleCodes))
+                                        }
+                                        ChevronIcon()
                                     }
-                                    ChevronIcon()
                                 }
                             }
-                        }
-                        // 主题色
-                        Box(Modifier.padding(top = 12.dp)) {
-                            SapCard(onClick = { route = WebRoute.THEME }) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("主题色", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                    Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                                    ChevronIcon(Modifier.padding(start = 10.dp))
-                                }
-                            }
-                        }
-                        // 课表公告：联网刷新，断网时仍可查看最近一次缓存。
-                        Box(Modifier.padding(top = 12.dp)) {
-                            SapCard(onClick = { route = WebRoute.ANNOUNCEMENTS }) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("课表公告", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                    ChevronIcon()
-                                }
-                            }
-                        }
-                        // 隐私协议
-                        Box(Modifier.padding(top = 12.dp)) {
-                            SapCard(onClick = { route = WebRoute.PRIVACY }) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("隐私协议", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                    ChevronIcon()
-                                }
-                            }
-                        }
-                        // 更新日志（本地内置，离线也可查看）
-                        Box(Modifier.padding(top = 12.dp)) {
-                            SapCard(onClick = { route = WebRoute.CHANGELOG }) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("更新日志", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                    ChevronIcon()
-                                }
-                            }
-                        }
-                        // 所有已登录账号均可反馈；具体防滥用规则由接口在真正触发时返回提示。
-                        Box(Modifier.padding(top = 12.dp)) {
-                            SapCard(onClick = if (ConnectivityState.online) ({ route = WebRoute.FEEDBACK }) else null) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("意见反馈", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            if (ConnectivityState.online) "提交建议并查看维护者处理进度"
-                                            else "当前离线，联网后可提交和查看反馈",
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 2.dp))
-                                    }
-                                    ChevronIcon()
-                                }
-                            }
-                        }
-                        // 可用模式由云控决定；此处也支持游客在 Web 与班级课表间切换。
-                        if (MemberState.availableModes.size > 1) {
-                            Box(Modifier.padding(top = 12.dp)) {
-                                SapCard {
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+
+                            Spacer(Modifier.height(20.dp))
+                            SapSectionHeader("课表与外观")
+                            SapSectionCard {
+                                SapListRow(
+                                    title = "个性化",
+                                    supporting = "布局、主体配色与课表外观",
+                                    leading = { IconBadge(AppIcons.Palette, size = 36.dp) },
+                                    onClick = { route = WebRoute.THEME },
+                                    trailing = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                            )
+                                            ChevronIcon()
+                                        }
+                                    },
+                                )
+                                if (MemberState.availableModes.size > 1) {
+                                    SapSectionDivider()
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f)) {
-                                                Text("课表模式", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                                Text("切换个人、网页或班级课表", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                                                Text("课表模式", style = MaterialTheme.typography.bodyLarge)
+                                                Text(
+                                                    "切换个人、网页或班级课表",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(top = 2.dp),
+                                                )
                                             }
-                                            TextButton(onClick = { showModeInfo = true }) { Text("模式说明") }
+                                            TextButton(onClick = { showModeInfo = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                                Text("模式说明")
+                                            }
                                         }
-                                        Column(Modifier.fillMaxWidth().padding(top = 8.dp).selectableGroup()) {
+                                        Column(Modifier.fillMaxWidth().padding(top = 6.dp).selectableGroup()) {
                                             MemberState.availableModes.forEach { item ->
                                                 ModeOptionRow(item, MemberState.effectiveMode == item, false, horizontalPadding = 0.dp) {
                                                     MemberState.requestMode(ctx, item)
@@ -227,20 +218,69 @@ fun WebSettingsScreen(
                                     }
                                 }
                             }
-                        }
-                            // 离线模式下退出无意义；在线时作为滚动内容的最后一项。
+
+                            Spacer(Modifier.height(20.dp))
+                            SapSectionHeader("帮助与反馈")
+                            SapSectionCard {
+                                SapListRow(
+                                    title = "意见反馈",
+                                    supporting = if (ConnectivityState.online) "提交建议并查看维护者处理进度"
+                                    else "当前离线，联网后可提交和查看反馈",
+                                    leading = { IconBadge(AppIcons.Feedback, size = 36.dp) },
+                                    enabled = ConnectivityState.online,
+                                    onClick = { route = WebRoute.FEEDBACK },
+                                    trailing = { ChevronIcon() },
+                                )
+                                SapSectionDivider()
+                                SapListRow(
+                                    title = "课表公告",
+                                    leading = { IconBadge(AppIcons.Bell, size = 36.dp) },
+                                    onClick = { route = WebRoute.ANNOUNCEMENTS },
+                                    trailing = { ChevronIcon() },
+                                )
+                                SapSectionDivider()
+                                SapListRow(
+                                    title = "隐私协议",
+                                    leading = { IconBadge(AppIcons.Shield, size = 36.dp) },
+                                    onClick = { route = WebRoute.PRIVACY },
+                                    trailing = { ChevronIcon() },
+                                )
+                                SapSectionDivider()
+                                SapListRow(
+                                    title = "更新日志",
+                                    leading = { IconBadge(AppIcons.Update, size = 36.dp) },
+                                    onClick = { route = WebRoute.CHANGELOG },
+                                    trailing = { ChevronIcon() },
+                                )
+                            }
+
                             if (ConnectivityState.online) {
-                                Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp)) {
-                                    SapCard(onClick = { showLogoutConfirm = true }) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text("退出登录", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                                            ChevronIcon(Modifier.padding(start = 8.dp))
-                                        }
+                                Spacer(Modifier.height(24.dp))
+                                Spacer(Modifier.weight(1f))
+                                OutlinedButton(
+                                    onClick = { showLogoutConfirm = true },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            AppIcons.Logout,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text("退出登录", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
                                     }
                                 }
+                                Spacer(Modifier.height(8.dp))
                             }
                         }
                     }
