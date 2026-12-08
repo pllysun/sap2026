@@ -1,314 +1,551 @@
 <!doctype html>
-<!-- Throwaway UI prototype for #34. Compare where the same B-style shell places page title, feedback and primary controls. The preselected B variant mirrors the Compose candidate. -->
-<html lang="zh-CN" data-variant="B">
+<!-- #34 验收页，从已确认的 B 版排版派生 · 原稿 SHA256 6a78ad21f32ab20d2e265dc78f3de463d5b3c9b64bc7accfb7702ff6d0c49ae0 -->
+<html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>软协课表 · #34 验收原型</title>
+<title>软协课表 · #34 B 版验收</title>
 <style>
-  :root{color-scheme:light;--bg:#faf8f3;--paper:#fffefa;--ink:#243b35;--muted:#4d625a;--line:#d6ddd1;--field:#f0efe8;--accent:#256455;--selected:#eaf1ec;--error:#a13731;--work:#eaece6;font-family:system-ui,"Microsoft YaHei",sans-serif}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--work);color:var(--ink);line-height:1.5}
-  button,input,select{font:inherit;color:inherit}
-  h1,h2,h3,p{margin:0}
-  button{border:0;background:none;cursor:pointer;min-height:48px}
-  button,select,input{touch-action:manipulation}
-  button:disabled{cursor:default;color:#616861;background:#e5e7df}
-  button:not(:disabled):active{background:color-mix(in srgb,var(--accent) 16%,var(--paper))}
-  :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-  [hidden]{display:none!important}
-  svg{width:24px;height:24px;flex:none;vertical-align:middle}
-  .workspace{width:min(100% - 32px,990px);margin:auto;min-height:100dvh;padding:36px 0 102px;display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr);gap:44px;align-items:start}
-  .review h1{font-size:clamp(1.45rem,3vw,2rem);font-weight:650;line-height:1.25}
-  .review>p{margin-top:12px;color:var(--muted);max-width:27ch;font-size:.94rem}
-  .controls{display:grid;gap:12px;margin-top:24px}
-  .controls label{display:grid;gap:5px;font-size:.86rem;font-weight:650}
-  select{width:100%;min-height:48px;border:1px solid #808b7c;border-radius:8px;background:#f8f9f5;padding:8px 12px}
-  output{display:block;margin-top:18px;color:var(--muted);font-size:.8rem;overflow-wrap:anywhere}
-  .device{--size:405px;width:min(100%,var(--size));justify-self:center;background:var(--bg);border:1px solid #b8c1b6;border-radius:27px;min-width:0;display:grid;grid-template-rows:auto 1fr auto;min-height:min(760px,90dvh);overflow:clip;font-size:var(--device-font,1rem)}
-  .device.narrow{--size:320px}
-  .device.large-text{--device-font:1.38rem}
-  .top{background:var(--paper);border-bottom:1px solid var(--line);min-height:58px;display:flex;gap:4px;align-items:center;padding:4px 8px}
-  .top h2,.week-title{flex:1;min-width:0;font-size:1.2em;font-weight:650;line-height:1.3}
-  .top h2{padding-inline:8px}
-  .week-title{display:flex;gap:4px;align-items:center;justify-content:center;padding-inline:4px}
-  .icon-button{width:48px;flex:none;border-radius:99px;display:grid;place-items:center}
-  .icon-button:disabled{background:none;color:#788278}
-  .date-strip{list-style:none;padding:6px 10px;margin:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--paper);border-bottom:1px solid var(--line)}
-  .date-strip li{display:grid;justify-items:center;gap:1px;min-width:0;font-size:.72em;color:var(--muted);padding:3px 0}
-  .date-strip .today{background:var(--selected);border-radius:8px;color:var(--ink);font-weight:700}
-  .numeral,.date-strip strong,.weeks button{font-family:Georgia,"Noto Serif",serif;font-variant-numeric:lining-nums tabular-nums}
-  .date-strip strong{font-size:1.24em;font-weight:650}
-  .screen{display:flex;flex-direction:column;min-width:0}
-  .content{padding:16px;display:flex;flex-direction:column;gap:12px}
-  .content h3{font-size:.94em;font-weight:650}
-  .paper,.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;min-width:0}
-  .stack{padding:14px;display:grid;gap:12px}
-  .entry{padding:12px;display:flex;width:100%;align-items:center;gap:10px;text-align:start;border-radius:8px;overflow-wrap:anywhere}
-  .entry+.entry{border-top:1px solid var(--line);border-radius:0 0 8px 8px}
-  .entry span{flex:1;min-width:0}
-  .entry small{display:block;font-size:.8em;color:var(--muted);margin-top:3px}
-  .entry .changed{color:var(--error);font-weight:650;margin-top:5px}
-  .panel{text-align:center;padding:22px 16px;display:grid;justify-items:center;gap:8px;overflow-wrap:anywhere}
-  .panel p{font-size:.88em;color:var(--muted)}
-  .panel.error h3,.error-text{color:var(--error)}
-  .error-text{font-size:.78em}
-  .primary,.outline,.plain{border-radius:12px;padding:7px 16px;font-weight:650}
-  .primary{background:var(--accent);color:white;width:100%}
-  .primary:not(:disabled):active{background:color-mix(in srgb,var(--accent) 86%,black)}
-  .primary[aria-busy=true]{background:var(--selected);color:var(--ink)}
-  .outline{border:1px solid var(--muted);color:var(--accent);background:var(--paper)}
-  .plain{color:var(--accent)}
-  .field{display:grid;gap:5px;font-size:.94em}
-  .field input{min-height:54px;width:100%;border:1px solid var(--muted);border-radius:12px;background:var(--field);padding:9px 12px}
-  .field input:focus{border-color:var(--accent);background:var(--paper)}
-  .field input[aria-invalid=true]{border-color:var(--error)}
-  .field input:disabled{opacity:.65}
-  .spinner{display:inline-block;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .75s linear infinite;vertical-align:-.13em;margin-inline-end:5px}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  .nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-height:76px;padding:5px 6px max(8px,env(safe-area-inset-bottom));gap:3px;border-top:1px solid var(--line);background:var(--paper)}
-  .nav button{padding:5px 1px;border-radius:12px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:.75em;color:var(--muted);line-height:1.2}
-  .nav .pill{display:grid;place-items:center;width:min(56px,100%);height:28px;border-radius:20px}
-  .nav [aria-current=page]{font-weight:700;color:var(--ink)}
-  .nav [aria-current=page] .pill{background:var(--selected)}
-  .switcher{position:fixed;z-index:1;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:#1d352b;color:white;border-radius:30px;padding:0 3px;box-shadow:0 6px 18px #121c1944;white-space:nowrap}
-  .switcher span{min-width:9em;text-align:center;font-size:.85rem}
-  .switcher button:focus-visible{outline-color:white;outline-offset:-4px}
-  .switcher button:not(:disabled):active{background:#385546}
-  dialog{max-width:min(420px,calc(100% - 32px));max-height:85dvh;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:24px;padding:20px;overflow:auto}
-  dialog::backdrop{background:#18251c80}
-  dialog h2{font-size:1.24em;line-height:1.35;margin-bottom:10px}
-  .dialog-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:14px}
-  .dialog-actions button{width:auto}
-  .weeks{display:grid;grid-template-columns:repeat(3,minmax(48px,1fr));gap:8px}
-  .weeks button{border-radius:8px;border:1px solid var(--line)}
-  .weeks button[aria-pressed=true]{color:white;background:var(--accent)}
-  html[data-variant=A] .device{background:var(--paper)}
-  html[data-variant=A] .paper,html[data-variant=A] .panel{border:0;border-radius:0}
-  html[data-variant=A] .content{padding:8px 16px}
-  html[data-variant=A] .panel{justify-items:start;text-align:start;padding:16px 0}
-  html[data-variant=A] .stack{padding:12px 0}
-  html[data-variant=A] .entry{padding-inline:0}
-  html[data-variant=C] .summary{background:var(--selected);padding:14px 16px;border-bottom:1px solid var(--line);display:grid;gap:7px}
-  html[data-variant=C] .content{padding-top:24px}
-  html[data-variant=C] .content .stack{border:0;background:none;padding:0}
-  html[data-variant=C] .dock{margin-top:auto;padding:10px 16px;background:var(--paper);border-top:1px solid var(--line)}
-  @media(max-width:760px){
-    .workspace{display:flex;flex-direction:column;gap:22px;width:min(100% - 24px,450px);padding-top:18px}
-    .review{width:100%}.review>p{max-width:none}.controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
-    .device{align-self:center;min-height:640px}
+  :root {
+    font-family: "Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif;
+    --ink:#243b35; --accent:#256455;
+    --surface:#faf8f3; --paper:#fffefa; --selection:#eaf1ec;
+    --muted:color-mix(in srgb,var(--ink) 78%,var(--paper));
+    --rule:color-mix(in srgb,var(--ink) 11%,var(--surface));
+    --outline:color-mix(in srgb,var(--ink) 16%,var(--surface));
+    --selection-line:color-mix(in srgb,var(--accent) 19%,var(--selection));
+    --canvas:color-mix(in srgb,var(--ink) 7%,var(--surface));
+    --weekend:color-mix(in srgb,var(--ink) 3%,var(--surface));
+    --number:Georgia,"Songti SC",SimSun,serif;
+    background:var(--canvas); color:var(--ink);
   }
-  @media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+  * { box-sizing:border-box; }
+  body { margin:0; }
+  button, a { -webkit-tap-highlight-color:transparent; }
+  button { font:inherit; cursor:pointer; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+  .intro { max-width:1248px; margin:0 auto; padding:24px 24px 14px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .intro h1 { margin:0 0 4px; font-size:19px; letter-spacing:-.035em; }
+  .intro p { margin:0; color:var(--muted); font-size:11px; }
+  .compare { min-height:40px; color:var(--accent); background:var(--paper); border:1px solid var(--rule); border-radius:9px; padding:0 10px; font-size:11px; white-space:nowrap; }
+  .gallery { width:min(100%,1248px); margin:0 auto 36px; padding:0 24px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:19px; }
+  .option { min-width:0; }
+  .notes { margin:12px 2px 0; display:grid; gap:5px; font-size:12px; line-height:1.5; color:var(--muted); }
+  .notes b { margin-right:6px; color:var(--ink); }
+  .label { padding:0 0 9px 2px; display:flex; justify-content:space-between; gap:8px; align-items:center; font-size:13px; font-weight:700; }
+  .label span { font-weight:400; font-size:11px; color:var(--muted); }
+  .phone {
+    background:var(--surface); color:var(--ink); border:1px solid var(--outline); border-radius:21px;
+    height:743px; display:flex; flex-direction:column; overflow:hidden;
+    box-shadow:0 9px 24px #252d280d;
+  }
+  .body { flex:1; min-height:0; overflow:auto; scrollbar-width:none; }
+  .body::-webkit-scrollbar { display:none; }
+  .appbar { display:flex; align-items:center; justify-content:space-between; padding:3px 12px 3px 19px; gap:8px; min-height:51px; border-bottom:1px solid var(--rule); }
+  .brand { display:flex; gap:7px; align-items:center; font-size:12px; font-weight:700; white-space:nowrap; }
+  .mark { width:20px; height:20px; display:grid; place-items:center; font-size:11px; border-radius:6px; background:var(--ink); color:var(--surface); }
+  .settings-button { flex:0 0 44px; height:44px; display:grid; place-items:center; color:var(--accent); background:transparent; border:0; border-radius:9px; }
+  .settings-button svg { width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.55; stroke-linecap:round; stroke-linejoin:round; }
+  .settings-button:hover { background:var(--selection); }
+  h2,h3,p { margin:0; }
+  .navigation { display:grid; grid-template-columns:repeat(4,1fr); min-height:58px; padding:7px 12px; background:var(--surface); border-top:1px solid var(--rule); }
+  .navigation span { display:grid; align-content:center; justify-items:center; gap:3px; font-size:10px; color:var(--muted); }
+  .navigation i { display:grid; place-items:center; width:39px; height:24px; border-radius:14px; font-style:normal; }
+  .navigation svg { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+  .navigation .active { color:var(--accent); font-weight:700; }
+  .navigation .active i { background:var(--selection); }
+  .a .hero { padding:13px 19px 18px; display:flex; justify-content:space-between; align-items:end; gap:8px; }
+  .a h2 { font-size:34px; line-height:1; letter-spacing:-.07em; }
+  .a .date-range { display:block; margin-top:9px; font-size:11px; color:var(--muted); }
+  .week-pill { margin-bottom:1px; display:inline-flex; gap:4px; align-items:baseline; border:1px solid var(--selection-line); background:var(--selection); color:var(--accent); padding:6px 9px; border-radius:8px; font-weight:700; font-size:11px; white-space:nowrap; }
+  .week-pill b { font-family:var(--number); font-size:17px; line-height:1; }
+  .week-row,.grid { display:grid; grid-template-columns:31px repeat(7,minmax(0,1fr)); margin-inline:12px; }
+  .week-row { border-bottom:1px solid var(--rule); padding:0 0 7px; }
+  .date { min-width:0; display:grid; justify-items:center; align-content:center; gap:3px; font-size:10px; color:var(--muted); }
+  .date strong { display:grid; place-items:center; width:23px; height:23px; font-family:var(--number); font-size:16px; font-variant-numeric:tabular-nums; color:var(--ink); }
+  .date.current strong { color:white; background:var(--accent); border-radius:50%; }
+   .track { grid-row:1/-1; border-left:1px solid var(--rule); position:relative; background:var(--paper); }
+  .track.current { background:var(--selection); }
+  .track.weekend { background:var(--weekend); }
+  .grid { --slot-height:39px; grid-template-rows:repeat(12,var(--slot-height)); }
+  .track::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(to bottom,transparent 0 calc(2 * var(--slot-height) - 1px),var(--rule) calc(2 * var(--slot-height) - 1px) calc(2 * var(--slot-height))); pointer-events:none; }
+  .slot { display:grid; justify-items:center; align-content:center; color:var(--muted); font-size:8px; font-variant-numeric:tabular-nums; }
+  .slot b { font-size:10px; color:var(--ink); }
+  .block { z-index:1; min-width:0; margin:2px 1px 2px 2px; border-radius:6px; padding:6px 3px; background:var(--tint); color:var(--event-ink); overflow:hidden; }
+  .block strong { font-size:10px; line-height:1.25; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .block small { margin-top:4px; display:block; font-size:8px; line-height:1.24; }
+  .blue { --tint:#e4ebf0; --event-ink:#344b5b; --dot:#6b8497; }
+  .teal { --tint:#e0eee5; --event-ink:#285849; --dot:#4b8a79; }
+  .sand { --tint:#f4eddd; --event-ink:#5f4a27; --dot:#a17c42; }
+  .rose { --tint:#f8e9e7; --event-ink:#843b3b; --dot:#b45551; }
+  .slate { --tint:#eaeae3; --event-ink:#47534b; --dot:#798777; }
+  .b .hero { padding:18px 19px 15px; display:flex; align-items:end; justify-content:space-between; gap:7px; }
+  .b h2 { font-family:var(--number); font-size:40px; font-weight:700; letter-spacing:-.075em; line-height:1; }
+  .b h2 em { font:700 17px/1 "Microsoft YaHei UI","PingFang SC",sans-serif; margin-left:5px; letter-spacing:0; }
+  .b .date-range { font-size:11px; color:var(--muted); padding-bottom:2px; white-space:nowrap; }
+  .week-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 13px 13px; }
+  .day-card { min-width:0; padding:10px 9px; border-radius:13px; border:1px solid var(--rule); background:var(--paper); }
+  .day-card.today { background:var(--selection); border-color:var(--selection-line); }
+  .day-card h3 { display:flex; align-items:baseline; justify-content:space-between; gap:3px; padding-bottom:6px; font-size:12px; }
+  .day-card h3 strong { font-family:var(--number); font-size:24px; line-height:.95; }
+  .day-card h3 span { color:var(--muted); font-size:10px; font-weight:400; }
+  .day-event { display:grid; grid-template-columns:28px minmax(0,1fr); gap:3px; padding:5px 0; align-items:baseline; border-top:1px solid var(--rule); font-size:11px; line-height:1.3; }
+  .day-event time { color:var(--muted); font:9px/1.2 ui-monospace,Consolas,monospace; }
+  .day-event b { font-weight:650; }
+  .day-event small { display:block; margin-top:2px; font-size:9px; color:var(--muted); }
+  .free { color:var(--muted); font-size:11px; padding:7px 0 3px; }
+  .c .hero { background:var(--selection); border:1px solid var(--selection-line); margin:10px 12px 9px; border-radius:13px; padding:13px 12px 10px; }
+  .c .hero-top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:0 3px 10px; }
+  .c h2 { font-size:18px; line-height:1; letter-spacing:-.05em; white-space:nowrap; }
+  .c h2 b { font-family:var(--number); font-size:30px; line-height:1; }
+  .c .date-range { font-size:10px; color:var(--muted); white-space:nowrap; }
+  .c .ticker { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-top:1px solid var(--selection-line); padding-top:7px; }
+  .agenda { padding:0 14px 12px; }
+  .agenda-day { display:grid; grid-template-columns:43px minmax(0,1fr); gap:8px; border-bottom:1px solid var(--rule); padding:9px 0; }
+  .agenda-day h3 { display:grid; align-content:start; gap:2px; font-size:10px; color:var(--muted); padding-left:4px; }
+  .agenda-day h3 b { font-family:var(--number); font-size:25px; color:var(--ink); font-variant-numeric:tabular-nums; line-height:1; letter-spacing:-.05em; }
+  .agenda-day:first-child h3 b { color:var(--accent); }
+  .agenda-events { min-width:0; }
+  .agenda-event { display:grid; grid-template-columns:35px minmax(0,1fr); gap:8px; align-items:baseline; padding:4px 0; font-size:12px; line-height:1.25; }
+  .agenda-event time { font:10px/1.2 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; color:var(--muted); }
+  .agenda-event .event-name { border-left:2px solid var(--dot); min-width:0; padding-left:7px; display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 7px; }
+  .agenda-event b { font-weight:650; }
+  .agenda-event small { color:var(--muted); font-size:9px; }
+  .layout-settings {
+    width:min(calc(100% - 26px),410px); max-height:calc(100dvh - 32px); overflow:auto;
+    padding:18px; border:1px solid var(--selection-line); border-radius:19px;
+    color:var(--ink); background:var(--surface); box-shadow:0 16px 44px #26382b25;
+  }
+  .layout-settings::backdrop { background:color-mix(in srgb,var(--ink) 33%,transparent); }
+  .settings-head { display:flex; justify-content:space-between; align-items:center; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--rule); }
+  .settings-head h2 { font-size:21px; letter-spacing:-.035em; }
+  .done { min-height:44px; padding:0 11px; background:var(--selection); color:var(--accent); font-size:12px; font-weight:700; border:1px solid var(--selection-line); border-radius:8px; }
+  fieldset { margin:14px 0 0; border:0; padding:0; min-width:0; }
+  legend { margin:0 0 6px; padding:0; font-size:13px; font-weight:700; }
+  .layout-options { display:grid; gap:7px; }
+  .layout-option { min-height:63px; display:grid; grid-template-columns:42px minmax(0,1fr) 20px; gap:10px; align-items:center; cursor:pointer; padding:8px; border:1px solid var(--rule); border-radius:9px; background:var(--paper); }
+  .layout-option:has(input:checked) { background:var(--selection); border-color:var(--selection-line); }
+  .layout-option svg { width:34px; height:34px; justify-self:center; color:var(--accent); fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+  .layout-option strong { display:block; font-size:13px; }
+  .layout-option small { display:block; margin-top:3px; color:var(--muted); font-size:11px; line-height:1.35; }
+  .layout-option input { width:17px; height:17px; margin:0; accent-color:var(--accent); cursor:pointer; }
+  .palette-field { margin-top:17px; }
+  .palette-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .palette-option { position:relative; min-height:56px; display:grid; justify-items:center; align-content:center; gap:4px; padding:3px 1px; border-radius:9px; border:1px solid var(--rule); background:var(--paper); cursor:pointer; }
+  .palette-option:has(input:checked) { background:var(--selection); border-color:var(--accent); }
+  .palette-option:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:1px; }
+  .palette-option input { position:absolute; width:1px; height:1px; opacity:0; }
+  .swatch { position:relative; width:28px; height:23px; border-radius:6px; background:var(--sample-wash); border:1px solid color-mix(in srgb,var(--sample-accent) 24%,var(--sample-wash)); }
+  .swatch::before { content:""; position:absolute; inset:3px auto auto 6px; width:14px; height:14px; border-radius:50%; background:var(--sample-accent); }
+  .palette-option:has(input:checked) .swatch::after { content:"✓"; position:absolute; inset:3px 0 0; text-align:center; color:white; font:700 10px/14px sans-serif; }
+  .palette-name { font-size:11px; line-height:1.18; white-space:nowrap; }
+  body[data-single=true] .gallery { width:min(100%,459px); grid-template-columns:minmax(0,1fr); }
+  body[data-single=true] .intro { width:min(100%,459px); }
+  .option[hidden] { display:none; }
+  @media (max-width:930px) { .compare { display:none; } }
+  @media (max-width:480px) {
+    .intro { padding:12px 11px 9px; }
+    .intro h1 { font-size:15px; }
+    .intro p { font-size:10px; }
+    .gallery { padding:0 9px; margin-bottom:25px; }
+    .phone { height:724px; border-radius:16px; }
+    .label { font-size:12px; padding-bottom:6px; }
+    .grid { --slot-height:37px; }
+    .layout-settings { margin:auto auto 0; width:min(100%,427px); border-radius:19px 19px 0 0; }
+  }
+
+  body { padding-bottom:72px; }
+  .intro p { font-size:12px; }
+  .review-links { display:flex; gap:6px; }
+  #review-toggle { min-height:44px; padding:0 9px; border:1px solid var(--outline); border-radius:9px; background:var(--paper); color:var(--accent); font-size:12px; white-space:nowrap; }
+  @media (max-width:480px) { .phone { height:clamp(500px,calc(100dvh - 145px),724px); } }
+  .phone .navigation button { display:grid; align-content:center; justify-items:center; gap:3px; font-size:10px; color:var(--muted); min-height:48px; min-width:0; border:0; border-radius:9px; padding:0; background:transparent; }
+  .phone .navigation button.active { color:var(--accent); font-weight:700; }
+  .phone button:active { background:color-mix(in srgb,var(--accent) 16%,var(--paper)); }
+  .wheel { position:fixed; z-index:2; bottom:max(10px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:6px; padding:0 4px; min-width:218px; border:1px solid var(--ink); border-radius:30px; background:var(--ink); color:var(--paper); }
+  .wheel output { flex:1; text-align:center; font-size:13px; white-space:nowrap; }
+  .wheel button { border:0; border-radius:30px; background:transparent; color:inherit; width:48px; height:48px; }
+  .wheel button:focus-visible { outline-color:var(--paper); outline-offset:-4px; }
+  .wheel svg { vertical-align:middle; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; }
+  .review { width:min(calc(100% - 24px),411px); margin:0 auto 12px; font-size:13px; }
+  .review summary { cursor:pointer; min-height:44px; padding:11px 3px; color:var(--accent); }
+  .review-controls { display:grid; gap:8px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .review-controls label { display:grid; gap:3px; }
+  .review-controls select { width:100%; min-height:44px; font:inherit; color:var(--ink); border:1px solid var(--outline); border-radius:8px; background:var(--paper); }
+  .week-picker { font:inherit; color:inherit; background:transparent; border:0; padding:0; min-height:48px; text-align:start; }
+  button.week-pill { min-height:44px; }
+  .sample-screen { margin:10px 12px; }
+  .sample-card { display:grid; gap:8px; padding:14px; margin-bottom:9px; background:var(--paper); border:1px solid var(--rule); border-radius:12px; font-size:1rem; }
+  .sample-card p, .sample-card label { line-height:1.55; }
+  .sample-card h3 { font-size:1.08em; }
+  .sample-card button, .sample-card input, #sample-dialog button { min-height:48px; padding:7px 12px; border:1px solid var(--outline); border-radius:9px; font:inherit; color:var(--ink); background:var(--paper); }
+  .sample-card button.primary { background:var(--accent); color:white; }
+  .sample-card button:disabled, .sample-card input:disabled { opacity:.58; }
+  .sample-card .error, .sample-card [aria-invalid=true] { color:#8e2d28; }
+  .sample-card input { display:block; width:100%; margin-top:4px; }
+  .week-list { display:flex; flex-wrap:wrap; gap:8px; margin-block:12px; }
+  #sample-dialog button[aria-pressed=true] { background:var(--accent); color:white; }
+  .sample-screen[hidden], .layout-demo[hidden] { display:none; }
+  .phone[data-narrow=true] { width:min(100%,320px); margin-inline:auto; }
+  .phone[data-large=true] :is(.a h2, .b h2) { font-size:40px; }
+  .phone[data-large=true] :is(.sample-screen, .sample-card, .review-state) { font-size:1.22rem; }
+  .phone[data-large=true] .brand, .phone[data-large=true] .navigation button { font-size:16px; }
+  .phone[data-large=true] .date strong { font-size:19px; }
+  .phone[data-large=true] .date { font-size:12px; }
+  .phone[data-large=true] :is(.date-range,.week-pill) { font-size:13px; }
+  .phone[data-large=true] :is(.block strong,.block small) { font-size:11px; }
+  .phone[data-large=true] .grid { --slot-height:45px; }
 </style>
-<main class="workspace">
-  <section class="review" aria-labelledby="review-title">
-    <h1 id="review-title">B 版原生外壳</h1>
-    <p>#34 验收原型。用样例比较顶栏、底栏、表单和反馈。B 对应本次 Compose 实现。</p>
-    <div class="controls">
-      <label>示例状态
-        <select id="scenario">
-          <option value="normal">常态</option><option value="form">表单与焦点</option><option value="disabled">禁用</option>
-          <option value="loading">加载</option><option value="error">错误与重试</option><option value="success">成功反馈</option><option value="empty">空状态</option><option value="dialog">确认弹窗</option>
-        </select>
-      </label>
-      <label>屏宽
-        <select id="width"><option value="regular">常规 · 405</option><option value="narrow">窄屏 · 320</option></select>
-      </label>
-      <label>字体
-        <select id="scale"><option value="normal">标准</option><option value="large">放大</option></select>
-      </label>
-      <label>配色
-        <select id="palette"><option value="forest">墨绿</option><option value="mist">雾蓝</option><option value="clay">陶橙</option></select>
-      </label>
-    </div>
-    <output id="current" aria-live="polite"></output>
-  </section>
-  <section class="device" id="device" aria-label="软协课表预览"></section>
-</main>
-<nav class="switcher" aria-label="原型结构对照">
-  <button class="icon-button" id="previous" aria-label="上一个版本"></button>
-  <span id="variant-label"></span>
-  <button class="icon-button" id="next" aria-label="下一个版本"></button>
+</head>
+<body>
+<header class="intro">
+  <div><h1>软协课表 · #34 B 版验收</h1><p>示例课表 · 点齿轮选择配色</p></div>
+  <div class="review-links">
+    <button id="review-toggle" type="button">组件状态</button>
+    <button id="compare" class="compare" type="button" aria-pressed="false">并排比较</button>
+  </div>
+</header>
+<main class="gallery" id="gallery" aria-label="周课表原型"></main>
+<details class="review" id="component-review">
+  <summary>检查共享组件状态</summary>
+  <div class="review-controls">
+    <label>状态<select id="scenario"><option value="normal">常态</option><option value="form">表单</option><option value="error">错误</option><option value="loading">加载</option><option value="disabled">禁用</option><option value="empty">空状态</option><option value="confirm">确认弹窗</option></select></label>
+    <label>屏宽<select id="screen-width"><option value="regular">常规</option><option value="narrow">320 窄屏</option></select></label>
+    <label>字体<select id="font-scale"><option value="regular">默认</option><option value="large">放大</option></select></label>
+  </div>
+</details>
+<nav class="wheel" aria-label="切换课表排版">
+  <button id="previous" aria-label="上一个排版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
+  <output id="variant-name"></output>
+  <button id="next" aria-label="下一个排版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
 </nav>
-<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<dialog id="sample-dialog" class="layout-settings" aria-labelledby="sample-dialog-title"></dialog>
+<dialog class="layout-settings" id="settings" aria-labelledby="settings-title">
+  <form method="dialog">
+    <div class="settings-head"><h2 id="settings-title">课表设置</h2><button type="submit" class="done">完成</button></div>
+    <fieldset>
+      <legend>课表布局</legend>
+      <div class="layout-options" id="layout-options"></div>
+    </fieldset>
+    <fieldset class="palette-field">
+      <legend>主体配色</legend>
+      <div class="palette-options" id="palette-options"></div>
+    </fieldset>
+  </form>
+</dialog>
 <script>
-  const $ = id => document.getElementById(id);
-  const icons = {"Back": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M20 12H4M10 6L4 12L10 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ArrowRight": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 12H20M14 6L20 12L14 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Share": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 12V17A3 3 0 0 0 11 20H18A3 3 0 0 0 21 17V12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M3 12C3 7 7 6 12 6H15M11 2L15 6L11 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Settings": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 7H7M12 7H20M4 17H12M17 17H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M7 7A2.5 2.5 0 1 0 12 7A2.5 2.5 0 1 0 7 7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M12 17A2.5 2.5 0 1 0 17 17A2.5 2.5 0 1 0 12 17Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "DropDown": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 9.5L12 14.5L17 9.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Calendar": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 3V6M16 3V6M4 9H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 13H8.1M12 13H12.1M16 13H16.1M8 17H8.1M12 17H12.1M16 17H16.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "CalendarFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z M6 8H18V9.5H6Z M7 12H9V14H7Z M11 12H13V14H11Z M15 12H17V14H15Z M7 16H9V18H7Z M11 16H13V18H11Z M15 16H17V18H15Z\" fill=\"currentColor\" fill-rule=\"evenodd\"/><path d=\"M8 3V5.5M16 3V5.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Schedule": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 3V6M16 3V6M4 9H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 12.5V17M12 12.5H16M12 16.5H16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ScheduleFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M7 4.5H17A3 3 0 0 1 20 7.5V18A3 3 0 0 1 17 21H7A3 3 0 0 1 4 18V7.5A3 3 0 0 1 7 4.5Z M6 8H18V9.5H6Z M7 12H9V17.5H7Z M11.5 12H17V14H11.5Z M11.5 15.5H17V17.5H11.5Z\" fill=\"currentColor\" fill-rule=\"evenodd\"/><path d=\"M8 3V5.5M16 3V5.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Grades": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 4V18A2 2 0 0 0 6 20H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M8 15V12M13 15V8M18 15V4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "GradesFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6.7 12A1.3 1.3 0 0 1 9.3 12V15A1.3 1.3 0 0 1 6.7 15Z\" fill=\"currentColor\"/><path d=\"M11.7 8A1.3 1.3 0 0 1 14.3 8V15A1.3 1.3 0 0 1 11.7 15Z\" fill=\"currentColor\"/><path d=\"M16.7 4A1.3 1.3 0 0 1 19.3 4V15A1.3 1.3 0 0 1 16.7 15Z\" fill=\"currentColor\"/><path d=\"M4 4V18A2 2 0 0 0 6 20H20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "Profile": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8.5 7.5A3.5 3.5 0 1 0 15.5 7.5A3.5 3.5 0 1 0 8.5 7.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M5 20V18.5A4.5 4.5 0 0 1 9.5 14H14.5A4.5 4.5 0 0 1 19 18.5V20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ProfileFilled": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 7.5A4 4 0 1 0 16 7.5A4 4 0 1 0 8 7.5Z\" fill=\"currentColor\"/><path d=\"M4.5 20V18.5A5 5 0 0 1 9.5 13.5H14.5A5 5 0 0 1 19.5 18.5V20A1 1 0 0 1 18.5 21H5.5A1 1 0 0 1 4.5 20Z\" fill=\"currentColor\"/></svg>", "Palette": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 3A9 9 0 1 0 12 21H13A2 2 0 0 0 14.5 17.5A2 2 0 0 1 16 14H18A3 3 0 0 0 21 11C21 6.5 17 3 12 3Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M7 10H7.1M10 6.5H10.1M15 6.5H15.1M6.5 14.5H6.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "ChevronRight": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M9.5 6.5L15 12L9.5 17.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"};
-  const icon = name => icons[name] || "";
-  const variants = { A: "平铺列表", B: "原生外壳", C: "状态优先" };
-  const tabs = { Calendar: "日历", Schedule: "课表", Grades: "成绩", Profile: "我的" };
-  const query = new URLSearchParams(location.search);
-  const state = { variant: Object.hasOwn(variants, query.get("variant")) ? query.get("variant") : "B",
-    tab: "Schedule", mode: "normal", week: 15, value: "" };
-  const theme = {
-    forest: ["#faf8f3","#fffefa","#243b35","#4d625a","#256455","#eaf1ec"],
-    mist: ["#f5f7fb","#fdfdff","#2c3a4b","#506176","#416187","#e7eef8"],
-    clay: ["#fbf7f1","#fffdf9","#44372d","#65574b","#865338","#f4e9dc"]
+  // 可丢弃的课表设置原型。布局与配色独立选择，视觉规则沿用 B 版。
+  const days = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const times = ["08:00","08:55","10:00","10:55","12:00","13:55","14:50","15:45","16:50","17:45","19:00","19:55"];
+  const entries = [
+    [0,1,2,"数据结构","博文楼 402","blue"], [0,4,2,"大学英语","博文楼 203","teal"],
+    [0,7,2,"思想道德与法治","逸夫楼 108","slate"], [1,3,2,"离散数学","博文楼 302","sand"],
+    [1,6,2,"体育","东区田径场","teal"], [1,10,2,"数据库原理","博文楼 309","blue"],
+    [2,1,2,"高等数学","逸夫楼 210","sand"], [2,5,2,"数据结构","博文楼 402","blue"],
+    [2,10,2,"大学生职业发展","逸夫楼 102","slate"], [3,3,2,"计算机组成原理","实验楼 305","rose"],
+    [3,8,2,"计算机网络","博文楼 506","teal"], [4,1,2,"大学英语","博文楼 203","teal"],
+    [4,6,3,"软件工程实践","实验楼 504","blue"], [5,5,2,"程序设计实训","实验楼 206","blue"]
+  ].map(([day, period, span, title, room, tone]) => ({day, period, span, title, room, tone}));
+  const variants = [
+    {key:"A", name:"七列周表", focus:"节次与空档", hint:"按节次对照整周与空档", layout:"上方放周次和日期，下面按星期分七列，左侧节次贯穿全周。", style:"近白底、浅色今日列，课程块沿用低饱和色。", tradeoff:"一眼看出空档，长课名在窄列里需要折行。"},
+    {key:"B", name:"双栏周卡", focus:"按天看课", hint:"每天一张卡，按两列浏览", layout:"上方放周次，下方两列排每日卡片，课程按时间逐行列出。", style:"纸白卡片搭配衬线日期数字，今天的卡片用主题的浅底色。", tradeoff:"课名和教室更容易读，跨天找同一节次需要来回看。"},
+    {key:"C", name:"日期轴周程", focus:"顺着时间读", hint:"按日期纵向浏览上课安排", layout:"上方集中展示周次和七天日期，下方按日纵排，左侧日期、右侧课程。", style:"浅色周次区、近白正文，细彩线帮助区分课程。", tradeoff:"顺着日期查课很自然，横向比空档更慢。"}
+  ];
+  const icons = {
+    calendar:'<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 11h16"/>',
+    schedule:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 10v10m5-10v10"/>',
+    grades:'<path d="M5 5v14h15M9 15v-3m4 3V8m4 7v-5"/>',
+    profile:'<circle cx="12" cy="8" r="3"/><path d="M5.5 20v-2a4.5 4.5 0 0 1 4.5-4.5h4a4.5 4.5 0 0 1 4.5 4.5v2"/>'
   };
-  const device = $("device"), dialog = $("dialog");
-  function button(action, label, glyph, isDisabled = false) {
-    return '<button class="icon-button" data-action="' + action + '" aria-label="' + label + '"' +
-      (isDisabled ? " disabled" : "") + ">" + icon(glyph) + "</button>";
+  const nav = '<nav class="navigation" aria-label="底栏示意">' +
+    [["日历","calendar"],["课表","schedule"],["成绩","grades"],["我的","profile"]].map(([name, icon]) =>
+      '<button type="button" data-tab="' + icon + '"><i><svg viewBox="0 0 24 24" aria-hidden="true">' + icons[icon] + '</svg></i>' + name + '</button>'
+    ).join("") + '</nav>';
+  const appbar = '<div class="appbar"><span class="brand"><i class="mark" aria-hidden="true">课</i>软协课表</span><button class="settings-button" type="button" aria-label="课表设置" title="课表设置" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.5 2 .9 2.3-1.2 2 3.5-1.8 1.8.2 2.2 1.8 1.8-2 3.5-2.3-1.2-2.2.9-.6 2.5h-4l-.6-2.5-2-.9-2.3 1.2-2-3.5 1.8-1.8-.2-2.2L3 8.7l2-3.5 2.3 1.2 2.1-.9z"/><circle cx="12" cy="12" r="2.8"/></svg></button></div>';
+  const dates = days.map((day,index) => '<span class="date' + (index === 0 ? " current" : "") + '"><span>' + day + '</span><strong data-day="' + index + '">' + (index + 7) + '</strong></span>').join("");
+  const byDay = day => entries.filter(course => course.day === day);
+  const time = course => times[course.period - 1];
+
+  function weekGrid() {
+    const tracks = days.map((day,index) => '<i class="track' + (index === 0 ? " current" : index > 4 ? " weekend" : "") + '" style="grid-column:' + (index + 2) + '"></i>').join("");
+    const slots = times.map((start,index) => '<span class="slot" style="grid-area:' + (index+1) + '/1"><b>' + (index+1) + '</b>' + start + '</span>').join("");
+    const blocks = entries.map(course => '<div class="block ' + course.tone + '" style="grid-area:' + course.period + '/' + (course.day+2) + '/span ' + course.span + '"><strong>' + course.title + '</strong><small>' + course.room + '</small></div>').join("");
+    return '<header class="hero"><div><h2>课表</h2><span class="date-range">12 月 7 日 — 13 日</span></div><button type="button" class="week-pill" data-sample="week" aria-label="选择教学周">第 <b data-week>15</b> 周</button></header>' +
+      '<div class="week-row"><span></span>' + dates + '</div><div class="grid">' + tracks + slots + blocks + '</div>';
   }
-  function header(inForm) {
-    if (inForm) return '<header class="top">' + button("back", "返回", "Back") + "<h2>账号表单</h2></header>";
-    if (state.tab !== "Schedule") return '<header class="top"><h2>' + tabs[state.tab] + "</h2></header>";
-    return '<header class="top">' + button("share", "分享课表", "Share", true) +
-      '<button class="week-title" data-action="weeks" aria-label="选择教学周">第 <span class="numeral">' +
-      state.week + "</span> 周 " + icon("DropDown") + "</button>" +
-      button("form", "课表设置", "Settings") + "</header>";
+
+  function weekCards() {
+    const cards = days.map((day,index) => {
+      const events = byDay(index).map(course => '<div class="day-event"><time>' + time(course) + '</time><div><b>' + course.title + '</b><small>' + course.room + '</small></div></div>').join("");
+      return '<section class="day-card' + (index === 0 ? ' today' : '') + '"><h3><strong data-day="' + index + '">' + (index+7) + '</strong><span>' + day + '</span></h3>' + (events || '<p class="free">无课</p>') + '</section>';
+    }).join("");
+    return '<header class="hero"><h2><button type="button" class="week-picker" data-sample="week" aria-label="选择教学周"><span data-week>15</span><em>教学周</em></button></h2><span class="date-range">12 月 7 日 — 13 日</span></header><div class="week-cards">' + cards + '</div>';
   }
-  function dates() {
-    const names = ["一","二","三","四","五","六","日"];
-    return '<ol class="date-strip" aria-label="本周日期">' + names.map((name,i) => {
-      const day = new Date(Date.UTC(2026,11,7+i+(state.week-15)*7));
-      const today = day.getUTCDate() === 8 && state.week === 15;
-      return '<li' + (today ? ' class="today" aria-current="date"' : '') + '><span>周' + name +
-        '</span><strong>' + day.getUTCDate() + '</strong></li>';
-    }).join("") + "</ol>";
+
+  function agendaWeek() {
+    const sections = days.map((day,index) => {
+      const events = byDay(index).map(course => '<div class="agenda-event ' + course.tone + '"><time>' + time(course) + '</time><div class="event-name"><b>' + course.title + '</b><small>' + course.room + '</small></div></div>').join("");
+      return '<section class="agenda-day"><h3><b data-day="' + index + '">' + (index+7) + '</b>' + day + '</h3><div class="agenda-events">' + (events || '<p class="free">无课</p>') + '</div></section>';
+    }).join("");
+    return '<header class="hero"><div class="hero-top"><h2><button type="button" class="week-picker" data-sample="week" aria-label="选择教学周">第 <b data-week>15</b> 周</button></h2><span class="date-range">12 月 7 日 — 13 日</span></div><div class="ticker">' + dates + '</div></header><div class="agenda">' + sections + '</div>';
   }
-  function row(label, detail, action, glyph, changed = false) {
-    return '<button class="entry" data-action="' + action + '">' + icon(glyph) +
-      "<span>" + label + (detail ? "<small>" + detail + "</small>" : "") +
-      (changed ? '<small class="changed">已调课</small>' : '') + '</span>' + icon("ChevronRight") + "</button>";
+
+  const previews = [weekGrid(), weekCards(), agendaWeek()];
+  document.querySelector("#gallery").innerHTML = variants.map(({key,name,focus,layout,style,tradeoff}, index) =>
+    '<article class="option" data-variant="' + key + '"><div class="label">' + key + ' · ' + name + '<span>' + focus + '</span></div>' +
+      '<div class="phone ' + key.toLowerCase() + '"><div class="body">' + appbar + '<div class="layout-demo">' + previews[index] + '</div><section class="sample-screen" hidden></section></div>' + nav + '</div><section class="notes" aria-label="方案说明"><p><b>排版</b>' + layout + '</p><p><b>风格</b>' + style + '</p><p><b>取舍</b>' + tradeoff + '</p></section></article>'
+  ).join("");
+
+  const layoutMarks = {
+    A:'<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M2.5 9h19M8.8 9v11m6.4-11v11M2.5 14.5h19"/>',
+    B:'<rect x="3" y="4" width="7" height="6" rx="1.4"/><rect x="14" y="4" width="7" height="6" rx="1.4"/><rect x="3" y="14" width="7" height="6" rx="1.4"/><rect x="14" y="14" width="7" height="6" rx="1.4"/>',
+    C:'<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'
+  };
+  document.querySelector("#layout-options").innerHTML = variants.map(({key,name,hint}) =>
+    '<label class="layout-option"><svg viewBox="0 0 24 24" aria-hidden="true">' + layoutMarks[key] +
+    '</svg><span><strong>' + name + '</strong><small>' + hint + '</small></span>' +
+    '<input type="radio" name="layout" value="' + key + '"></label>'
+  ).join("");
+
+  const palettes = [
+    {key:"forest", name:"墨绿", accent:"#256455", surface:"#faf8f3", paper:"#fffefa", ink:"#243b35", selection:"#eaf1ec"},
+    {key:"moss", name:"苔绿", accent:"#5e6535", surface:"#faf8f0", paper:"#fefdf8", ink:"#383c2c", selection:"#eef0e1"},
+    {key:"teal", name:"松石", accent:"#2b6470", surface:"#f5f9f7", paper:"#fcfefd", ink:"#283c40", selection:"#e4efee"},
+    {key:"mist", name:"雾蓝", accent:"#416187", surface:"#f5f7fb", paper:"#fdfdff", ink:"#2c3a4b", selection:"#e7eef8"},
+    {key:"iris", name:"灰紫", accent:"#655679", surface:"#f8f6fa", paper:"#fefcff", ink:"#3b3345", selection:"#eee9f3"},
+    {key:"berry", name:"烟粉", accent:"#825370", surface:"#fbf6f8", paper:"#fffcfd", ink:"#463541", selection:"#f4e9f0"},
+    {key:"clay", name:"陶橙", accent:"#865338", surface:"#fbf7f1", paper:"#fffdf9", ink:"#44372d", selection:"#f4e9dc"},
+    {key:"amber", name:"琥珀", accent:"#765923", surface:"#faf7f0", paper:"#fffdf8", ink:"#423a29", selection:"#f2ead7"}
+  ];
+  document.querySelector("#palette-options").innerHTML = palettes.map(({key,name,accent,selection}) =>
+    '<label class="palette-option" style="--sample-accent:' + accent + ';--sample-wash:' + selection +
+    '"><input type="radio" name="palette" value="' + key + '"><i class="swatch" aria-hidden="true"></i>' +
+    '<span class="palette-name">' + name + '</span></label>'
+  ).join("");
+
+  const options = [...document.querySelectorAll("[data-variant]")];
+  const inputs = [...document.querySelectorAll('input[name="layout"]')];
+  const paletteInputs = [...document.querySelectorAll('input[name="palette"]')];
+  const settings = document.querySelector("#settings");
+  const compare = document.querySelector("#compare");
+  const compact = matchMedia("(max-width: 930px)");
+  const params = new URL(location.href).searchParams;
+  const initial = params.get("variant");
+  let selected = variants.some(variant => variant.key === initial) ? initial : "A";
+  let comparing = params.get("view") === "compare";
+  let settingsFrom = selected;
+  let palette = palettes.find(item => item.key === params.get("theme")) ?? palettes[0];
+
+  function renderPalette() {
+    for (const role of ["accent", "surface", "paper", "ink", "selection"]) {
+      document.documentElement.style.setProperty("--" + role, palette[role]);
+    }
+    paletteInputs.forEach(input => { input.checked = input.value === palette.key; });
   }
-  function entries() {
-    if (state.tab === "Profile") return row("账号表单","", "form", "Profile") +
-      row("恢复默认外观","", "confirm", "Palette");
-    if (state.tab === "Grades") return row("数据结构","本学期 · 样例", "details", "Grades");
-    return row("数据结构","08:00–09:35 · 博文楼 402", "details", "Schedule") +
-      row("计算机组成原理","10:00–11:35 · 实验楼 305", "details", "Schedule", true);
-  }
-  function panel(title, detail, kind) {
-    return '<section class="panel ' + kind + '" role="status">' +
-      (kind === "loading" ? '<span class="spinner" aria-hidden="true"></span>' : "") +
-      "<h3>" + title + "</h3>" + (detail ? "<p>" + detail + "</p>" : "") +
-      (kind === "error" ? '<button class="outline" data-action="retry">重试</button>' : "") + "</section>";
-  }
-  function formFields() {
-    const error = state.mode === "form-error", disabled = ["disabled","form-loading"].includes(state.mode);
-    return '<div class="field"><label for="student">学号</label><input id="student" autocomplete="off" ' +
-      (error ? 'aria-invalid="true" aria-describedby="field-error" ' : "") + (disabled ? "disabled " : "") +
-      'placeholder="输入样例学号">' + (error ? '<p class="error-text" id="field-error" role="status">请输入学号后重试</p>' : "") + "</div>";
-  }
-  function formAction() {
-    const busy = state.mode === "form-loading", disabled = busy || state.mode === "disabled";
-    return '<button class="primary" type="submit"' + (disabled ? " disabled" : "") +
-      (busy ? ' aria-busy="true"><span class="spinner" aria-hidden="true"></span>正在验证' : ">继续") + "</button>";
-  }
-  function normalBody() {
-    if (state.mode === "empty") return panel("当天无课", "", "empty");
-    if (state.mode === "success") return panel("验证成功", "示例学号已验证", "success");
-    if (state.mode === "loading") return panel("正在加载…", "", "loading");
-    if (state.mode === "error") return panel("暂时无法加载", "请稍后重试", "error");
-    const group = '<div class="paper">' + entries() + "</div>";
-    if (state.variant === "A") return group + (state.tab === "Schedule" ? '<p>周二 · 2 项课程</p>' : "");
-    return (state.tab === "Schedule" ? "<h3>周二 · 2 项课程</h3>" : "") + group;
-  }
+
   function render() {
-    const inForm = ["form","form-error","form-loading","disabled"].includes(state.mode);
-    const isC = state.variant === "C";
-    document.documentElement.dataset.variant = state.variant;
-    document.body.style.setProperty("color", "var(--ink)");
-    const props = ["--bg","--paper","--ink","--muted","--accent","--selected"];
-    theme[$("palette").value].forEach((value,i) => document.documentElement.style.setProperty(props[i],value));
-    device.classList.toggle("narrow", $("width").value === "narrow");
-    device.classList.toggle("large-text", $("scale").value === "large");
-    const dateMarkup = !inForm && state.tab === "Schedule" ? dates() : "";
-    const status = !inForm && isC ? '<div class="summary"><h3>' + (state.tab === "Schedule" ? "本周安排" : tabs[state.tab]) + '</h3>' +
-      (state.mode === "normal" ? "<p>12 月 8 日 · 周二</p>" : "") + "</div>" : "";
-    const form = '<form id="sample-form" class="screen"><div class="content"><div class="paper stack">' + formFields() +
-      (isC ? "" : formAction()) + '</div></div>' + (isC ? '<div class="dock">' + formAction() + '</div>' : "") + "</form>";
-    const nav = '<nav class="nav" aria-label="底栏">' + Object.entries(tabs).map(([key,label]) =>
-      '<button data-tab="' + key + '"' + (state.tab === key ? ' aria-current="page"' : "") +
-      '><span class="pill">' + icon(key + (state.tab === key ? "Filled" : "")) + "</span>" + label + "</button>").join("") + "</nav>";
-    device.innerHTML = header(inForm) + (inForm ? form : '<div class="screen">' + status + dateMarkup +
-      '<div class="content">' + normalBody() + "</div></div>") + nav;
-    if ($("student")) $("student").value = state.value;
-    $("variant-label").textContent = state.variant + " · " + variants[state.variant];
-    report();
+    const showAll = comparing && !compact.matches;
+    document.body.dataset.single = String(!showAll);
+    options.forEach(option => { option.hidden = !showAll && option.dataset.variant !== selected; });
+    inputs.forEach(input => { input.checked = input.value === selected; });
+    compare.setAttribute("aria-pressed", String(showAll));
+    compare.textContent = showAll ? "返回当前布局" : "并排比较";
+    renderReview();
   }
-  function report() {
-    const label = {normal:"常态",form:"表单","form-error":"字段错误","form-loading":"正在验证",disabled:"禁用",
-      loading:"加载",error:"错误",success:"成功",empty:"空状态",dialog:"确认弹窗"};
-    $("current").textContent = [state.variant, tabs[state.tab], label[state.mode], "第 " + state.week + " 周",
-      $("width").selectedOptions[0].text, $("scale").selectedOptions[0].text, $("palette").selectedOptions[0].text].join(" · ");
-  }
-  function setVariant(offset) {
-    const options = Object.keys(variants);
-    state.variant = options[(options.indexOf(state.variant) + offset + options.length) % options.length];
+
+  function syncUrl() {
     const url = new URL(location.href);
-    url.searchParams.set("variant", state.variant);
+    url.searchParams.set("variant", selected);
+    if (comparing) url.searchParams.set("view", "compare");
+    else url.searchParams.delete("view");
+    if (palette !== palettes[0]) url.searchParams.set("theme", palette.key);
+    else url.searchParams.delete("theme");
     history.replaceState(null, "", url);
+  }
+
+  options.forEach(option => {
+    option.querySelector(".settings-button").onclick = () => {
+      settingsFrom = option.dataset.variant;
+      inputs.forEach(input => { input.checked = input.value === settingsFrom; });
+      settings.showModal();
+    };
+  });
+
+  inputs.forEach(input => {
+    input.onchange = () => {
+      if (!input.checked) return;
+      selected = input.value;
+      settingsFrom = selected;
+      comparing = false;
+      syncUrl();
+      render();
+    };
+  });
+
+  paletteInputs.forEach(input => {
+    input.onchange = () => {
+      if (!input.checked) return;
+      palette = palettes.find(item => item.key === input.value);
+      renderPalette();
+      syncUrl();
+    };
+  });
+
+  settings.addEventListener("close", () => {
+    const option = options.find(item => item.dataset.variant === settingsFrom && !item.hidden);
+    option?.querySelector(".settings-button").focus();
+  });
+
+  compare.onclick = () => {
+    comparing = !comparing;
+    syncUrl();
+    render();
+  };
+
+  const scenario = document.querySelector("#scenario");
+  const sampleDialog = document.querySelector("#sample-dialog");
+  let tab = "schedule";
+  let week = 15;
+
+  function showSampleDialog(kind) {
+    const pick = kind === "week";
+    sampleDialog.innerHTML = '<form method="dialog"><div class="settings-head"><h2 id="sample-dialog-title">' +
+      (pick ? "选择周次" : "恢复默认外观？") + '</h2></div>' +
+      (pick ? '<div class="week-list">' + [14,15,16].map(value => '<button value="' + value +
+        '" aria-pressed="' + (value === week) + '">第 ' + value + ' 周</button>').join("") + '</div>'
+        : '<p>将恢复样例主题和显示设置。</p><button value="accept">恢复</button> ') +
+      '<button value="close">' + (pick ? "关闭" : "取消") + '</button></form>';
+    sampleDialog.returnValue = "";
+    sampleDialog.showModal();
+  }
+
+  function sampleCard(title, detail, action = "") {
+    return '<section class="sample-card"><h3>' + title + '</h3>' +
+      (detail ? '<p>' + detail + '</p>' : '') + action + '</section>';
+  }
+
+  function renderReview() {
+    const mode = scenario.value;
+    const form = mode === "form" || mode === "disabled";
+    const normalSchedule = tab === "schedule" && !form;
+    options.forEach(option => {
+      const phone = option.querySelector(".phone");
+      phone.dataset.narrow = String(document.querySelector("#screen-width").value === "narrow");
+      phone.dataset.large = String(document.querySelector("#font-scale").value === "large");
+      phone.querySelectorAll("[data-tab]").forEach(button => {
+        const active = button.dataset.tab === tab;
+        button.classList.toggle("active", active);
+        if (active) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      });
+      const layout = phone.querySelector(".layout-demo");
+      const body = phone.querySelector(".sample-screen");
+      layout.hidden = !normalSchedule || ["error","loading","empty"].includes(mode);
+      body.hidden = !layout.hidden;
+      if (form) {
+        const lock = mode === "disabled" ? " disabled" : "";
+        body.innerHTML = '<form class="sample-card"><h3>账号表单</h3><label>学号<input name="student" autocomplete="off"' +
+          lock + '></label><p class="error" role="status" hidden>请输入学号</p><button class="primary"' +
+          lock + '>继续</button></form>';
+      } else if (mode === "error") {
+        body.innerHTML = sampleCard("暂时无法加载", "请稍后重试。", '<button data-sample="retry">重试</button>');
+      } else if (mode === "loading") {
+        body.innerHTML = sampleCard("正在加载…", "");
+      } else if (mode === "empty" || tab === "calendar") {
+        body.innerHTML = sampleCard(tab === "schedule" ? "本周无课" : "当天无课", "");
+      } else if (tab === "grades") {
+        body.innerHTML = sampleCard("成绩", "数据结构 · 样例");
+      } else if (tab === "profile") {
+        body.innerHTML = sampleCard("我的", "", '<button data-sample="form">账号表单</button><button data-sample="confirm">恢复默认外观</button>');
+      }
+      const first = new Date(Date.UTC(2026,11,7 + (week - 15) * 7));
+      const end = new Date(Date.UTC(2026,11,13 + (week - 15) * 7));
+      const dateRange = (first.getUTCMonth()+1) + " 月 " + first.getUTCDate() + " 日 — " +
+        (first.getUTCMonth() === end.getUTCMonth() ? "" : (end.getUTCMonth()+1) + " 月 ") + end.getUTCDate() + " 日";
+      layout.querySelectorAll("[data-week]").forEach(el => { el.textContent = week; });
+      layout.querySelectorAll(".date-range").forEach(el => { el.textContent = dateRange; });
+      layout.querySelectorAll("[data-day]").forEach(el => {
+        const date = new Date(first.getTime() + Number(el.dataset.day)*86400000);
+        el.textContent = date.getUTCDate();
+        if (el.closest(".date")) el.closest(".date").classList.toggle("current", week === 15 && Number(el.dataset.day) === 0);
+      });
+      const firstTrack = layout.querySelector(".track");
+      if (firstTrack) firstTrack.classList.toggle("current", week === 15);
+      const firstCard = layout.querySelector(".day-card");
+      if (firstCard) firstCard.classList.toggle("today", week === 15);
+    });
+    document.querySelector("#variant-name").textContent = selected + " · " + variants.find(item => item.key === selected).name;
+  }
+
+  function cycle(offset) {
+    const index = variants.findIndex(item => item.key === selected);
+    selected = variants[(index + offset + variants.length) % variants.length].key;
+    comparing = false;
+    syncUrl();
     render();
   }
-  function showDialog(kind) {
-    const confirmation = kind === "confirm", picker = kind === "weeks";
-    const body = picker ? '<div class="weeks">' + [14,15,16].map(w => '<button type="submit" value="' + w +
-      '" aria-pressed="' + (w === state.week) + '">' + w + '</button>').join("") + "</div>" :
-      "<p>" + (confirmation ? "将恢复默认主题和显示设置。" : "示例课程 · 博文楼 402") + "</p>";
-    dialog.innerHTML = '<form method="dialog"><h2 id="dialog-title">' +
-      (confirmation ? "恢复默认外观？" : picker ? "选择周次" : "课程详情") + "</h2>" + body +
-      '<div class="dialog-actions"><button class="plain" value="cancel" autofocus>' + (confirmation ? "取消" : "关闭") + "</button>" +
-      (confirmation ? '<button class="primary" value="confirm">恢复</button>' : '') + "</div></form>";
-    dialog.returnValue = "";
-    dialog.showModal();
-  }
-  dialog.addEventListener("close", () => {
-    if (/^\d+$/.test(dialog.returnValue)) { state.week = Number(dialog.returnValue); render(); device.querySelector(".week-title")?.focus(); }
-    if (state.mode === "dialog") { state.mode = "normal"; $("scenario").value = "normal"; render(); }
-  });
-  function finishAfterDelay(pending, result) {
-    setTimeout(() => {
-      if (state.mode !== pending) return;
-      state.mode = result;
-      $("scenario").value = result;
-      render();
-    }, 1000);
-  }
-  device.addEventListener("input", e => { if (e.target.id === "student") state.value = e.target.value; });
-  device.addEventListener("submit", e => {
-    e.preventDefault();
-    state.mode = state.value.trim() ? "form-loading" : "form-error";
-    render();
-    if (state.mode === "form-error") $("student").focus();
-    else finishAfterDelay("form-loading", "success");
-  });
-  device.addEventListener("click", e => {
-    const button = e.target.closest("button");
-    if (!button || button.disabled) return;
-    if (button.dataset.tab) {
-      state.tab = button.dataset.tab;
-      state.mode = "normal";
-      $("scenario").value = "normal";
-      render();
-      device.querySelector('[aria-current="page"]').focus();
-    } else if (["weeks","confirm","details"].includes(button.dataset.action)) {
-      showDialog(button.dataset.action);
-    } else if (button.dataset.action === "form") {
-      state.mode = "form"; $("scenario").value = "form"; render(); $("student").focus();
-    } else if (button.dataset.action === "back" || button.dataset.action === "retry") {
-      state.mode = button.dataset.action === "retry" ? "loading" : "normal";
-      $("scenario").value = state.mode; render();
-      if (button.dataset.action === "retry") finishAfterDelay("loading", "normal");
-    }
-  });
-  $("scenario").addEventListener("change", e => {
-    state.mode = e.target.value; render();
-    if (state.mode === "dialog") showDialog("confirm");
-    if (state.mode === "form") $("student").focus();
-  });
-  ["palette","scale","width"].forEach(key => $(key).addEventListener("change",render));
-  $("previous").innerHTML = icon("Back");
-  $("next").innerHTML = icon("ArrowRight");
-  $("previous").addEventListener("click",() => setVariant(-1));
-  $("next").addEventListener("click",() => setVariant(1));
+
+  document.querySelector("#review-toggle").onclick = () => {
+    const controls = document.querySelector("#component-review");
+    controls.open = true;
+    controls.scrollIntoView({ block: "center" });
+    scenario.focus({preventScroll:true});
+  };
+  document.querySelector("#previous").onclick = () => cycle(-1);
+  document.querySelector("#next").onclick = () => cycle(1);
   document.addEventListener("keydown", event => {
-    if (dialog.open || event.target.closest?.("input, textarea, select, [contenteditable]") || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    if (sampleDialog.open || settings.open || event.target.closest?.("input,select,textarea,[contenteditable]")) return;
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
-      setVariant(event.key === "ArrowLeft" ? -1 : 1);
+      cycle(event.key === "ArrowRight" ? 1 : -1);
     }
   });
+  scenario.onchange = () => {
+    if (scenario.value === "confirm") showSampleDialog("confirm");
+    renderReview();
+  };
+  ["#screen-width", "#font-scale"].forEach(id => { document.querySelector(id).onchange = renderReview; });
+  sampleDialog.addEventListener("close", () => {
+    if (/^\d+$/.test(sampleDialog.returnValue)) week = Number(sampleDialog.returnValue);
+    if (scenario.value === "confirm") scenario.value = "normal";
+    renderReview();
+  });
+  document.querySelector("#gallery").addEventListener("click", event => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    if (target.dataset.tab) {
+      tab = target.dataset.tab;
+      scenario.value = "normal";
+      renderReview();
+    } else if (target.dataset.sample === "week" || target.dataset.sample === "confirm") {
+      showSampleDialog(target.dataset.sample);
+    } else if (target.dataset.sample === "form") {
+      scenario.value = "form";
+      renderReview();
+      target.closest(".phone").querySelector('input[name="student"]')?.focus();
+    } else if (target.dataset.sample === "retry") {
+      scenario.value = "loading";
+      renderReview();
+      setTimeout(() => {
+        if (scenario.value === "loading") { scenario.value = "normal"; renderReview(); }
+      }, 1000);
+    }
+  });
+  document.querySelector("#gallery").addEventListener("submit", event => {
+    event.preventDefault();
+    const input = event.target.elements.student;
+    if (!input) return;
+    if (input.value.trim()) {
+      event.target.innerHTML = '<h3>验证成功</h3><p role="status">样例学号已验证。</p>';
+    } else {
+      input.setAttribute("aria-invalid", "true");
+      event.target.querySelector(".error").hidden = false;
+      input.focus();
+    }
+  });
+  compact.addEventListener("change", render);
+  renderPalette();
   render();
 </script>
+</body>
 </html>
