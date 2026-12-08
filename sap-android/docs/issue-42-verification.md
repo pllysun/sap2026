@@ -32,4 +32,4 @@
 
 ## 可操作原型与验收
 
-独立 HTML 使用内存中的示例课表与模拟本机偏好。三组引导演示同周切换、模拟重启与切模式、切账号与显示隔离。Edge 中验证三组引导、320 px 视口和键盘切换场景。下载 HTML 后双击即可操作。需求方验收待确认。[#42 原型](https://github.com/pllysun/sap2026/blob/b2a9f87bf2b3f3a46b9704a7b132b24ecf281877/sap-android/docs/issue-42-layout-preference.prototype.html)
+独立 HTML 使用内存中的示例课表与模拟本机偏好。三组引导演示同周切换、模拟重启与切模式、切账号与显示隔离。Edge 中验证三组引导、320 px 视口和键盘切换场景。下载 HTML 后双击即可操作。2026-12-08，需求方明确回复「通过」。验收确认三种布局可即时应用于当前周，重启及切换模式和学生账号后沿用本机偏好，学生各自的课程和地点显示设置仍按原范围保存。[#42 原型](https://github.com/pllysun/sap2026/blob/b2a9f87bf2b3f3a46b9704a7b132b24ecf281877/sap-android/docs/issue-42-layout-preference.prototype.html)
