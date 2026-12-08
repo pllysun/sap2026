@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -584,6 +585,7 @@ private fun SchedulePersonalizationContent(
         )
     }
 
+    val resetDialogGutter = if (LocalConfiguration.current.screenWidthDp < 360) 8.dp else 0.dp
     when (dialog) {
         PersonalizationDialog.Accent -> ColorPickerDialog(
             initial = accent,
@@ -592,8 +594,9 @@ private fun SchedulePersonalizationContent(
         )
         PersonalizationDialog.GeneralReset -> SapConfirmDialog(
             title = "恢复通用个性化？",
-            message = "将布局改为七列周表，主体配色恢复为墨绿，并清除自定义辅色。当前课表的课程卡、文字和背景会保留。",
+            message = "恢复七列周表和墨绿，清除自定义辅色。课表外观会保留。",
             confirmLabel = "恢复通用设置",
+            modifier = Modifier.padding(horizontal = resetDialogGutter),
             onDismiss = { dialog = null },
             onConfirm = {
                 dialog = null
@@ -603,8 +606,9 @@ private fun SchedulePersonalizationContent(
         )
         PersonalizationDialog.AppearanceReset -> if (canConfirmAppearance) SapConfirmDialog(
             title = "恢复当前课表外观？",
-            message = "仅恢复当前课表的课程卡、文字、显示尺寸和背景。全 App 的课表布局、主体配色和自定义辅色会保留。",
+            message = "恢复课程卡、文字、显示尺寸和背景。布局、配色、自定义辅色和课程数据会保留。",
             confirmLabel = "恢复当前外观",
+            modifier = Modifier.padding(horizontal = resetDialogGutter),
             onDismiss = { dialog = null },
             destructive = true,
             onConfirm = {

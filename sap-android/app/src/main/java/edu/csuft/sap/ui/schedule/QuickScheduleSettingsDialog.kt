@@ -29,6 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.PortalIdentity
 import edu.csuft.sap.data.schedule.QuickScheduleCopy
+import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.QuickScheduleWeeks
 import edu.csuft.sap.data.schedule.QuickTermSettings
 import edu.csuft.sap.ui.common.OptionSheet
@@ -41,6 +42,7 @@ internal fun QuickScheduleSettingsDialog(
     owner: String,
     state: QuickScheduleWeeks.State,
     presentation: QuickWeekPresentation,
+    baseSettings: ScheduleSettings,
     vm: QuickScheduleViewModel,
     onAddStudent: () -> Unit,
     onOpenCopy: (String) -> Unit,
@@ -92,7 +94,7 @@ internal fun QuickScheduleSettingsDialog(
                     selectedWeek = previewContext.selectedWeek,
                     onSave = { updated -> if (identity != null) vm.saveSettings(owner, identity, updated) },
                     appearanceScope = "$owner/$identity",
-                    onResetAppearance = { identity != null && vm.resetAppearance(owner, identity, settings) },
+                    onResetAppearance = { identity != null && vm.resetAppearance(owner, identity, baseSettings) },
                     fixedWeekStart = previewContext.fixedWeekStart,
                     onEditPeriodTimes = if (identity != null) ({ showPeriodTimes = true }) else null,
                     periods = previewContext.periods,

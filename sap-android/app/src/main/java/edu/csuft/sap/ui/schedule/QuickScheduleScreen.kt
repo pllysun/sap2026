@@ -374,6 +374,7 @@ internal fun QuickScheduleScreen(
             owner = owner,
             state = state,
             presentation = presentation,
+            baseSettings = baseSettings,
             vm = vm,
             onAddStudent = { loginMethod = QuickPortalLoginMethod.Password },
             onOpenCopy = { id ->
