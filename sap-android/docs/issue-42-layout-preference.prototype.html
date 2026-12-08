@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三种课表布局 · #42 验收原型</title>
+<style>
+:root { color-scheme: light; --paper:#faf8f3; --card:#fffefa; --ink:#212821; --muted:#505b52; --accent:#256455; --tint:#e3efe7; --line:#c3ccc2; font:100%/1.6 system-ui,sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); }
+main { max-width:57rem; margin:auto; padding:clamp(1rem,4vw,3rem); }
+h1,h2,p { margin:0; } h1 { font-size:clamp(1.65rem,5vw,2.35rem); line-height:1.2; } h2 { font-size:1.18rem; }
+header p, .hint, dt, small { color:var(--muted); }
+header p { margin-top:.8rem; max-width:42rem; }
+section { margin-top:1.55rem; padding-top:1rem; border-top:1px solid var(--line); }
+dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.65rem 1rem; margin:1rem 0; }
+dt { font-size:.88rem; }
+dd { margin:0; font-weight:630; overflow-wrap:anywhere; }
+fieldset { padding:0; margin:.8rem 0; border:0; min-inline-size:0; }
+legend { margin-bottom:.35rem; font-weight:630; }
+.actions, [role=tablist] { display:flex; flex-wrap:wrap; gap:.5rem; }
+button { font:inherit; line-height:1.35; min-height:2.75rem; color:var(--ink); background:var(--card); border:1px solid var(--line); padding:.45rem .8rem; border-radius:.6rem; cursor:pointer; }
+button:hover { border-color:var(--accent); }
+button:active, [aria-pressed=true], [aria-selected=true] { background:var(--tint); border-color:var(--accent); color:#1b5244; }
+button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+#step { margin-top:.65rem; background:var(--accent); color:white; border-color:var(--accent); }
+#step:disabled { background:var(--tint); color:#1b5244; cursor:default; }
+[role=tabpanel] { margin-top:.8rem; }
+#board { background:var(--card); border:1px solid var(--line); border-radius:.75rem; padding:.8rem; overflow-wrap:anywhere; }
+#board table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:.82rem; }
+#board th:first-child { width:2rem; }
+#board td,#board th { text-align:start; padding:.25rem; border-bottom:1px solid var(--line); vertical-align:top; }
+#board tbody tr:last-child > * { border-bottom:0; }
+.cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
+.day { border:1px solid var(--line); border-radius:.55rem; padding:.5rem; }
+.axis .day { border-width:0 0 1px; border-radius:0; display:grid; grid-template-columns:3rem 1fr; gap:.6rem; }
+.axis .day:last-child { border:0; }
+.lesson { display:block; font-weight:620; } .lesson + .lesson { margin-top:.35rem; }
+summary { cursor:pointer; font-weight:620; }
+#notice { min-height:1.6em; margin:.55rem 0; color:#1b5244; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>三种课表布局 · #42 验收原型</h1>
+<p>切换布局时，预览与课表是否即时更新并保留同一周、同一来源和同一组课程？模拟重启，或换到另一种课表模式、另一位学生时，布局应继续沿用。这里使用示例课表和模拟本机偏好，刷新浏览器可重新开始。</p>
+</header>
+
+<section aria-labelledby="current">
+<h2 id="current">当前状态</h2>
+<p id="notice" role="status" aria-atomic="true"></p>
+<dl id="state"></dl>
+<div id="board" aria-label="课表布局示意"></div>
+</section>
+
+<section aria-labelledby="free">
+<h2 id="free">自由操作</h2>
+<fieldset><legend>选择布局</legend><div class="actions" id="layout-actions"></div></fieldset>
+<fieldset><legend>浏览课表</legend><div class="actions" id="context-actions"></div></fieldset>
+<fieldset><legend>更改本地状态</legend><div class="actions" id="local-actions"></div></fieldset>
+</section>
+
+<section aria-labelledby="guided">
+<h2 id="guided">引导验收</h2>
+<p class="hint">开始一个场景会载入该场景初始状态。每一步的结果都显示在上方。</p>
+<div role="tablist" aria-label="验收场景" id="walks"></div>
+<div role="tabpanel" id="walk-panel">
+<p id="walk-copy"></p>
+<button type="button" id="step"></button>
+</div>
+</section>
+</main>
+
+<script id="layout-preference-logic">
+const layouts = { grid:"七列周表", day_cards:"双栏周卡", timeline:"日期轴周程" };
+const students = { A:"学生甲", B:"学生乙" };
+const sources = {
+  CLASS:{ label:"班级课表 · 计算机 1 班", courses:[
+    { day:0, slot:1, name:"数据结构与算法综合实验", room:"树人楼 401" },
+    { day:1, slot:2, name:"操作系统", room:"明理楼 205" },
+    { day:4, slot:1, name:"软件工程", room:"博文楼 402" }
+  ] },
+  A:{ label:"快速课表 · 学生甲的门户缓存", courses:[
+    { day:0, slot:1, name:"信息系统分析与设计", room:"树人楼 502" },
+    { day:2, slot:2, name:"计算机网络", room:"明理楼 302" }
+  ] },
+  B:{ label:"快速课表 · 学生乙的门户缓存", courses:[
+    { day:1, slot:1, name:"数字电路", room:"机电楼 301" },
+    { day:4, slot:2, name:"嵌入式系统", room:"博文楼 308" }
+  ] }
+};
+function start() {
+  return { savedLayout:null, layout:"grid", mode:"CLASS", student:"A", week:8, restarts:0, rooms:{ CLASS:true, A:true, B:false } };
+}
+function sourceKey(state) {
+  return state.mode === "CLASS" ? "CLASS" : state.student;
+}
+function currentCourses(state) {
+  return state.week === 9 ? [] : sources[sourceKey(state)].courses;
+}
+function transition(state, action) {
+  switch (action.type) {
+    case "layout":
+      if (state.layout === action.value) return [state, "已选中" + layouts[state.layout] + "。"];
+      return [{ ...state, savedLayout:action.value, layout:action.value }, "已自动保存" + layouts[action.value] + "。预览与当前课表已更新。"];
+    case "restart":
+      return [{ ...state, layout:state.savedLayout ?? "grid", week:8, restarts:state.restarts + 1 }, "已模拟从本机读取布局。重新打开时显示本周。"];
+    case "mode":
+      if (state.mode === action.value) return [state, "正在使用该课表模式。"];
+      return [{ ...state, mode:action.value, week:8 }, "已切换课表模式并显示该来源的本周。"];
+    case "student":
+      if (state.mode !== "QUICK") return [state, "请先进入快速课表，再切换学生账号。"];
+      if (state.student === action.value) return [state, "正在使用该学生账号。"];
+      return [{ ...state, student:action.value, week:8 }, "已切换学生，读取所选学生的课程与显示设置。"];
+    case "week":
+      return [{ ...state, week:action.value }, "已浏览第 " + action.value + " 周。"];
+    case "rooms": {
+      const key = sourceKey(state);
+      return [{ ...state, rooms:{ ...state.rooms, [key]:!state.rooms[key] } }, "已更新当前课表的上课地点显示设置。"];
+    }
+  }
+}
+</script>
+
+<script>
+const id = name => document.getElementById(name);
+const action = (label, type, value) => ({ label, type, value });
+const groups = {
+  "layout-actions":Object.entries(layouts).map(([value, label]) => action(label,"layout",value)),
+  "context-actions":[action("班级课表","mode","CLASS"),action("快速课表","mode","QUICK"),action("查看第 8 周","week",8),action("查看第 9 周（无课）","week",9),action("切换到学生甲","student","A"),action("切换到学生乙","student","B")],
+  "local-actions":[action("切换地点显隐","rooms"),action("模拟重启 App","restart"),action("清空演示状态","fresh")]
+};
+const scenarios = [
+  { name:"同一周切换", intro:"查看第 8 周。每次切换时对照课程清单、来源与周次，再在第 9 周确认空周仍为空。", steps:[
+    action("选双栏周卡","layout","day_cards"),action("选日期轴周程","layout","timeline"),action("回七列周表","layout","grid"),action("查看第 9 周（无课）","week",9),action("在空周选双栏周卡","layout","day_cards")
+  ] },
+  { name:"重启与换模式", intro:"保存日期轴周程，模拟重启，然后在班级课表和快速课表来回切换，观察布局是否沿用。", steps:[
+    action("选日期轴周程","layout","timeline"),action("模拟重启 App","restart"),action("去快速课表","mode","QUICK"),action("回班级课表","mode","CLASS")
+  ] },
+  { name:"换学生与地点设置", intro:"先在班级模式尝试换学生，再到快速课表。把学生甲的地点重新设为显示后，学生乙仍隐藏地点，双方沿用同一个布局。", steps:[
+    action("尝试切换到学生乙","student","B"),action("去快速课表","mode","QUICK"),action("选双栏周卡","layout","day_cards"),
+    action("隐藏学生甲地点","rooms"),action("显示学生甲地点","rooms"),action("切换到学生乙","student","B"),action("切回学生甲","student","A")
+  ] }
+];
+const days = ["周一","周二","周三","周四","周五","周六","周日"];
+let state = start(), tab = 0, step = 0;
+function render(message) {
+  const key = sourceKey(state);
+  const courses = currentCourses(state);
+  id("notice").textContent = message;
+  id("state").innerHTML = [
+    ["正在浏览","第 " + state.week + " 周"], ["课表来源",sources[key].label],
+    ["快速课表学生",state.mode === "QUICK" ? students[state.student] : "—"],
+    ["实时预览和原生课表",layouts[state.layout]], ["模拟本机偏好",layouts[state.savedLayout] ?? "尚未保存（默认七列周表）"],
+    ["当前课表上课地点",state.rooms[key] ? "显示" : "隐藏"], ["模拟重启次数",state.restarts],
+    ["本周课程",courses.map(course => course.name).join("、") || "已确认无课"]
+  ].map(([label,value]) => "<div><dt>" + label + "</dt><dd>" + value + "</dd></div>").join("");
+  const lesson = item => '<span class="lesson">' + item.name + (state.rooms[key] ? "<br><small>" + item.room + "</small>" : "") + "</span>";
+  if (!courses.length) {
+    id("board").innerHTML = "<p>本周无课</p>";
+  } else if (state.layout === "grid") {
+    id("board").innerHTML = '<table aria-label="七列周表"><thead><tr><th scope="col">节</th>' +
+      days.map(day => '<th scope="col">' + day + '</th>').join("") + "</tr></thead><tbody>" + [1,2].map(slot =>
+      '<tr><th scope="row">' + slot + '</th>' + days.map((_, day) =>
+        "<td>" + courses.filter(item => item.day === day && item.slot === slot).map(lesson).join("") + "</td>").join("") + "</tr>"
+      ).join("") + "</tbody></table>";
+  } else {
+    id("board").innerHTML = '<div class="' + (state.layout === "day_cards" ? "cards" : "axis") + '">' +
+      days.map((day,index) => '<div class="day"><strong>' + day + "</strong><div>" +
+        (courses.filter(item => item.day === index).map(lesson).join("") || "<small>无课</small>") + "</div></div>").join("") + "</div>";
+  }
+  Object.entries(groups).forEach(([group, actions]) => actions.forEach((item, index) => {
+    const button = id(group).children[index];
+    if (item.type === "layout") button.setAttribute("aria-pressed", item.value === state.layout);
+    if (item.type === "mode") button.setAttribute("aria-pressed", item.value === state.mode);
+  }));
+}
+function perform(item) {
+  if (item.type === "fresh") {
+    state = start();
+    render("演示已重置。");
+  } else {
+    const [next, message] = transition(state,item);
+    state = next;
+    render(message);
+  }
+}
+function renderWalk() {
+  const scenario = scenarios[tab];
+  const next = scenario.steps[step - 1];
+  id("walk-panel").setAttribute("aria-labelledby","walk-" + tab);
+  id("walk-copy").textContent = scenario.intro;
+  id("step").textContent = step === 0 ? "开始场景" : (next ? "第 " + step + " 步 · " + next.label : "再次开始");
+  Array.from(id("walks").children).forEach((button,index) => {
+    button.setAttribute("aria-selected", index === tab);
+    button.tabIndex = index === tab ? 0 : -1;
+  });
+}
+for (const [group, actions] of Object.entries(groups)) {
+  actions.forEach(item => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = item.label;
+    button.onclick = () => perform(item);
+    id(group).append(button);
+  });
+}
+scenarios.forEach((scenario,index) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "walk-" + index;
+  button.setAttribute("role","tab");
+  button.setAttribute("aria-controls","walk-panel");
+  button.textContent = scenario.name;
+  button.onclick = () => { tab = index; step = 0; renderWalk(); };
+  button.onkeydown = event => {
+    if (!["ArrowRight","ArrowLeft","Home","End"].includes(event.key)) return;
+    event.preventDefault();
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? scenarios.length - 1 : (index + offset + scenarios.length) % scenarios.length;
+    id("walk-" + next).click();
+    id("walk-" + next).focus();
+  };
+  id("walks").append(button);
+});
+id("step").onclick = () => {
+  const steps = scenarios[tab].steps;
+  if (step === 0 || step > steps.length) {
+    state = start();
+    render("场景已开始。");
+    step = 1;
+  } else {
+    perform(steps[step - 1]);
+    step++;
+  }
+  renderWalk();
+};
+render("当前为首次打开的默认布局。");
+renderWalk();
+</script>
+</body>
+</html>
