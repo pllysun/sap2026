@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成绩、考试、评教与反馈 · #47 逻辑原型</title>
+<style>
+  :root { color-scheme: light; --paper: #faf8f3; --card: #fffefa; --ink: #202822; --muted: #47594f; --green: #256455; --line: #cbcfc2; --tint: #e3efe6; --error: #932c2b }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif }
+  main { max-width: 62rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem) }
+  h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); line-height: 1.2 }
+  h2 { font-size: 1.17rem; margin: 0 0 .75rem }
+  p { margin: .65rem 0; color: var(--muted) }
+  section { margin-top: 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 1.15rem }
+  .buttons, [role=tablist] { display: flex; flex-wrap: wrap; gap: .5rem }
+  button, select { font: inherit; min-height: 44px; border: 1px solid var(--line); border-radius: .55rem; background: var(--card); color: var(--ink); padding: .4rem .7rem; cursor: pointer }
+  button:hover:enabled { border-color: var(--green); background: var(--tint) }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--green); outline-offset: 2px }
+  button[aria-selected=true], li[aria-current=step] button { background: var(--green); color: white; border-color: var(--green) }
+  button:disabled { cursor: default; background: #efeee9; color: #575e57 }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem 1rem; margin: 0 }
+  dl div { border-top: 1px solid var(--line); padding-top: .45rem; overflow-wrap: anywhere }
+  dt { color: var(--muted); font-size: .9rem }
+  dd { margin: .15rem 0 0 }
+  #message { background: var(--tint); border-radius: .55rem; padding: .65rem .8rem; margin-bottom: 1rem }
+  #message[data-error=true] { background: #faebea; color: var(--error) }
+  label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 .9rem .8rem 0 }
+  ol { padding-inline-start: 1.5rem }
+  li { margin-block: .4rem }
+  li[aria-current=step] { font-weight: 700; color: var(--green) }
+</style>
+<main>
+  <h1>成绩、考试、评教与反馈</h1>
+  <p>Issue #47 · 逻辑验收原型。点一次操作，再手动返回模拟服务结果，检查等待、失败、重试和成功是否清楚。所有账号、课程和反馈都是样例。</p>
+
+  <section aria-labelledby="state-title">
+    <h2 id="state-title">当前状态</h2>
+    <p id="message" role="status" aria-atomic="true"></p>
+    <dl id="state"></dl>
+  </section>
+
+  <section aria-labelledby="guide-title">
+    <h2 id="guide-title">引导场景</h2>
+    <div id="tabs" role="tablist" aria-label="引导场景"></div>
+    <div id="guide" role="tabpanel" aria-labelledby="tab-0">
+      <p id="scenario-description"></p>
+      <ol id="steps"></ol>
+      <p id="guide-outcome"></p>
+      <button id="restart" type="button">重新开始此场景</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="play-title">
+    <h2 id="play-title">自由操作</h2>
+    <label>页面 <select id="screen"></select></label>
+    <label>账号状态 <select id="account"></select></label>
+    <div id="actions" class="buttons"></div>
+    <p>模拟服务</p>
+    <div id="service" class="buttons"></div>
+    <p id="free-outcome"></p>
+  </section>
+</main>
+<script>
+  const screens = { grade: '成绩', exam: '考试', eval: '评教', feedback: '反馈' };
+  const accounts = { bound: '会员 · 已授权教务账号', unbound: '会员 · 未绑定教务账号', guest: '游客 · 无教务及反馈提交权限' };
+  const statuses = { idle: '尚未同步', loading: '同步中', empty: '已同步 · 无记录', ready: '已同步 · 有记录', error: '同步失败' };
+  const sendStatuses = { idle: '未提交', invalid: '需要补充内容', sending: '提交中', error: '提交失败', quota: '达到提交上限', success: '已提交', pending: '教务平台处理中' };
+  const example = { grade: '数据结构与算法设计 · 95 分', exam: '数据结构与算法设计 · 12 月 10 日 09:00 · 实验楼 B201', eval: '数据结构与算法设计 · 待评价' };
+  const actions = {
+    sync: '同步', retry: '重试同步', draft: '填入示例', send: '提交', resend: '重新提交',
+    fail: '返回失败', empty: '返回空数据', success: '返回成功', pending: '返回平台处理中', quota: '返回当日额度用完', dismissQuota: '关闭额度提示'
+  };
+  const init = (screen = 'grade', account = 'bound', cache = null) => ({
+    screen, account, cache, query: cache ? 'ready' : 'idle', draft: '', submit: 'idle',
+    request: null, count: 0, receipt: '', note: '等待操作。'
+  });
+
+  function available(s, action) {
+    const authorized = s.account === 'bound';
+    const canSend = s.screen === 'feedback' ? s.account !== 'guest' : authorized && s.cache === 'ready';
+    if (action === 'dismissQuota') return s.submit === 'quota';
+    if (action === 'sync' || action === 'retry') {
+      return !s.request && s.screen !== 'feedback' && authorized && (action === 'retry') === (s.query === 'error');
+    }
+    if (action === 'draft' || action === 'send' || action === 'resend') {
+      return !s.request && canSend && ['eval', 'feedback'].includes(s.screen)
+        && !['success', 'pending', 'quota'].includes(s.submit)
+        && (action === 'draft' || (action === 'resend') === (s.submit === 'error'));
+    }
+    if (s.request === 'query') return ['fail', 'empty', 'success'].includes(action);
+    if (s.request !== 'submit') return false;
+    return ['fail', 'success', s.screen === 'eval' ? 'pending' : 'quota'].includes(action);
+  }
+
+  function reduce(s, action) {
+    if (!available(s, action)) return s;
+    switch (action) {
+      case 'sync': case 'retry':
+        return { ...s, query: 'loading', request: 'query', count: s.count + 1, note: '正在同步，可以查看已有缓存。' };
+      case 'empty':
+        return { ...s, query: 'empty', cache: 'empty', request: null, note: '同步完成，当前范围没有记录。' };
+      case 'draft':
+        return { ...s, draft: s.screen === 'eval' ? '第 1 题：讲解清晰（95 分）' : '标题：考试列表建议｜说明：希望保留上次查看的学期。', note: '已填写样例，等待提交。' };
+      case 'send': case 'resend':
+        return s.draft ? { ...s, submit: 'sending', request: 'submit', count: s.count + 1, note: '提交中，按钮已禁用。' }
+          : { ...s, submit: 'invalid', note: s.screen === 'eval' ? '请先填写第 1 题。' : '请填写标题和问题说明。' };
+      case 'fail':
+        return s.request === 'query'
+          ? { ...s, query: 'error', request: null, note: s.cache ? '同步失败，仍显示上次同步的结果。可以重试。' : '同步失败，可以重试。' }
+          : { ...s, submit: 'error', request: null, note: '提交失败，已保留填写内容，可以重新提交。' };
+      case 'quota':
+        return { ...s, submit: 'quota', request: null, note: '今天的提交次数已用完，请明天再试。' };
+      case 'dismissQuota':
+        return { ...s, submit: 'idle', note: '已关闭提示，填写内容仍在。服务会在提交时检查当日额度。' };
+      case 'pending':
+        return { ...s, submit: 'pending', request: null, draft: '', receipt: '课程状态：评价中', note: '教务平台已开始处理，请稍后同步查看结果。' };
+      case 'success':
+        return s.request === 'query'
+          ? { ...s, query: 'ready', cache: 'ready', request: null, note: '同步完成，已显示最新记录。' }
+          : { ...s, submit: 'success', request: null, draft: '', receipt: s.screen === 'eval' ? '课程状态：已评价 · 95 分' : '反馈详情 · 工单 #470 · 待处理', note: s.screen === 'eval' ? '评价已提交。' : '反馈已提交，可以在详情查看处理进度。' };
+    }
+  }
+
+  const guides = [
+    ['成绩 · 缓存与重试', 'grade', 'bound', 'ready', '已有成绩。刷新失败后，查看原成绩和重试入口。', ['sync', 'fail', 'retry', 'success']],
+    ['考试 · 已同步无记录', 'exam', 'bound', null, '从尚未同步开始，查看失败恢复后如何说明当前学期无考试。', ['sync', 'fail', 'retry', 'empty']],
+    ['评教 · 查询与权限', 'eval', 'unbound', null, '先检查未绑定时的入口，再模拟使用已有授权的教务账号。', ['authorize', 'sync', 'fail', 'retry', 'empty', 'sync', 'success']],
+    ['评教 · 提交与重试', 'eval', 'bound', 'ready', '先试必填校验，再模拟提交失败。确认重试时仍保留原选项。', ['send', 'draft', 'send', 'fail', 'resend', 'success']],
+    ['评教 · 平台处理中', 'eval', 'bound', 'ready', '平台已接收，稍后可同步查看。检查提交入口是否已禁用。', ['draft', 'send', 'pending']],
+    ['反馈 · 提交与重试', 'feedback', 'bound', null, '模拟提交失败和重试。成功后查看反馈详情。', ['draft', 'send', 'fail', 'resend', 'success']]
+  ];
+  const $ = id => document.getElementById(id);
+  const newButton = (label, callback) => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.textContent = label; button.onclick = callback;
+    return button;
+  };
+  let guide = 0, step = 0, modified = false, state;
+
+  function reset(index) {
+    guide = index; step = 0; modified = false;
+    state = init(...guides[guide].slice(1, 4));
+    render();
+  }
+  function free(action) {
+    if (!available(state, action)) return;
+    state = reduce(state, action);
+    modified = true;
+    render();
+  }
+  function field(label, value) {
+    const box = document.createElement('div');
+    box.append(document.createElement('dt'), document.createElement('dd'));
+    box.firstElementChild.textContent = label;
+    box.lastElementChild.textContent = value;
+    return box;
+  }
+  for (const [id, choices] of [['screen', screens], ['account', accounts]]) {
+    for (const [key, label] of Object.entries(choices)) $(id).add(new Option(label, key));
+    $(id).onchange = () => { state = init($('screen').value, $('account').value); modified = true; render(); };
+  }
+  guides.forEach(([label], i) => {
+    const button = newButton(label, () => reset(i));
+    button.id = 'tab-' + i;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', 'guide');
+    button.onkeydown = event => {
+      const offset = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!offset) return;
+      event.preventDefault();
+      reset((i + offset + guides.length) % guides.length);
+      $('tab-' + guide).focus();
+    };
+    $('tabs').append(button);
+  });
+  for (const [id, keys] of [['actions', ['sync', 'retry', 'draft', 'send', 'resend', 'dismissQuota']], ['service', ['fail', 'empty', 'success', 'pending', 'quota']]]) {
+    keys.forEach(key => {
+      const button = newButton(actions[key], () => free(key));
+      button.dataset.action = key;
+      $(id).append(button);
+    });
+  }
+  const labelFor = (key, screen) => key === 'authorize' ? '使用已授权教务账号'
+    : key === 'draft' ? (screen === 'eval' ? '选择示例答案' : '填写示例反馈')
+    : actions[key];
+  $('restart').onclick = () => reset(guide);
+  function render() {
+    const s = state, [, guideScreen, , , description, steps] = guides[guide];
+    $('message').textContent = s.note;
+    $('message').dataset.error = s.query === 'error' || ['invalid', 'error', 'quota'].includes(s.submit);
+    $('screen').value = s.screen;
+    $('account').value = s.account;
+    const data = s.receipt || (s.cache === 'ready' ? example[s.screen] : s.cache === 'empty' ? '已确认无记录' : '无缓存');
+    const query = s.account !== 'bound' ? '教务入口不可用' : statuses[s.query];
+    const submit = s.account === 'guest' || (s.screen === 'eval' && s.account !== 'bound') ? '提交入口不可用' : sendStatuses[s.submit];
+    $('state').replaceChildren(
+      field('页面', screens[s.screen]), field('账号上下文', accounts[s.account]),
+      field('查询', s.screen === 'feedback' ? '查看新建反馈流程' : query), field('页面数据', data),
+      field('提交', ['grade', 'exam'].includes(s.screen) ? '仅查询' : submit),
+      field('草稿', s.draft || '无'), field('本次已发请求', s.count)
+    );
+    [...$('tabs').children].forEach((button, i) => {
+      button.setAttribute('aria-selected', String(guide === i)); button.tabIndex = guide === i ? 0 : -1;
+    });
+    $('guide').setAttribute('aria-labelledby', 'tab-' + guide);
+    $('scenario-description').textContent = modified ? '已进入自由操作。重新开始可恢复本场景的初始状态。' : description;
+    $('steps').replaceChildren(...steps.map((action, i) => {
+      const li = document.createElement('li');
+      const complete = i < step;
+      const button = newButton(labelFor(action, guideScreen) + (complete ? '（已完成）' : ''), () => {
+        state = action === 'authorize' ? { ...init('eval'), note: '已授权，可以同步评教任务。' } : reduce(state, action);
+        step++;
+        render();
+        const next = $('steps').querySelector('li[aria-current=step] button');
+        (next || $('restart')).focus();
+      });
+      button.disabled = modified || i !== step;
+      if (!modified && i === step) li.setAttribute('aria-current', 'step');
+      li.append(button);
+      return li;
+    }));
+    $('guide-outcome').textContent = !modified && step === steps.length ? '场景完成。' + s.note : s.note;
+    $('free-outcome').textContent = modified ? s.note : '';
+    for (const button of document.querySelectorAll('[data-action]')) {
+      const key = button.dataset.action;
+      button.disabled = !available(s, key);
+      button.textContent = labelFor(key, s.screen);
+    }
+  }
+
+  reset(0);
+</script>
+</html>
