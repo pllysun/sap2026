@@ -2,11 +2,28 @@
 
 ## 原型
 
-[打开独立 HTML 原型](issue-37-personalization.prototype.html)。在浏览器直接打开文件，使用底部箭头切换页面排法，或使用 `?variant=A`、`?variant=B`、`?variant=C`。A 为连续滚动，B 将预览固定在上方，C 用逐节展开整理设置。Compose 候选采用 A 的排法。三种排法都保留七列周表、双栏周卡和日期轴周程的布局选择。
+[打开独立 HTML 原型](issue-37-personalization.prototype.html)。在浏览器直接打开文件，使用底部箭头切换页面排法，或使用 `?variant=A`、`?variant=B`、`?variant=C`。A 为连续滚动，B 将预览固定在上方，C 用逐节展开整理设置。需求方选择 C，Compose 已按该排法实现。三种排法都保留七列周表、双栏周卡和日期轴周程的布局选择。
 
 程序通过 Chrome 验证了三种页面排法、URL 切换、三种课表布局、八套配色、有课样本、已确认空周、示例课表、色值错误提示、关闭弹窗后的焦点和两种模拟恢复。320、405 和 820 CSS px 宽度下，页面可完整滚动且无横向溢出。
 
-## Impeccable 原生自检
+## C 版 Impeccable 原生复查
+
+在 Pixel 6 Android 15 模拟器安装 Debug APK 2.8（209）。C 版默认打开「课表布局」。每次只展开一组，重复点标题可收起。组标题行采用 56 dp 高度下限、展开状态语义和方向箭头。常规屏核对焦点可达和触控尺寸，窄屏核对放大字体后的日期、色板与恢复弹窗。TalkBack 的语音朗读仍待真机验证。
+
+| 场景 | 原生结果 | 截图 |
+| --- | --- | --- |
+| 405 dp、100% 字体 | 默认展开、切换分组、全部收起通过。切到双栏或日期轴仍显示长课名和课程变更。 | [默认布局](issue-37-evidence/c/01-c-default-405dp.png) · [全部收起](issue-37-evidence/c/02-c-all-collapsed-405dp.png) · [双栏](issue-37-evidence/c/03-c-cards-405dp.png) · [日期轴](issue-37-evidence/c/04-c-timeline-405dp.png) |
+| 配色、取色盘和现有外观 | 八套色板可见，选雾蓝后主题随之更新。展开取色盘入口会收起配色组。打开当前课表外观后可以滚到背景设置。 | [主体配色](issue-37-evidence/c/05-c-palette-405dp.png) · [背景设置](issue-37-evidence/c/06-c-appearance-background-405dp.png) |
+| 确认与返回 | 两种恢复仍能打开，系统返回关闭弹窗并保留「恢复默认」分组的展开状态。 | [通用恢复](issue-37-evidence/c/07-c-general-reset-405dp.png) · [当前课表恢复](issue-37-evidence/c/08-c-appearance-reset-405dp.png) |
+| 空周和示例 | 保留已确认空周和明确标注的示例状态。 | [空周](issue-37-evidence/c/09-c-empty-405dp.png) · [示例](issue-37-evidence/c/10-c-example-405dp.png) |
+| 320 dp、200% 字体、减少动效及横屏 | 双位日期完整，色板随可用宽度重排为两列，恢复弹窗的取消与确认可达。横屏可滚动至分组入口。 | [窄屏日期](issue-37-evidence/c/11-c-grid-320dp-font200.png) · [大字色板](issue-37-evidence/c/12-c-palette-320dp-font200.png) · [恢复弹窗](issue-37-evidence/c/13-c-reset-320dp-font200.png) · [横屏](issue-37-evidence/c/14-c-landscape.png) |
+
+## C 版 Android 功能回归
+
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。333 项单元测试通过，Lint 0 个错误、92 条警告。
+- 从已有班级课表打开「课表设置 → 个性化」，预览显示当前周的课程。点顶栏返回设置，再用系统返回，仍显示原课表周。[已有入口](issue-37-evidence/c/15-c-existing-schedule-entry.png)
+
+## A 阶段 Impeccable 原生自检
 
 Pixel 6 模拟器，Android 15 / API 35。安装 Debug APK 2.8，初轮构建 206，复查构建 208。证据中的有课样本、空周和示例来自本地调试图库。主题检查覆盖默认墨绿、雾蓝和陶橙，系统深色设置下 App 继续使用现有的纸面主题。
 
@@ -21,7 +38,7 @@ Pixel 6 模拟器，Android 15 / API 35。安装 Debug APK 2.8，初轮构建 20
 
 初检还发现正文继承了宿主默认黑色。修正后正文使用当前主题的 `onSurface`，取色盘在浅色或暖色候选下保持原生 Material 3 样式。Android UI 层级确认日期节点有完整读名，布局行暴露可聚焦、可勾选和已勾选状态，三行均满足 48 dp 最小触控尺寸。语音朗读和真机手势留待设备验收。
 
-## Android 功能回归
+## A 阶段 Android 功能回归
 
 - `:app:assembleDebug`、`:app:testDebugUnitTest` 和 `:app:lintDebug` 通过。329 项测试通过，Lint 0 个错误、92 条警告。内含八套主体配色和亮辅色的对比度测试。
 - 在模拟器走已有班级课表入口。打开「课表设置 → 个性化」，预览出现所选周的课程。用顶栏返回课表设置，再用系统返回，仍显示原课表周。[已有入口的预览](issue-37-evidence/16-existing-schedule-entry.png)
@@ -29,4 +46,4 @@ Pixel 6 模拟器，Android 15 / API 35。安装 Debug APK 2.8，初轮构建 20
 
 ## 验收状态
 
-待需求方选择页面排法并明确验收。归档分支为 `codex/issue-37-personalization-prototype`。[Issue #37](https://github.com/pllysun/sap2026/issues/37)
+原型评审结论为 C（分组展开）。归档分支为 `codex/issue-37-personalization-prototype`。[Issue #37](https://github.com/pllysun/sap2026/issues/37)
