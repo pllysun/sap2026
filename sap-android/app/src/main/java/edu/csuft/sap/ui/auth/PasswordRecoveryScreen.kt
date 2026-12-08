@@ -72,7 +72,6 @@ internal fun PasswordRecoveryContent(
 
     AuthPage {
         AuthHeader("找回密码", "找回软件协会账号，不修改学校教务密码")
-        AuthAction("返回登录", back, enabled = !state.loading)
         AuthFormCard {
             if (state.done) {
                 AuthStatus("密码已重置")
@@ -159,6 +158,7 @@ internal fun PasswordRecoveryContent(
                         if (verifying) "正在重置" else "正在申请"
                     } else null,
                 )
+                AuthAction("返回登录", back, enabled = !state.loading)
             }
         }
         if (!state.done) {

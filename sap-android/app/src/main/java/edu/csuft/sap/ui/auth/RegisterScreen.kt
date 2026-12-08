@@ -116,7 +116,6 @@ internal fun RegistrationContent(
 
     AuthPage {
         AuthHeader("创建账号", "加入中南林业科技大学软件协会")
-        AuthAction("返回登录", back, enabled = !state.loading)
         AuthFormCard {
             AuthStatus(when {
                 state.policyLoading -> "正在获取注册方式…"
