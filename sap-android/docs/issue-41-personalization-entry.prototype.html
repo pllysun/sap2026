@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issue #41 逻辑原型 · 个性化双入口、实时预览与返回</title>
+  <style>
+    :root {
+      --bg: #FAF8F3;
+      --paper: #FFFEFA;
+      --field: #F2F0EB;
+      --ink: #243B35;
+      --muted: #586B65;
+      --line: #DCD9D0;
+      --accent: #256455;
+      --accent-soft: #EAF1EC;
+      --danger: #A13731;
+      --danger-soft: #FBE9E5;
+      --warn-bg: #F6EFE2;
+      --warn-ink: #6B4F1D;
+      --radius: 14px;
+      --radius-sm: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 18px 56px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 1040px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+    header.intro {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+    }
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(37, 100, 85, 0.22);
+    }
+    .badge.warn {
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-color: rgba(107, 79, 29, 0.22);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+    .question {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      max-width: 78ch;
+    }
+    .panel {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+    }
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .panel-head .hint {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .change-banner {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      border: 1px solid rgba(37, 100, 85, 0.24);
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .change-banner.blocked {
+      background: var(--danger-soft);
+      border-color: rgba(161, 55, 49, 0.28);
+      color: #7F251F;
+    }
+    .change-banner strong {
+      display: inline-block;
+      margin-right: 6px;
+    }
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+    }
+    .state-card {
+      background: var(--field);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 13px 14px;
+    }
+    .state-card.changed {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .state-card h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .state-card.changed h3 {
+      color: var(--accent);
+    }
+    .kv {
+      display: grid;
+      gap: 5px;
+      font-size: 13px;
+    }
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: baseline;
+    }
+    .kv-row .k {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .kv-row .v {
+      font-weight: 600;
+      text-align: right;
+      word-break: break-word;
+    }
+    .stack-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .stack-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .stack-pill.top {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .preview-box {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--line);
+      background: var(--paper);
+    }
+    .preview-box.is-example {
+      border-style: dashed;
+      background: #FCF9F2;
+    }
+    .preview-box.is-empty {
+      background: #F6F7F5;
+    }
+    .preview-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .preview-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .preview-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .course-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .course-chip {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--ink);
+      font-size: 12px;
+      border: 1px solid rgba(37, 100, 85, 0.2);
+    }
+    .course-chip.changed-course {
+      background: var(--danger-soft);
+      color: #7F251F;
+      border-color: rgba(161, 55, 49, 0.25);
+    }
+    .sections-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .sec-tag {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--field);
+      border: 1px solid var(--line);
+    }
+    .sec-tag.hidden {
+      text-decoration: line-through;
+      opacity: 0.52;
+    }
+    .controls-groups {
+      display: grid;
+      gap: 14px;
+    }
+    .control-group h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      appearance: none;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 13px;
+      min-height: 38px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) {
+      opacity: 0.92;
+      background: var(--accent);
+    }
+    button.subtle-danger {
+      color: var(--danger);
+      border-color: rgba(161, 55, 49, 0.35);
+      background: var(--danger-soft);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      background: var(--field);
+      border-color: var(--line);
+      color: var(--ink);
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .scenario-box {
+      background: var(--field);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+    }
+    .scenario-desc {
+      margin: 0 0 12px;
+      font-size: 14px;
+      color: var(--ink);
+    }
+    .steps-list {
+      display: grid;
+      gap: 8px;
+    }
+    .step-btn {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      text-align: left;
+      width: 100%;
+      padding: 10px 14px;
+    }
+    .step-btn.done {
+      background: var(--accent-soft);
+      border-color: rgba(37, 100, 85, 0.35);
+      color: var(--accent);
+    }
+    .step-btn.current {
+      border: 2px solid var(--accent);
+      background: var(--paper);
+    }
+    .step-badge {
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+    .step-btn.done .step-badge { color: var(--accent); }
+    .step-btn.current .step-badge { color: var(--accent); }
+    .history-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+      color: var(--muted);
+      display: grid;
+      gap: 4px;
+    }
+    .swatch-dot {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      vertical-align: -1px;
+      margin-right: 5px;
+      border: 1px solid rgba(0, 0, 0, 0.2);
+    }
+    .verdict-note {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 12px 0 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="intro">
+      <div class="tag-row">
+        <span class="badge">PROTOTYPE · LOGIC 分支</span>
+        <span class="badge warn">仅供验收状态模型 · 不进入生产包</span>
+        <span class="badge">Issue #41 · 个性化双入口、实时预览与返回</span>
+      </div>
+      <h1>个性化双入口、实时预览与返回 — 交互状态模型原型</h1>
+      <p class="question">
+        <strong>待验证问题：</strong>当用户分别从「课表设置 → 个性化」与「我的 → 设置 → 个性化」（以及非教务模式的「我的 → 个性化」快捷磁贴）打开同一个原生个性化页面时，实时预览能否准确区分<strong>当前浏览周有课</strong>、<strong>已确认真实空周</strong>与<strong>缺少可预览课表的示例回退</strong>？两条入口能否实时共用同一套个性化状态？在无可预览课表时，通用设置是否始终可访问？无论点击顶部返回还是触发系统返回，能否逐级回到各自的打开位置，并在由课表进入时完整保留原课表周与原浏览滚动位置？
+      </p>
+    </header>
+
+    <section class="panel" aria-live="polite">
+      <div class="panel-head">
+        <h2>当前状态</h2>
+        <span class="hint">每次操作后实时刷新，高亮卡片标示刚刚发生变化的区域</span>
+      </div>
+      <div id="change-banner" class="change-banner"></div>
+      <div id="state-grid" class="state-grid"></div>
+      <div id="preview-container"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>引导验收场景</h2>
+        <span class="hint">点击任意场景将重置到确定初始态，再按步骤点击按钮观察状态变化</span>
+      </div>
+      <div id="scenario-tabs" class="tabs" role="tablist"></div>
+      <div id="scenario-body" class="scenario-box"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>自由操作</h2>
+        <span class="hint">可按任意顺序组合操作，测试边界情况或尝试当前页面不允许的动作</span>
+      </div>
+      <div id="freeplay" class="controls-groups"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>最近状态流转记录</h2>
+        <button id="btn-reset-all" type="button">重置为默认初始状态</button>
+      </div>
+      <ol id="history-list" class="history-list"></ol>
+      <p class="verdict-note">
+        纯状态机逻辑与视图壳严格分离（见源码 <code>&lt;script id="personalization-entry-logic"&gt;</code>），验证通过后的规则直接对应 Android 原生 <code>PersonalizationNavigation.kt</code>、<code>PersonalizationState</code> 与 <code>PersonalizationWeekPreview.kt</code>。
+      </p>
+    </section>
+  </div>
+
+  <!-- ======================================================================
+       PORTABLE PURE LOGIC MODULE (Zero DOM / document / UI references)
+       ====================================================================== -->
+  <script id="personalization-entry-logic">
+    const PersonalizationEntryLogic = (() => {
+      const PALETTES = {
+        Forest: { id: "Forest", label: "墨绿", accent: "#256455" },
+        Moss:   { id: "Moss",   label: "苔绿", accent: "#5E6535" },
+        Teal:   { id: "Teal",   label: "松石", accent: "#2B6470" },
+        Mist:   { id: "Mist",   label: "雾蓝", accent: "#416187" },
+        Iris:   { id: "Iris",   label: "灰紫", accent: "#655679" },
+        Berry:  { id: "Berry",  label: "烟粉", accent: "#825370" },
+        Clay:   { id: "Clay",   label: "陶橙", accent: "#865338" },
+        Amber:  { id: "Amber",  label: "琥珀", accent: "#765923" },
+      };
+
+      const LAYOUTS = {
+        Grid:     { id: "Grid",     label: "七列周表" },
+        DayCards: { id: "DayCards", label: "双栏周卡" },
+        Timeline: { id: "Timeline", label: "日期轴周程" },
+      };
+
+      const MODE_LABELS = {
+        JW:    "教务课表",
+        WEB:   "Web 课表",
+        CLASS: "班级课表",
+        QUICK: "快速课表",
+      };
+
+      const WEEK_FIXTURES = {
+        6: {
+          label: "第 6 周",
+          dateRange: "10月5日 — 10月11日",
+          standardCourses: [
+            { name: "数据结构与算法设计综合实验", room: "博文楼 402", day: "周一 1-2节", changed: false },
+            { name: "操作系统原理", room: "求是楼 208", day: "周三 3-4节", changed: false },
+          ],
+          quickStatus: "HAS_COURSES",
+          quickCourses: [
+            { name: "数据结构与算法设计综合实验", room: "博文楼 402", day: "周一 1-2节", changed: true },
+            { name: "软件工程导论", room: "软件楼 305", day: "周四 5-6节", changed: false },
+          ],
+        },
+        12: {
+          label: "第 12 周",
+          dateRange: "11月16日 — 11月22日",
+          standardCourses: [
+            { name: "计算机网络", room: "树人楼 501", day: "周二 1-2节", changed: false },
+          ],
+          quickStatus: "HAS_COURSES",
+          quickCourses: [
+            { name: "计算机网络", room: "树人楼 501", day: "周二 1-2节", changed: false },
+          ],
+        },
+        19: {
+          label: "第 19 周",
+          dateRange: "1月4日 — 1月10日",
+          standardCourses: [],
+          quickStatus: "CONFIRMED_EMPTY",
+          quickCourses: [],
+        },
+        20: {
+          label: "第 20 周",
+          dateRange: "1月11日 — 1月17日",
+          standardCourses: [],
+          quickStatus: "UNSYNCED",
+          quickCourses: [],
+        },
+      };
+
+      const EXAMPLE_COURSES = [
+        { name: "高等数学", room: "理科楼 A201", day: "周一 1-2节", changed: false },
+        { name: "自建课程", room: "外语楼 302", day: "周二 3-4节", changed: false },
+        { name: "数据结构", room: "软件楼 401", day: "周三 5-6节", changed: false },
+      ];
+
+      function createInitialState(overrides = {}) {
+        const base = {
+          activeTab: "Schedule",              // "Schedule" | "Profile"
+          scheduleMode: "JW",                 // "JW" | "WEB" | "CLASS" | "QUICK"
+          hasStandardProfile: true,           // activeProfileId != null (JW/WEB/CLASS)
+          hasQuickIdentity: true,             // identity != null (QUICK)
+          quickWeekSyncedOverrides: {},       // { [week]: "HAS_COURSES" | "CONFIRMED_EMPTY" | "UNSYNCED" }
+          browsedWeek: 6,                     // 6 | 12 | 19 | 20
+          scheduleScrollOffsetDp: 240,        // vertical scroll position on schedule screen
+          scheduleSettingsScrollDp: 120,      // vertical scroll position on schedule settings screen
+
+          // Navigation stack on top of activeTab:
+          // Examples:
+          //   [] (at tab root: Schedule or Profile)
+          //   ["ScheduleSettings"]
+          //   ["ScheduleSettings", "Personalization"]
+          //   ["ProfileSettings"]
+          //   ["ProfileSettings", "Personalization"]
+          //   ["Personalization"] (from non-JW Profile shortcut tile)
+          stack: [],
+          activeEntry: null,                  // "ScheduleSettings" | "ProfileSettings" | "ProfileShortcut" | null
+          openDialog: null,                   // null | "ColorPicker" | "GeneralReset" | "AppearanceReset"
+
+          // Shared general personalization state (shared across ALL entries)
+          sharedGeneral: {
+            layout: "Grid",
+            palette: "Forest",
+            customAccent: null,
+          },
+
+          // Current schedule appearance settings (scoped to active schedule when editable)
+          scheduleAppearance: {
+            hideLocation: false,
+            hideTeacher: false,
+            showWeekend: true,
+            cardFontSizeSp: 11,
+          },
+
+          lastSummary: "初始状态：位于「课表」第 6 周（已向下滚动至第 5–6 节位置）。",
+          lastBlocked: false,
+          changedGroups: [],
+          history: ["初始化：位于教务课表第 6 周，纵向滚动位置 240 dp。"],
+        };
+        return deepMerge(base, overrides);
+      }
+
+      function deepMerge(target, patch) {
+        const out = { ...target };
+        for (const [k, v] of Object.entries(patch || {})) {
+          if (v && typeof v === "object" && !Array.isArray(v) && target[k] && typeof target[k] === "object") {
+            out[k] = deepMerge(target[k], v);
+          } else {
+            out[k] = v;
+          }
+        }
+        return out;
+      }
+
+      function currentScreen(state) {
+        if (state.stack.length === 0) {
+          return state.activeTab === "Schedule" ? "课表主页" : "我的";
+        }
+        const top = state.stack[state.stack.length - 1];
+        if (top === "ScheduleSettings") return "课表设置";
+        if (top === "ProfileSettings") return "我的 → 设置";
+        if (top === "Personalization") return "个性化（原生共享页）";
+        return top;
+      }
+
+      function isInPersonalization(state) {
+        return state.stack[state.stack.length - 1] === "Personalization";
+      }
+
+      function resolvePreview(state) {
+        const fixture = WEEK_FIXTURES[state.browsedWeek] || WEEK_FIXTURES[6];
+        if (state.scheduleMode === "QUICK") {
+          if (!state.hasQuickIdentity) {
+            return {
+              source: "Example",
+              sourceLabel: "示例课表",
+              subtitle: "示例课表 · 当前缺少可预览课表（未登录学生账号）",
+              courses: EXAMPLE_COURSES,
+              canEditAppearance: false,
+              emptyMessage: null,
+              reason: "快速课表尚未登录学生账号，明确展示示例课表；通用设置仍可访问，当前课表外观隐藏。",
+            };
+          }
+          const status = state.quickWeekSyncedOverrides[state.browsedWeek] || fixture.quickStatus;
+          if (status === "HAS_COURSES" && fixture.quickCourses.length > 0) {
+            return {
+              source: "Schedule",
+              sourceLabel: "当前浏览周",
+              subtitle: `当前浏览周 · ${fixture.label} · ${fixture.dateRange}`,
+              courses: fixture.quickCourses,
+              canEditAppearance: true,
+              emptyMessage: null,
+              reason: "快速课表当前浏览周有课程，直接使用该周课程与变更标识预览。",
+            };
+          }
+          if (status === "CONFIRMED_EMPTY") {
+            return {
+              source: "Empty",
+              sourceLabel: "真实空周",
+              subtitle: `当前浏览周 · ${fixture.label} · ${fixture.dateRange}`,
+              courses: [],
+              canEditAppearance: true,
+              emptyMessage: "本周无课 · 已确认该周没有课程。",
+              reason: "该周已有门户快照且确认 0 节课，严格保留真实空周，绝不退回示例课表。",
+            };
+          }
+          return {
+            source: "Example",
+            sourceLabel: "示例课表",
+            subtitle: `示例课表 · ${fixture.dateRange}（当前周尚未同步）`,
+            courses: EXAMPLE_COURSES,
+            canEditAppearance: true,
+            emptyMessage: null,
+            reason: "快速课表该周尚未同步且无自建课，缺少可预览课表，明确标注示例课表；通用与当前学生外观均可用。",
+          };
+        }
+
+        // Standard modes: JW / WEB / CLASS
+        if (!state.hasStandardProfile) {
+          return {
+            source: "Example",
+            sourceLabel: "示例课表",
+            subtitle: `示例课表 · 当前缺少可预览课表（${MODE_LABELS[state.scheduleMode]}尚无课表）`,
+            courses: EXAMPLE_COURSES,
+            canEditAppearance: false,
+            emptyMessage: null,
+            reason: `${MODE_LABELS[state.scheduleMode]}当前没有有效课表，明确显示示例课表；通用设置仍可访问，当前课表外观隐藏。`,
+          };
+        }
+        if (fixture.standardCourses.length > 0) {
+          return {
+            source: "Schedule",
+            sourceLabel: "当前浏览周",
+            subtitle: `当前浏览周 · ${fixture.label} · ${fixture.dateRange}`,
+            courses: fixture.standardCourses,
+            canEditAppearance: true,
+            emptyMessage: null,
+            reason: `使用当前正在浏览的${fixture.label}真实课程预览。`,
+          };
+        }
+        return {
+          source: "Empty",
+          sourceLabel: "真实空周",
+          subtitle: `当前浏览周 · ${fixture.label} · ${fixture.dateRange}`,
+          courses: [],
+          canEditAppearance: true,
+          emptyMessage: "本周无课 · 已确认该周没有课程。",
+          reason: `已有课表在${fixture.label}确认无课，保留真实空周而非示例课表。`,
+        };
+      }
+
+      function nextReturnTarget(state) {
+        if (state.openDialog) {
+          const names = { ColorPicker: "取色盘弹窗", GeneralReset: "恢复通用个性化弹窗", AppearanceReset: "恢复当前课表外观弹窗" };
+          return `关闭「${names[state.openDialog]}」，停留在个性化页面`;
+        }
+        if (state.stack.length === 0) {
+          return state.activeTab === "Schedule" ? "已在课表顶层（交由系统处理）" : "已在「我的」顶层（交由系统处理）";
+        }
+        if (state.stack.length === 1) {
+          if (state.stack[0] === "ScheduleSettings") {
+            return `返回课表主页（保持第 ${state.browsedWeek} 周 · 滚动 ${state.scheduleScrollOffsetDp} dp）`;
+          }
+          return "返回「我的」主页";
+        }
+        const prev = state.stack[state.stack.length - 2];
+        if (prev === "ScheduleSettings") {
+          return `返回「课表设置」（保留设置页滚动 ${state.scheduleSettingsScrollDp} dp）`;
+        }
+        if (prev === "ProfileSettings") {
+          return "返回「我的 → 设置」（同步展示最新布局、配色与辅色圆点）";
+        }
+        return prev;
+      }
+
+      function effectiveAccent(state) {
+        return state.sharedGeneral.customAccent || PALETTES[state.sharedGeneral.palette].accent;
+      }
+
+      function pushLog(state, summary, changedGroups, blocked = false) {
+        const nextHistory = [summary, ...state.history].slice(0, 12);
+        return { ...state, lastSummary: summary, lastBlocked: blocked, changedGroups, history: nextHistory };
+      }
+
+      function dispatch(state, action) {
+        switch (action.type) {
+          case "RESET": {
+            return createInitialState(action.overrides || {});
+          }
+
+          case "SWITCH_TAB": {
+            if (state.openDialog || isInPersonalization(state) || state.stack.includes("ScheduleSettings")) {
+              return pushLog(
+                state,
+                `当前处于「${currentScreen(state)}」全屏覆盖层，需先返回退出后再切换底栏。`,
+                ["nav"],
+                true
+              );
+            }
+            if (state.activeTab === action.tab && state.stack.length === 0) {
+              return pushLog(state, `已在「${action.tab === "Schedule" ? "课表" : "我的"}」页。`, [], false);
+            }
+            return pushLog(
+              {
+                ...state,
+                activeTab: action.tab,
+                stack: [],
+                activeEntry: null,
+              },
+              `切到底栏「${action.tab === "Schedule" ? "课表" : "我的"}」（原浏览第 ${state.browsedWeek} 周与滚动 ${state.scheduleScrollOffsetDp} dp 已保留）。`,
+              ["nav"]
+            );
+          }
+
+          case "SET_WEEK": {
+            const next = { ...state, browsedWeek: action.week };
+            const p = resolvePreview(next);
+            return pushLog(
+              next,
+              `课表切换至第 ${action.week} 周（实时预览状态更新为「${p.sourceLabel}」）。`,
+              ["schedule", "preview"]
+            );
+          }
+
+          case "SCROLL_SCHEDULE": {
+            return pushLog(
+              { ...state, scheduleScrollOffsetDp: action.offsetDp },
+              `课表纵向滚动到 ${action.offsetDp} dp（打开并返回个性化后将保持此位置）。`,
+              ["schedule"]
+            );
+          }
+
+          case "SET_MODE": {
+            const next = {
+              ...state,
+              scheduleMode: action.mode,
+              hasStandardProfile: action.hasStandardProfile ?? state.hasStandardProfile,
+              hasQuickIdentity: action.hasQuickIdentity ?? state.hasQuickIdentity,
+            };
+            const p = resolvePreview(next);
+            return pushLog(
+              next,
+              `切换课表模式为「${MODE_LABELS[action.mode]}」，预览来源变为「${p.sourceLabel}」。`,
+              ["schedule", "preview"]
+            );
+          }
+
+          case "TOGGLE_SCHEDULE_AVAILABILITY": {
+            if (state.scheduleMode === "QUICK") {
+              const hasQuickIdentity = !state.hasQuickIdentity;
+              const next = { ...state, hasQuickIdentity };
+              const p = resolvePreview(next);
+              return pushLog(
+                next,
+                `${hasQuickIdentity ? "已登录快速课表学生账号" : "清空快速课表学生账号"} → 预览变为「${p.sourceLabel}」，通用设置仍可访问。`,
+                ["schedule", "preview"]
+              );
+            }
+            const hasStandardProfile = !state.hasStandardProfile;
+            const next = { ...state, hasStandardProfile };
+            const p = resolvePreview(next);
+            return pushLog(
+              next,
+              `${hasStandardProfile ? "已加载课表" : "设为尚无课表"} → 预览变为「${p.sourceLabel}」，通用设置仍可访问。`,
+              ["schedule", "preview"]
+            );
+          }
+
+          case "SYNC_QUICK_WEEK_EMPTY": {
+            if (state.scheduleMode !== "QUICK" || !state.hasQuickIdentity) {
+              return pushLog(state, "仅在已登录学生账号的快速课表模式下可模拟同步该周。", ["schedule"], true);
+            }
+            const next = {
+              ...state,
+              quickWeekSyncedOverrides: { ...state.quickWeekSyncedOverrides, [state.browsedWeek]: "CONFIRMED_EMPTY" },
+            };
+            return pushLog(
+              next,
+              `第 ${state.browsedWeek} 周门户同步完成（0 节课）→ 预览从「示例课表」切换为「真实空周（本周无课）」。`,
+              ["schedule", "preview"]
+            );
+          }
+
+          case "OPEN_SCHEDULE_SETTINGS": {
+            return pushLog(
+              {
+                ...state,
+                activeTab: "Schedule",
+                stack: ["ScheduleSettings"],
+                activeEntry: null,
+                openDialog: null,
+              },
+              `从课表第 ${state.browsedWeek} 周（滚动 ${state.scheduleScrollOffsetDp} dp）打开「课表设置」。`,
+              ["nav"]
+            );
+          }
+
+          case "OPEN_PROFILE_SETTINGS": {
+            return pushLog(
+              {
+                ...state,
+                activeTab: "Profile",
+                stack: ["ProfileSettings"],
+                activeEntry: null,
+                openDialog: null,
+              },
+              "从「我的」打开「我的 → 设置」。",
+              ["nav"]
+            );
+          }
+
+          case "OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS": {
+            if (state.stack[state.stack.length - 1] !== "ScheduleSettings") {
+              return pushLog(state, "请先进入「课表设置」，再点击其中的「个性化」。", ["nav"], true);
+            }
+            const next = {
+              ...state,
+              stack: ["ScheduleSettings", "Personalization"],
+              activeEntry: "ScheduleSettings",
+              openDialog: null,
+            };
+            const p = resolvePreview(next);
+            return pushLog(
+              next,
+              `从「课表设置 → 个性化」进入共享原生页：预览为「${p.sourceLabel}」（${p.subtitle}）。`,
+              ["nav", "preview"]
+            );
+          }
+
+          case "OPEN_PERSONALIZATION_FROM_PROFILE_SETTINGS": {
+            if (state.stack[state.stack.length - 1] !== "ProfileSettings") {
+              return pushLog(state, "请先进入「我的 → 设置」，再点击其中的「个性化」。", ["nav"], true);
+            }
+            const next = {
+              ...state,
+              stack: ["ProfileSettings", "Personalization"],
+              activeEntry: "ProfileSettings",
+              openDialog: null,
+            };
+            const p = resolvePreview(next);
+            return pushLog(
+              next,
+              `从「我的 → 设置 → 个性化」进入同一原生页：共用已选「${LAYOUTS[state.sharedGeneral.layout].label} · ${PALETTES[state.sharedGeneral.palette].label}」，预览为「${p.sourceLabel}」。`,
+              ["nav", "preview", "shared"]
+            );
+          }
+
+          case "OPEN_PERSONALIZATION_FROM_PROFILE_SHORTCUT": {
+            if (state.scheduleMode === "JW") {
+              return pushLog(state, "教务模式下「我的」快捷磁贴位展示「教务账号」，请走「我的 → 设置 → 个性化」。", ["nav"], true);
+            }
+            const next = {
+              ...state,
+              activeTab: "Profile",
+              stack: ["Personalization"],
+              activeEntry: "ProfileShortcut",
+              openDialog: null,
+            };
+            const p = resolvePreview(next);
+            return pushLog(
+              next,
+              `从非教务模式「我的 → 个性化」快捷磁贴进入同一原生页（返回将直达「我的」），预览为「${p.sourceLabel}」。`,
+              ["nav", "preview"]
+            );
+          }
+
+          case "SELECT_LAYOUT": {
+            if (!isInPersonalization(state)) {
+              return pushLog(state, "请先进入「个性化」页面再切换课表布局。", ["shared"], true);
+            }
+            return pushLog(
+              { ...state, sharedGeneral: { ...state.sharedGeneral, layout: action.layout } },
+              `切换共享布局为「${LAYOUTS[action.layout].label}」→ 两条入口立即同步，原课表周保持第 ${state.browsedWeek} 周。`,
+              ["shared", "preview"]
+            );
+          }
+
+          case "SELECT_PALETTE": {
+            if (!isInPersonalization(state)) {
+              return pushLog(state, "请先进入「个性化」页面再切换主体配色。", ["shared"], true);
+            }
+            return pushLog(
+              {
+                ...state,
+                sharedGeneral: {
+                  ...state.sharedGeneral,
+                  palette: action.palette,
+                  customAccent: action.palette === state.sharedGeneral.palette ? state.sharedGeneral.customAccent : null,
+                },
+              },
+              `切换共享主体配色为「${PALETTES[action.palette].label}」并清除旧辅色覆盖 → 两条入口与设置页色点同步更新。`,
+              ["shared", "preview"]
+            );
+          }
+
+          case "OPEN_DIALOG": {
+            if (!isInPersonalization(state)) {
+              return pushLog(state, "请先进入「个性化」页面再打开弹层。", ["nav"], true);
+            }
+            const p = resolvePreview(state);
+            if (action.dialog === "AppearanceReset" && !p.canEditAppearance) {
+              return pushLog(state, "当前缺少可编辑课表，「恢复当前课表外观」不显示且不可触发。", ["shared"], true);
+            }
+            return pushLog(
+              { ...state, openDialog: action.dialog },
+              `在个性化内打开「${action.dialog === "ColorPicker" ? "取色盘" : action.dialog === "GeneralReset" ? "恢复通用个性化确认" : "恢复当前课表外观确认"}」弹层。`,
+              ["nav"]
+            );
+          }
+
+          case "APPLY_CUSTOM_ACCENT": {
+            if (!isInPersonalization(state)) {
+              return pushLog(state, "请先进入「个性化」页面再修改自定义辅色。", ["shared"], true);
+            }
+            return pushLog(
+              {
+                ...state,
+                openDialog: null,
+                sharedGeneral: { ...state.sharedGeneral, customAccent: action.hex },
+              },
+              `应用自定义辅色 ${action.hex}（保留主体配色「${PALETTES[state.sharedGeneral.palette].label}」底色，双入口同步）。`,
+              ["shared", "preview"]
+            );
+          }
+
+          case "TOGGLE_HIDE_LOCATION": {
+            if (!isInPersonalization(state)) {
+              return pushLog(state, "请先进入「个性化」页面再调整当前课表外观。", ["shared"], true);
+            }
+            const p = resolvePreview(state);
+            if (!p.canEditAppearance) {
+              return pushLog(state, "当前无有效课表，「当前课表外观」分组已隐藏；通用设置不受影响。", ["shared"], true);
+            }
+            const nextVal = !state.scheduleAppearance.hideLocation;
+            return pushLog(
+              {
+                ...state,
+                scheduleAppearance: { ...state.scheduleAppearance, hideLocation: nextVal },
+              },
+              `当前课表外观「隐藏上课地点」改为「${nextVal ? "开启" : "关闭"}」→ 立即写入当前课表且不重置第 ${state.browsedWeek} 周。`,
+              ["shared", "preview"]
+            );
+          }
+
+          case "BACK": {
+            const via = action.via === "system" ? "系统返回" : "顶部返回";
+            if (state.openDialog) {
+              if (action.via === "top") {
+                return pushLog(state, "当前存在模态确认弹窗，请使用弹窗取消/确认或触发系统返回。", ["nav"], true);
+              }
+              return pushLog(
+                { ...state, openDialog: null },
+                `${via}：仅关闭当前弹层，仍停留在「个性化」页面。`,
+                ["nav"]
+              );
+            }
+            if (state.stack.length === 0) {
+              return pushLog(state, `${via}：当前已在顶层页面「${currentScreen(state)}」。`, ["nav"], true);
+            }
+            const popped = state.stack[state.stack.length - 1];
+            const nextStack = state.stack.slice(0, -1);
+            const next = {
+              ...state,
+              stack: nextStack,
+              activeEntry: popped === "Personalization" ? null : state.activeEntry,
+            };
+            const dest = currentScreen(next);
+            const extra = dest === "课表主页"
+              ? `（完整保留第 ${next.browsedWeek} 周与滚动位置 ${next.scheduleScrollOffsetDp} dp）`
+              : dest === "课表设置"
+                ? `（保留课表设置滚动 ${next.scheduleSettingsScrollDp} dp）`
+                : dest === "我的 → 设置"
+                  ? `（设置页同步显示「${LAYOUTS[next.sharedGeneral.layout].label} · ${PALETTES[next.sharedGeneral.palette].label}」）`
+                  : "";
+            return pushLog(next, `${via}：退出「${popped === "Personalization" ? "个性化" : popped === "ScheduleSettings" ? "课表设置" : "我的 → 设置"}」→ 回到「${dest}」${extra}。`, ["nav"]);
+          }
+
+          default:
+            return state;
+        }
+      }
+
+      return {
+        PALETTES,
+        LAYOUTS,
+        MODE_LABELS,
+        createInitialState,
+        currentScreen,
+        isInPersonalization,
+        resolvePreview,
+        nextReturnTarget,
+        effectiveAccent,
+        dispatch,
+      };
+    })();
+  </script>
+
+  <!-- ======================================================================
+       THROWAWAY PROTOTYPE SHELL (Binds pure logic to readable UI & scenarios)
+       ====================================================================== -->
+  <script id="prototype-shell">
+    const SCENARIOS = [
+      {
+        id: "schedule-return",
+        title: "1. 课表入口返回原周与原位置",
+        desc: "当前在教务课表第 6 周，并已向下滚动至 240 dp（第 5–6 节位置）。依次进入「课表设置 → 个性化」，修改布局、配色及当前课表外观，再用顶部返回和系统返回逐级退出，确认返回后仍停在第 6 周且滚动位置未被重置。",
+        initial: { activeTab: "Schedule", scheduleMode: "JW", hasStandardProfile: true, browsedWeek: 6, scheduleScrollOffsetDp: 240 },
+        steps: [
+          { label: "步骤 1：点课表顶栏「设置」进入课表设置", action: { type: "OPEN_SCHEDULE_SETTINGS" } },
+          { label: "步骤 2：点「个性化」进入共享原生页（核对预览为第 6 周）", action: { type: "OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS" } },
+          { label: "步骤 3：切换布局为「双栏周卡」", action: { type: "SELECT_LAYOUT", layout: "DayCards" } },
+          { label: "步骤 4：开启当前课表外观「隐藏上课地点」（验证不重置周次）", action: { type: "TOGGLE_HIDE_LOCATION" } },
+          { label: "步骤 5：点顶栏返回 → 回到「课表设置」", action: { type: "BACK", via: "top" } },
+          { label: "步骤 6：按系统返回 → 回到课表第 6 周 · 240 dp", action: { type: "BACK", via: "system" } },
+        ],
+      },
+      {
+        id: "dual-entry-shared",
+        title: "2. 双入口共用同一套设置状态",
+        desc: "先从「课表设置 → 个性化」修改布局和配色并退出，再切到「我的 → 设置 → 个性化」打开同一原生页面，核对状态完全共用、无需重选，且二次修改后双方同步。",
+        initial: { activeTab: "Schedule", scheduleMode: "JW", hasStandardProfile: true, browsedWeek: 12, scheduleScrollOffsetDp: 120 },
+        steps: [
+          { label: "步骤 1：打开「课表设置」", action: { type: "OPEN_SCHEDULE_SETTINGS" } },
+          { label: "步骤 2：从课表设置进入「个性化」（预览第 12 周）", action: { type: "OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS" } },
+          { label: "步骤 3：选「日期轴周程」+「陶橙」", action: { type: "SELECT_LAYOUT", layout: "Timeline" } },
+          { label: "步骤 4：将主体配色切为「陶橙」", action: { type: "SELECT_PALETTE", palette: "Clay" } },
+          { label: "步骤 5：按系统返回回到「课表设置」", action: { type: "BACK", via: "system" } },
+          { label: "步骤 6：按系统返回回到「课表主页」", action: { type: "BACK", via: "system" } },
+          { label: "步骤 7：切到底栏「我的」→ 打开「设置」", action: { type: "OPEN_PROFILE_SETTINGS" } },
+          { label: "步骤 8：从「我的 → 设置 → 个性化」进入（核对已是日期轴周程 · 陶橙 · 第 12 周）", action: { type: "OPEN_PERSONALIZATION_FROM_PROFILE_SETTINGS" } },
+          { label: "步骤 9：改选「松石」并按系统返回回「我的 → 设置」", action: { type: "SELECT_PALETTE", palette: "Teal" } },
+          { label: "步骤 10：按系统返回 → 回到「我的 → 设置」（摘要同步为日期轴周程 · 松石）", action: { type: "BACK", via: "system" } },
+        ],
+      },
+      {
+        id: "confirmed-empty",
+        title: "3. 已确认空周保留真实空周",
+        desc: "正在浏览已确认无课的第 19 周。分别从课表入口和我的设置入口打开个性化，验证实时预览严格显示「本周无课 · 已确认该周没有课程」，绝不冒充示例课表。",
+        initial: { activeTab: "Schedule", scheduleMode: "JW", hasStandardProfile: true, browsedWeek: 19, scheduleScrollOffsetDp: 0 },
+        steps: [
+          { label: "步骤 1：打开「课表设置」", action: { type: "OPEN_SCHEDULE_SETTINGS" } },
+          { label: "步骤 2：进入「个性化」（核对预览为真实空周，而非示例）", action: { type: "OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS" } },
+          { label: "步骤 3：在真实空周下切换主体配色为「雾蓝」（通用设置可用）", action: { type: "SELECT_PALETTE", palette: "Mist" } },
+          { label: "步骤 4：按系统返回退出至课表设置", action: { type: "BACK", via: "system" } },
+          { label: "步骤 5：再按系统返回回到第 19 周", action: { type: "BACK", via: "system" } },
+        ],
+      },
+      {
+        id: "no-schedule-example",
+        title: "4. 无可预览课表时显示示例且通用可用",
+        desc: "当前处于班级课表模式且尚未选择任何班级（缺少可预览课表）。验证从两条入口都可打开个性化，预览明确标注「示例课表」，通用设置仍可正常修改，而「当前课表外观」与「恢复当前课表外观」自动隐藏。",
+        initial: { activeTab: "Profile", scheduleMode: "CLASS", hasStandardProfile: false, browsedWeek: 6, scheduleScrollOffsetDp: 0 },
+        steps: [
+          { label: "步骤 1：进入「我的 → 设置」", action: { type: "OPEN_PROFILE_SETTINGS" } },
+          { label: "步骤 2：打开「个性化」（核对预览标明示例课表，外观分组隐藏）", action: { type: "OPEN_PERSONALIZATION_FROM_PROFILE_SETTINGS" } },
+          { label: "步骤 3：调整通用布局为「双栏周卡」（通用设置可用）", action: { type: "SELECT_LAYOUT", layout: "DayCards" } },
+          { label: "步骤 4：尝试修改当前课表外观（验证因无课表而被阻止）", action: { type: "TOGGLE_HIDE_LOCATION" } },
+          { label: "步骤 5：顶部返回「我的 → 设置」", action: { type: "BACK", via: "top" } },
+          { label: "步骤 6：切回「课表设置」并再次进入「个性化」验证双入口一致", action: { type: "OPEN_SCHEDULE_SETTINGS" } },
+          { label: "步骤 7：从课表设置打开「个性化」（同样示例 + 已选双栏周卡）", action: { type: "OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS" } },
+        ],
+      },
+      {
+        id: "quick-unsynced-vs-empty",
+        title: "5. 快速课表未同步周 vs 已确认空周",
+        desc: "在快速课表浏览尚未同步的第 20 周：无门户快照时明确显示示例课表；同步完成确认 0 节课后，立即转为真实空周（本周无课），区分「缺少数据」与「确认无课」。",
+        initial: { activeTab: "Schedule", scheduleMode: "QUICK", hasQuickIdentity: true, browsedWeek: 20, scheduleScrollOffsetDp: 60 },
+        steps: [
+          { label: "步骤 1：打开快速课表「课表设置」", action: { type: "OPEN_SCHEDULE_SETTINGS" } },
+          { label: "步骤 2：进入「个性化」（第 20 周未同步 → 明确标注示例课表）", action: { type: "OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS" } },
+          { label: "步骤 3：模拟第 20 周门户同步完成且 0 节课 → 立即转为真实空周", action: { type: "SYNC_QUICK_WEEK_EMPTY" } },
+          { label: "步骤 4：按系统返回回到「课表设置」", action: { type: "BACK", via: "system" } },
+          { label: "步骤 5：按系统返回回到快速课表第 20 周 · 60 dp", action: { type: "BACK", via: "system" } },
+        ],
+      },
+      {
+        id: "dialog-and-shortcut-back",
+        title: "6. 弹层系统返回与非教务快捷入口返回",
+        desc: "验证个性化内打开「取色盘」时系统返回只关闭弹窗不退出页面；随后验证非教务模式下从「我的 → 个性化」快捷磁贴进入时，返回直达「我的」而非误入「我的 → 设置」。",
+        initial: { activeTab: "Profile", scheduleMode: "CLASS", hasStandardProfile: true, browsedWeek: 6, scheduleScrollOffsetDp: 0 },
+        steps: [
+          { label: "步骤 1：打开「我的 → 设置」", action: { type: "OPEN_PROFILE_SETTINGS" } },
+          { label: "步骤 2：进入「个性化」", action: { type: "OPEN_PERSONALIZATION_FROM_PROFILE_SETTINGS" } },
+          { label: "步骤 3：打开「取色盘」弹窗", action: { type: "OPEN_DIALOG", dialog: "ColorPicker" } },
+          { label: "步骤 4：按系统返回 → 仅关闭取色盘，停留在个性化", action: { type: "BACK", via: "system" } },
+          { label: "步骤 5：再按系统返回 → 回到「我的 → 设置」", action: { type: "BACK", via: "system" } },
+          { label: "步骤 6：再按系统返回 → 回到「我的」", action: { type: "BACK", via: "system" } },
+          { label: "步骤 7：点非教务快捷磁贴「我的 → 个性化」", action: { type: "OPEN_PERSONALIZATION_FROM_PROFILE_SHORTCUT" } },
+          { label: "步骤 8：点顶部返回 → 直达「我的」（不误入设置）", action: { type: "BACK", via: "top" } },
+        ],
+      },
+    ];
+
+    let state = PersonalizationEntryLogic.createInitialState();
+    let activeScenarioId = SCENARIOS[0].id;
+    let scenarioStepIndex = 0;
+
+    function runAction(action, fromScenario = false) {
+      state = PersonalizationEntryLogic.dispatch(state, action);
+      if (!fromScenario) {
+        // Free-play keeps scenario tab visible without advancing its counter
+      }
+      render();
+    }
+
+    function startScenario(id) {
+      activeScenarioId = id;
+      scenarioStepIndex = 0;
+      const sc = SCENARIOS.find((s) => s.id === id);
+      state = PersonalizationEntryLogic.createInitialState(sc.initial);
+      state = {
+        ...state,
+        lastSummary: `已载入场景「${sc.title}」，请按下方步骤按钮逐项验证。`,
+        lastBlocked: false,
+        changedGroups: ["nav", "schedule", "preview"],
+        history: [`开始引导场景：${sc.title}`],
+      };
+      render();
+    }
+
+    function render() {
+      const L = PersonalizationEntryLogic;
+      const preview = L.resolvePreview(state);
+      const accentHex = L.effectiveAccent(state);
+      const changed = new Set(state.changedGroups);
+
+      // 1. Change banner
+      const banner = document.getElementById("change-banner");
+      banner.className = "change-banner" + (state.lastBlocked ? " blocked" : "");
+      banner.innerHTML = `<strong>${state.lastBlocked ? "操作未执行" : "刚刚发生"}：</strong>${escapeHtml(state.lastSummary)}`;
+
+      // 2. State cards
+      const stackLabels = [
+        state.activeTab === "Schedule" ? "课表主页" : "我的",
+        ...state.stack.map((s) =>
+          s === "ScheduleSettings" ? "课表设置" : s === "ProfileSettings" ? "我的 → 设置" : "个性化"
+        ),
+      ];
+      const entryName =
+        state.activeEntry === "ScheduleSettings" ? "课表设置 → 个性化" :
+        state.activeEntry === "ProfileSettings"  ? "我的 → 设置 → 个性化" :
+        state.activeEntry === "ProfileShortcut"  ? "我的 → 个性化（快捷磁贴）" : "未在个性化页";
+
+      const scheduleDataText = state.scheduleMode === "QUICK"
+        ? (!state.hasQuickIdentity ? "未登录学生账号（无课表）" : preview.sourceLabel)
+        : (!state.hasStandardProfile ? "尚无已导入/已选课表" : preview.sourceLabel);
+
+      const grid = document.getElementById("state-grid");
+      grid.innerHTML = `
+        <div class="state-card ${changed.has("nav") ? "changed" : ""}">
+          <h3>当前页面与返回栈</h3>
+          <div class="kv">
+            <div class="kv-row"><span class="k">当前界面</span><span class="v">${escapeHtml(L.currentScreen(state))}</span></div>
+            <div class="kv-row"><span class="k">进入来源</span><span class="v">${escapeHtml(entryName)}</span></div>
+            <div class="kv-row"><span class="k">弹层状态</span><span class="v">${state.openDialog ? escapeHtml(state.openDialog) : "无"}</span></div>
+            <div class="kv-row"><span class="k">下一步返回</span><span class="v">${escapeHtml(L.nextReturnTarget(state))}</span></div>
+          </div>
+          <div class="stack-pills">
+            ${stackLabels.map((lbl, idx) => `<span class="stack-pill ${idx === stackLabels.length - 1 ? "top" : ""}">${escapeHtml(lbl)}</span>`).join("")}
+          </div>
+        </div>
+
+        <div class="state-card ${changed.has("schedule") ? "changed" : ""}">
+          <h3>课表浏览上下文（退出后应保留）</h3>
+          <div class="kv">
+            <div class="kv-row"><span class="k">课表模式</span><span class="v">${escapeHtml(L.MODE_LABELS[state.scheduleMode])}</span></div>
+            <div class="kv-row"><span class="k">正在浏览周</span><span class="v">第 ${state.browsedWeek} 周</span></div>
+            <div class="kv-row"><span class="k">课表滚动位置</span><span class="v">${state.scheduleScrollOffsetDp} dp</span></div>
+            <div class="kv-row"><span class="k">本周数据状态</span><span class="v">${escapeHtml(scheduleDataText)}</span></div>
+          </div>
+        </div>
+
+        <div class="state-card ${changed.has("shared") ? "changed" : ""}">
+          <h3>两条入口共用的个性化状态</h3>
+          <div class="kv">
+            <div class="kv-row"><span class="k">课表布局</span><span class="v">${escapeHtml(L.LAYOUTS[state.sharedGeneral.layout].label)}</span></div>
+            <div class="kv-row"><span class="k">主体配色</span><span class="v">${escapeHtml(L.PALETTES[state.sharedGeneral.palette].label)}</span></div>
+            <div class="kv-row"><span class="k">生效辅色</span><span class="v"><span class="swatch-dot" style="background:${accentHex}"></span>${accentHex}${state.sharedGeneral.customAccent ? "（自定义）" : "（预设）"}</span></div>
+            <div class="kv-row"><span class="k">当前课表 · 隐藏地点</span><span class="v">${preview.canEditAppearance ? (state.scheduleAppearance.hideLocation ? "开启" : "关闭") : "不可用（无课表）"}</span></div>
+          </div>
+        </div>
+      `;
+
+      // 3. Preview box
+      const inPers = L.isInPersonalization(state);
+      const previewEl = document.getElementById("preview-container");
+      const previewClass = preview.source === "Example" ? "is-example" : preview.source === "Empty" ? "is-empty" : "";
+      const coursesHtml = preview.courses.length > 0
+        ? `<div class="course-chips">${preview.courses.map((c) => `
+            <span class="course-chip ${c.changed ? "changed-course" : ""}">
+              ${c.changed ? "课程变更 · " : ""}${escapeHtml(c.name)}${state.scheduleAppearance.hideLocation ? "" : " · " + escapeHtml(c.room)}（${escapeHtml(c.day)}）
+            </span>`).join("")}</div>`
+        : `<p style="margin:8px 0 0;font-size:13px;font-weight:600;color:var(--ink);">${escapeHtml(preview.emptyMessage)}</p>`;
+
+      previewEl.innerHTML = `
+        <div class="preview-box ${previewClass}">
+          <div class="preview-top">
+            <span class="preview-title">实时预览判定${inPers ? "（当前正在个性化页展示）" : "（进入个性化页后将展示此结果）"}：${escapeHtml(preview.sourceLabel)}</span>
+            <span class="preview-meta">${escapeHtml(preview.subtitle)}</span>
+          </div>
+          <div style="font-size:13px;color:var(--muted);">${escapeHtml(preview.reason)}</div>
+          ${coursesHtml}
+          <div class="sections-row">
+            <span class="sec-tag">课表布局：可用</span>
+            <span class="sec-tag">主体配色：可用</span>
+            <span class="sec-tag">自定义辅色：可用</span>
+            <span class="sec-tag ${preview.canEditAppearance ? "" : "hidden"}">当前课表外观：${preview.canEditAppearance ? "可用" : "已隐藏（无当前课表）"}</span>
+            <span class="sec-tag">恢复通用个性化：可用</span>
+            <span class="sec-tag ${preview.canEditAppearance ? "" : "hidden"}">恢复当前课表外观：${preview.canEditAppearance ? "可用" : "已隐藏（无当前课表）"}</span>
+          </div>
+        </div>
+      `;
+
+      // 4. Scenario tabs & steps
+      const tabsEl = document.getElementById("scenario-tabs");
+      tabsEl.innerHTML = SCENARIOS.map((sc) => `
+        <button type="button" role="tab" aria-selected="${sc.id === activeScenarioId}" class="tab-btn ${sc.id === activeScenarioId ? "active" : ""}" data-sc="${sc.id}">
+          ${escapeHtml(sc.title)}
+        </button>
+      `).join("");
+      tabsEl.querySelectorAll("button").forEach((btn) => {
+        btn.onclick = () => startScenario(btn.dataset.sc);
+      });
+
+      const activeSc = SCENARIOS.find((s) => s.id === activeScenarioId);
+      const scBody = document.getElementById("scenario-body");
+      scBody.innerHTML = `
+        <p class="scenario-desc">${escapeHtml(activeSc.desc)}</p>
+        <div class="steps-list">
+          ${activeSc.steps.map((st, idx) => {
+            const cls = idx < scenarioStepIndex ? "done" : idx === scenarioStepIndex ? "current" : "";
+            const badge = idx < scenarioStepIndex ? "已执行 ✓" : idx === scenarioStepIndex ? "下一步 →" : "待执行";
+            return `<button type="button" class="step-btn ${cls}" data-step="${idx}">
+              <span>${escapeHtml(st.label)}</span>
+              <span class="step-badge">${badge}</span>
+            </button>`;
+          }).join("")}
+        </div>
+      `;
+      scBody.querySelectorAll("button[data-step]").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.step);
+          scenarioStepIndex = Math.max(scenarioStepIndex, idx + 1);
+          runAction(activeSc.steps[idx].action, true);
+        };
+      });
+
+      // 5. Free-play controls
+      const fp = document.getElementById("freeplay");
+      fp.innerHTML = `
+        <div class="control-group">
+          <h3>导航与双入口</h3>
+          <div class="btn-row">
+            <button type="button" data-act='{"type":"OPEN_SCHEDULE_SETTINGS"}'>打开「课表设置」</button>
+            <button type="button" class="primary" data-act='{"type":"OPEN_PERSONALIZATION_FROM_SCHEDULE_SETTINGS"}'>课表设置 → 个性化</button>
+            <button type="button" data-act='{"type":"OPEN_PROFILE_SETTINGS"}'>打开「我的 → 设置」</button>
+            <button type="button" class="primary" data-act='{"type":"OPEN_PERSONALIZATION_FROM_PROFILE_SETTINGS"}'>我的 → 设置 → 个性化</button>
+            <button type="button" data-act='{"type":"OPEN_PERSONALIZATION_FROM_PROFILE_SHORTCUT"}'>我的 → 个性化（非教务快捷磁贴）</button>
+            <button type="button" data-act='{"type":"SWITCH_TAB","tab":"Schedule"}'>切到底栏「课表」</button>
+            <button type="button" data-act='{"type":"SWITCH_TAB","tab":"Profile"}'>切到底栏「我的」</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <h3>返回与弹层</h3>
+          <div class="btn-row">
+            <button type="button" data-act='{"type":"BACK","via":"top"}'>点顶栏返回按钮</button>
+            <button type="button" data-act='{"type":"BACK","via":"system"}'>触发系统返回手势/键</button>
+            <button type="button" data-act='{"type":"OPEN_DIALOG","dialog":"ColorPicker"}'>打开取色盘弹窗</button>
+            <button type="button" data-act='{"type":"APPLY_CUSTOM_ACCENT","hex":"#2E7D6F"}'>应用自定义辅色 #2E7D6F</button>
+            <button type="button" class="subtle-danger" data-act='{"type":"OPEN_DIALOG","dialog":"AppearanceReset"}'>尝试打开「恢复当前课表外观」</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <h3>课表周、滚动位置与数据状态</h3>
+          <div class="btn-row">
+            <button type="button" data-act='{"type":"SET_WEEK","week":6}'>浏览第 6 周（有课）</button>
+            <button type="button" data-act='{"type":"SET_WEEK","week":12}'>浏览第 12 周（有课）</button>
+            <button type="button" data-act='{"type":"SET_WEEK","week":19}'>浏览第 19 周（已确认无课）</button>
+            <button type="button" data-act='{"type":"SET_WEEK","week":20}'>浏览第 20 周（快速课表未同步）</button>
+            <button type="button" data-act='{"type":"SCROLL_SCHEDULE","offsetDp":360}'>滚动课表至 360 dp</button>
+            <button type="button" data-act='{"type":"SET_MODE","mode":"JW"}'>切为教务课表</button>
+            <button type="button" data-act='{"type":"SET_MODE","mode":"CLASS"}'>切为班级课表</button>
+            <button type="button" data-act='{"type":"SET_MODE","mode":"QUICK"}'>切为快速课表</button>
+            <button type="button" data-act='{"type":"TOGGLE_SCHEDULE_AVAILABILITY"}'>切换「有课表 / 无课表」</button>
+            <button type="button" data-act='{"type":"SYNC_QUICK_WEEK_EMPTY"}'>模拟快速课表本周同步为 0 节课</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <h3>共享个性化与课表外观（在个性化页内操作）</h3>
+          <div class="btn-row">
+            <button type="button" data-act='{"type":"SELECT_LAYOUT","layout":"Grid"}'>布局：七列周表</button>
+            <button type="button" data-act='{"type":"SELECT_LAYOUT","layout":"DayCards"}'>布局：双栏周卡</button>
+            <button type="button" data-act='{"type":"SELECT_LAYOUT","layout":"Timeline"}'>布局：日期轴周程</button>
+            <button type="button" data-act='{"type":"SELECT_PALETTE","palette":"Forest"}'>配色：墨绿</button>
+            <button type="button" data-act='{"type":"SELECT_PALETTE","palette":"Mist"}'>配色：雾蓝</button>
+            <button type="button" data-act='{"type":"SELECT_PALETTE","palette":"Clay"}'>配色：陶橙</button>
+            <button type="button" data-act='{"type":"SELECT_PALETTE","palette":"Teal"}'>配色：松石</button>
+            <button type="button" data-act='{"type":"TOGGLE_HIDE_LOCATION"}'>切换「隐藏上课地点」</button>
+          </div>
+        </div>
+      `;
+      fp.querySelectorAll("button[data-act]").forEach((btn) => {
+        btn.onclick = () => runAction(JSON.parse(btn.dataset.act), false);
+      });
+
+      // 6. History
+      const histEl = document.getElementById("history-list");
+      histEl.innerHTML = state.history.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    document.getElementById("btn-reset-all").onclick = () => {
+      scenarioStepIndex = 0;
+      runAction({ type: "RESET" }, false);
+    };
+
+    render();
+  </script>
+</body>
+</html>
