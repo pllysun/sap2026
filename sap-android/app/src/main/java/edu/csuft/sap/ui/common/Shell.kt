@@ -92,12 +92,13 @@ internal fun SapTopBar(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     SapTopBarLayout(
         modifier = modifier,
         leading = {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
+            if (onBack != null) IconButton(onClick = onBack, enabled = backEnabled) { Icon(AppIcons.Back, "返回") }
         },
         actions = actions,
     ) {

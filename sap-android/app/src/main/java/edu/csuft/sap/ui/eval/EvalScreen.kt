@@ -58,6 +58,7 @@ import edu.csuft.sap.data.remote.dto.EvalTaskDto
 import edu.csuft.sap.data.remote.dto.TermDto
 import edu.csuft.sap.ui.common.AcademicPage
 import edu.csuft.sap.ui.common.AcademicSection
+import edu.csuft.sap.ui.common.SapStatusBanner
 import edu.csuft.sap.ui.common.SapPrimaryButton
 import edu.csuft.sap.ui.common.SapTextField
 import edu.csuft.sap.ui.common.SapCard
@@ -106,6 +107,7 @@ internal fun EvalPage(
         hasContent = state.pending.isNotEmpty() || state.done.isNotEmpty(),
         emptyTitle = if (state.syncedAt == null) "暂无内容，请点击同步获取评教信息" else "暂无评教",
         onSync = onSync,
+        syncEnabled = !state.busy,
         modifier = modifier,
         filters = {
             TermSelector(
@@ -113,11 +115,11 @@ internal fun EvalPage(
                 selected = state.selectedRoundId?.toString(),
                 onSelect = { selected -> selected.toLongOrNull()?.let(onSelectRound) },
                 sheetTitle = "选择评教年份",
+                enabled = !state.busy,
             )
         },
     ) {
-        evalItems(state.pending, state.done, state.submitting, state.restrictHighest,
-            onAuto = { confirmAuto = true }, onManual = onOpenForm)
+        evalItems(state, onAuto = { confirmAuto = true }, onManual = onOpenForm)
     }
 
     if (confirmAuto) {
@@ -159,13 +161,12 @@ internal fun EvalPage(
 }
 
 private fun LazyListScope.evalItems(
-    pending: List<EvalTaskDto>,
-    done: List<EvalTaskDto>,
-    submitting: Boolean,
-    restrictHighest: Boolean,
+    state: EvalViewModel.UiState,
     onAuto: () -> Unit,
     onManual: (EvalTaskDto) -> Unit,
 ) {
+    val pending = state.pending
+    val done = state.done
     val actionable = pending.count { it.status == 0 }
     if (pending.isNotEmpty()) {
         item { AcademicSection(if (actionable > 0) "待评价 $actionable 门" else "待评价") }
@@ -173,7 +174,7 @@ private fun LazyListScope.evalItems(
             item {
                 SapCard {
                     Text(
-                        if (restrictHighest) {
+                        if (state.restrictHighest) {
                             "一键提交平台最高合法分（当前量表通常为 99.99）和默认好评，也可逐门手动填写。"
                         } else "一键提交满分和默认好评，也可逐门手动填写。",
                         style = MaterialTheme.typography.bodyMedium,
@@ -181,15 +182,22 @@ private fun LazyListScope.evalItems(
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                     SapPrimaryButton(
-                        label = "一键满评全部待评课程",
+                        label = if (state.autoError == null) "一键满评全部待评课程" else "重新尝试一键满评",
+                        enabled = !state.busy,
                         onClick = onAuto,
                         modifier = Modifier.fillMaxWidth(),
-                        loadingLabel = if (submitting) "提交中…" else null,
+                        loadingLabel = if (state.submitting) "提交中…" else null,
                     )
+                    state.autoError?.let { message ->
+                        SapStatusBanner(message, Modifier.padding(top = 8.dp), isError = true, title = "提交失败")
+                    }
                 }
             }
         }
-        items(pending) { EvalRow(it, pendingRow = true, onManual = onManual) }
+        items(pending) { task ->
+            val error = state.formError?.takeIf { it.first == task }?.second
+            EvalRow(task, pendingRow = true, onManual = onManual, manualEnabled = !state.busy, formError = error)
+        }
     }
     if (done.isNotEmpty()) {
         item { AcademicSection("已评价") }
@@ -198,7 +206,13 @@ private fun LazyListScope.evalItems(
 }
 
 @Composable
-private fun EvalRow(task: EvalTaskDto, pendingRow: Boolean, onManual: (EvalTaskDto) -> Unit) {
+private fun EvalRow(
+    task: EvalTaskDto,
+    pendingRow: Boolean,
+    onManual: (EvalTaskDto) -> Unit,
+    manualEnabled: Boolean = true,
+    formError: String? = null,
+) {
     SapCard {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(task.courseName ?: "未命名课程", style = MaterialTheme.typography.titleMedium)
@@ -209,11 +223,13 @@ private fun EvalRow(task: EvalTaskDto, pendingRow: Boolean, onManual: (EvalTaskD
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (pendingRow && task.status == 0) {
+                if (formError != null) SapStatusBanner(formError, isError = true, title = "评价表加载失败")
                 OutlinedButton(
+                    enabled = manualEnabled,
                     onClick = { onManual(task) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = MaterialTheme.shapes.medium,
-                ) { Text("手动填写") }
+                ) { Text(if (formError == null) "手动填写" else "重新加载评价表") }
             } else {
                 Text(
                     if (pendingRow) task.statusText ?: "评价中"
@@ -241,6 +257,7 @@ private fun LoadingFormDialog() {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ManualEvalDialog(
     form: EvalFormDto,
@@ -261,6 +278,11 @@ private fun ManualEvalDialog(
     var pendingAnswers by remember(form.courseId) { mutableStateOf<List<EvalAnswerRequest>?>(null) }
     val total = calculateTotal(form, values)
     val allHighest = form.restrictHighest && allScoredAtHighest(form, values)
+    val error = validation?.takeIf { it.questionId == null }?.error ?: serverError
+    val errorPosition = remember { BringIntoViewRequester() }
+    LaunchedEffect(error) {
+        if (error != null) errorPosition.bringIntoView()
+    }
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
@@ -295,9 +317,13 @@ private fun ManualEvalDialog(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                (validation?.takeIf { it.questionId == null }?.error ?: serverError)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                error?.let {
+                    SapStatusBanner(
+                        it,
+                        Modifier.bringIntoViewRequester(errorPosition),
+                        isError = true,
+                        title = if (serverError != null) "提交失败" else null,
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 form.questions.forEach { question ->

@@ -33,6 +33,8 @@ class FeedbackViewModel : ViewModel() {
         val error: String? = null,
         val notice: String? = null,
         val quotaMessage: String? = null,
+        val createError: String? = null,
+        val createdIssueId: Long? = null,
     )
 
     private val repository = Graph.feedbackRepository
@@ -106,7 +108,7 @@ class FeedbackViewModel : ViewModel() {
 
     fun open(id: Long) {
         val session = sessionGeneration
-        _state.value = _state.value.copy(detailId = id, detail = null, detailLoading = true, error = null)
+        _state.value = _state.value.copy(detailId = id, detail = null, detailLoading = true, error = null, createdIssueId = null)
         viewModelScope.launch {
             when (val result = repository.detail(id)) {
                 is Outcome.Success -> if (session == sessionGeneration && _state.value.detailId == id) {
@@ -126,12 +128,12 @@ class FeedbackViewModel : ViewModel() {
         val cleanTitle = title.trim()
         val cleanContent = content.trim()
         when {
-            cleanTitle.length !in 4..120 -> return fail("标题须为 4～120 个字符")
-            cleanContent.length !in 10..5000 -> return fail("请用 10～5000 个字符描述问题或建议")
+            cleanTitle.length !in 4..120 -> return failCreate("标题须为 4～120 个字符")
+            cleanContent.length !in 10..5000 -> return failCreate("请用 10～5000 个字符描述问题或建议")
             _state.value.submitting -> return
         }
         val session = sessionGeneration
-        _state.value = _state.value.copy(submitting = true, error = null)
+        _state.value = _state.value.copy(submitting = true, createError = null)
         viewModelScope.launch {
             when (val result = repository.create(
                 cleanTitle,
@@ -146,7 +148,7 @@ class FeedbackViewModel : ViewModel() {
                         submitting = false,
                         detailId = result.data.id,
                         detail = result.data,
-                        notice = "反馈已提交",
+                        createdIssueId = result.data.id,
                     )
                     onCreated()
                     refreshAfterMutation()
@@ -155,11 +157,10 @@ class FeedbackViewModel : ViewModel() {
                     _state.value = if (result.code == 429) {
                         _state.value.copy(
                             submitting = false,
-                            error = null,
                             quotaMessage = result.message,
                         )
                     } else {
-                        _state.value.copy(submitting = false, error = result.message)
+                        _state.value.copy(submitting = false, createError = result.message)
                     }
                 }
             }
@@ -228,7 +229,7 @@ class FeedbackViewModel : ViewModel() {
     }
 
     fun clearDetail() {
-        _state.value = _state.value.copy(detailId = null, detail = null, detailLoading = false, error = null)
+        _state.value = _state.value.copy(detailId = null, detail = null, detailLoading = false, error = null, createdIssueId = null)
     }
 
     fun consumeNotice() {
@@ -239,8 +240,12 @@ class FeedbackViewModel : ViewModel() {
         _state.value = _state.value.copy(quotaMessage = null)
     }
 
-    fun clearError() {
-        _state.value = _state.value.copy(error = null)
+    fun clearCreateError() {
+        _state.value = _state.value.copy(createError = null)
+    }
+
+    private fun failCreate(message: String) {
+        _state.value = _state.value.copy(createError = message)
     }
 
     private fun refreshAfterMutation() {

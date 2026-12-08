@@ -28,9 +28,10 @@ internal fun AcademicPage(
     onSync: () -> Unit,
     modifier: Modifier = Modifier,
     filters: (@Composable () -> Unit)? = null,
+    syncEnabled: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
-    val blockingError = !syncing && !hasContent && error != null
+    val blockingError = !syncing && !hasContent && syncedAt == null && error != null
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
@@ -38,7 +39,7 @@ internal fun AcademicPage(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!noAccount && !blockingError) {
-                item { SyncBar(syncedAt, syncing, error, onSync) }
+                item { SyncBar(syncedAt, syncing, error, onSync, enabled = syncEnabled) }
             }
             if (!noAccount && filters != null) item { filters() }
             when {

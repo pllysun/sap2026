@@ -68,7 +68,7 @@ fun ScreenHeader(title: String, modifier: Modifier = Modifier) {
  * 进页面只读缓存，刷新靠用户点这里，避免频繁打教务触发风控。
  */
 @Composable
-fun SyncBar(syncedAt: Long?, syncing: Boolean, error: String?, onSync: () -> Unit) {
+fun SyncBar(syncedAt: Long?, syncing: Boolean, error: String?, onSync: () -> Unit, enabled: Boolean = true) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -77,7 +77,8 @@ fun SyncBar(syncedAt: Long?, syncing: Boolean, error: String?, onSync: () -> Uni
         val isErr = error != null && !syncing
         val text = when {
             syncing -> "同步中…"
-            error != null -> error
+            error != null && syncedAt != null -> "同步失败，仍显示上次同步的结果\n$error"
+            error != null -> "同步失败：$error"
             syncedAt == null -> "尚未同步"
             else -> "上次同步 ${formatSyncTime(syncedAt)}"
         }
@@ -90,14 +91,15 @@ fun SyncBar(syncedAt: Long?, syncing: Boolean, error: String?, onSync: () -> Uni
             Modifier
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = !syncing, role = Role.Button) { onSync() }
+                .clickable(enabled = enabled && !syncing, role = Role.Button) { onSync() }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SyncIcon(running = syncing, modifier = Modifier.size(16.dp))
             Text(
-                "同步", fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp),
+                if (isErr) "重试" else "同步", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                color = if (enabled && !syncing) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp),
             )
         }
     }

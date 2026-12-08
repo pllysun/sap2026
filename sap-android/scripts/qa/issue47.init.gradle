@@ -1,0 +1,11 @@
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                dsl.defaultConfig.versionCode = Integer.parseInt(project.property('issue47Build').toString())
+                dsl.buildTypes.debug.applicationIdSuffix = '.issue47qa'
+                dsl.buildTypes.debug.buildConfigField('String', 'BASE_URL', '"http://10.0.2.2:18447"')
+            }
+        }
+    }
+}

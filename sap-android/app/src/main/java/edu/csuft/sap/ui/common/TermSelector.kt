@@ -45,6 +45,7 @@ fun TermSelector(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     sheetTitle: String = "选择学期",
+    enabled: Boolean = true,
 ) {
     if (terms.isEmpty()) return
     var showSheet by remember { mutableStateOf(false) }
@@ -53,6 +54,7 @@ fun TermSelector(
     Row(modifier = modifier) {
         AssistChip(
             onClick = { showSheet = true },
+            enabled = enabled,
             modifier = Modifier.heightIn(min = 48.dp).semantics { onClick(label = sheetTitle, action = null) },
             label = { Text(label, style = MaterialTheme.typography.labelLarge.copy(lineBreak = LineBreak.Heading)) },
             trailingIcon = { Icon(AppIcons.DropDown, contentDescription = null) },

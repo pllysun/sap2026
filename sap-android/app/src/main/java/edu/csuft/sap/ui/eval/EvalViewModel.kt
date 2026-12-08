@@ -44,7 +44,11 @@ class EvalViewModel : ViewModel() {
         val manualSubmitting: Boolean = false,
         val form: EvalFormDto? = null,
         val manualError: String? = null,
-    )
+        val formError: Pair<EvalTaskDto, String>? = null,
+        val autoError: String? = null,
+    ) {
+        val busy: Boolean get() = syncing || submitting || formLoading || manualSubmitting || form != null
+    }
 
     private val acc = Graph.accountManager
     private val cache = Graph.jwCacheStore
@@ -52,6 +56,8 @@ class EvalViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var contextGeneration = 0
 
     init {
         // active 学号相同但会员登录账号切换时，也必须重新取该会员账号自己的缓存。
@@ -66,6 +72,7 @@ class EvalViewModel : ViewModel() {
 
     /** 仅读取当前会员账号 + 教务账号下的评教缓存，绝不因进入页面请求学校平台。 */
     private fun loadCache() {
+        contextGeneration++
         val account = currentAccount()
         if (account == null) {
             _state.value = UiState(noAccount = true, error = "请先在「我的」里绑定教务账号")
@@ -84,7 +91,7 @@ class EvalViewModel : ViewModel() {
 
     /** 切换评教学年/轮次时只读对应缓存，用户点击同步后才会拉取该轮次。 */
     fun selectRound(roundId: Long) {
-        if (roundId == _state.value.selectedRoundId) return
+        if (_state.value.busy || roundId == _state.value.selectedRoundId) return
         val account = currentAccount() ?: return
         cache.selectEvalRound(account, roundId)
         val c = cache.eval(account, roundId)
@@ -99,12 +106,13 @@ class EvalViewModel : ViewModel() {
     fun sync() {
         val account = currentAccount() ?: return
         val owner = CurrentAccount.key
+        val generation = contextGeneration
         val requestedRoundId = _state.value.selectedRoundId
-        if (_state.value.syncing) return
+        if (_state.value.busy) return
         _state.value = _state.value.copy(syncing = true, error = null)
         viewModelScope.launch {
             val r = jw.evalList(account, requestedRoundId?.toString())
-            if (!isCurrent(owner, account)) return@launch
+            if (!isCurrent(owner, account, generation)) return@launch
             when (r) {
                 is Outcome.Success -> {
                     // 成功但没有任务同样写入缓存，下一次进入仍显示「暂无评教」。
@@ -122,16 +130,17 @@ class EvalViewModel : ViewModel() {
     fun openForm(task: EvalTaskDto) {
         val account = currentAccount() ?: return
         val owner = CurrentAccount.key
+        val generation = contextGeneration
         val taskId = task.taskId ?: _state.value.taskId ?: return
         val courseId = task.courseId ?: return
-        if (_state.value.formLoading || _state.value.manualSubmitting) return
-        _state.value = _state.value.copy(formLoading = true, manualError = null, error = null)
+        if (_state.value.busy || task !in _state.value.pending || task.status != 0) return
+        _state.value = _state.value.copy(formLoading = true, manualError = null, formError = null)
         viewModelScope.launch {
             val r = jw.evalForm(account, taskId, courseId)
-            if (!isCurrent(owner, account)) return@launch
+            if (!isCurrent(owner, account, generation)) return@launch
             when (r) {
                 is Outcome.Success -> _state.value = _state.value.copy(formLoading = false, form = r.data)
-                is Outcome.Error -> _state.value = _state.value.copy(formLoading = false, error = r.message)
+                is Outcome.Error -> _state.value = _state.value.copy(formLoading = false, formError = task to r.message)
             }
         }
     }
@@ -145,6 +154,7 @@ class EvalViewModel : ViewModel() {
     fun submitManual(answers: List<EvalAnswerRequest>) {
         val account = currentAccount() ?: return
         val owner = CurrentAccount.key
+        val generation = contextGeneration
         val form = _state.value.form ?: return
         val taskId = form.taskId ?: return
         val courseId = form.courseId ?: return
@@ -152,7 +162,7 @@ class EvalViewModel : ViewModel() {
         _state.value = _state.value.copy(manualSubmitting = true, manualError = null)
         viewModelScope.launch {
             val r = jw.evalSubmit(account, taskId, courseId, answers)
-            if (!isCurrent(owner, account)) return@launch
+            if (!isCurrent(owner, account, generation)) return@launch
             when (r) {
                 is Outcome.Success -> {
                     if (r.data.success || r.data.pending) {
@@ -185,12 +195,13 @@ class EvalViewModel : ViewModel() {
     fun autoEvaluate() {
         val account = currentAccount() ?: return
         val owner = CurrentAccount.key
+        val generation = contextGeneration
         val taskId = _state.value.taskId
-        if (_state.value.submitting || _state.value.pending.none { it.status == 0 }) return
-        _state.value = _state.value.copy(submitting = true, error = null)
+        if (_state.value.busy || _state.value.pending.none { it.status == 0 }) return
+        _state.value = _state.value.copy(submitting = true, autoError = null)
         viewModelScope.launch {
             val r = jw.evalAuto(account, taskId, null)
-            if (!isCurrent(owner, account)) return@launch
+            if (!isCurrent(owner, account, generation)) return@launch
             when (r) {
                 is Outcome.Success -> {
                     _state.value = _state.value.copy(submitting = false, results = r.data)
@@ -198,7 +209,7 @@ class EvalViewModel : ViewModel() {
                 }
                 is Outcome.Error -> _state.value = _state.value.copy(
                     submitting = false,
-                    error = friendlyEvalSubmitError(r.message),
+                    autoError = friendlyEvalSubmitError(r.message),
                 )
             }
         }
@@ -212,8 +223,8 @@ class EvalViewModel : ViewModel() {
         MemberState.canUseAcademicServices && MemberState.canShowGrades && !AccountManager.isLocalOrClass(it)
     }
 
-    private fun isCurrent(owner: String, account: String): Boolean =
-        owner == CurrentAccount.key && account == currentAccount()
+    private fun isCurrent(owner: String, account: String, generation: Int): Boolean =
+        generation == contextGeneration && owner == CurrentAccount.key && account == currentAccount()
 
     private fun applyOverview(
         o: EvalOverviewDto,
@@ -231,6 +242,8 @@ class EvalViewModel : ViewModel() {
             syncedAt = at,
             noAccount = false,
             error = null,
+            formError = null,
+            autoError = null,
         )
     }
 }
