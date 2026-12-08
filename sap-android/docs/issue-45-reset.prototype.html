@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>恢复个性化默认值 · #45 验收原型</title>
+<style>
+  :root { color-scheme: light; --paper: #faf8f3; --ink: #24322b; --muted: #465c51; --green: #256455; --line: #c3cdc3; --surface: #fffefa; font: 1rem/1.6 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); }
+  main { max-width: 62rem; padding: 2rem clamp(1rem, 4vw, 2.5rem); margin: auto; }
+  h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+  h1 { font-size: clamp(1.6rem, 5vw, 2.35rem); line-height: 1.2; }
+  h2 { font-size: 1.25rem; }
+  h3 { font-size: 1rem; }
+  header p, .note, .scenario-copy { color: var(--muted); margin-top: .65rem; }
+  section { margin-top: 1.75rem; }
+  #status { margin: .7rem 0; padding: .6rem .85rem; background: #e7efe6; border-radius: .5rem; }
+  .state { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .65rem; }
+  .state > div, article { background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; padding: .8rem 1rem; }
+  dl { margin: .4rem 0 0; }
+  dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .5rem; padding: .25rem 0; border-top: 1px solid var(--line); }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .actions, [role=tablist] { display: flex; flex-wrap: wrap; gap: .5rem; margin: .65rem 0; }
+  button { font: inherit; color: var(--green); padding: .4rem .75rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--surface); min-height: 44px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--green); background: #e7efe6; color: var(--ink); }
+  button:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+  button:disabled { color: var(--muted); cursor: default; }
+  button.primary, [aria-selected=true] { background: var(--green); border-color: var(--green); color: white; }
+  ol { margin-bottom: 0; padding-inline-start: 1.5rem; }
+  li { margin: .4rem 0; }
+  li button { text-align: left; }
+  dialog { width: min(calc(100% - 2rem), 28rem); max-height: calc(100% - 2rem); overflow: auto; background: var(--surface); color: var(--ink); padding: 1.25rem; border: 1px solid var(--line); border-radius: .9rem; }
+  dialog p { margin-top: .5rem; }
+  dialog .actions { justify-content: end; margin-bottom: 0; }
+  dialog::backdrop { background: #1b2721a8; }
+</style>
+<main>
+  <header>
+    <h1>恢复个性化默认值</h1>
+    <p>#45 验收原型。两种恢复能否各自生效，并在重启后保留正确结果？试试确认、取消、换课表和无当前课表。</p>
+    <p>原型使用示例数据。「模拟重启」会重新读取本页模拟保存的设置，刷新浏览器会重置演示。</p>
+  </header>
+  <section aria-labelledby="state-heading">
+    <h2 id="state-heading">当前状态</h2>
+    <p id="status" role="status">已载入示例课表。</p>
+    <div id="state" class="state"></div>
+  </section>
+  <section aria-labelledby="walkthrough-heading">
+    <h2 id="walkthrough-heading">引导验收</h2>
+    <div role="tablist" aria-label="引导场景" id="tabs"></div>
+    <article id="walkthrough" role="tabpanel" tabindex="0">
+      <p class="scenario-copy" id="scenario-copy"></p>
+      <ol id="steps"></ol>
+    </article>
+  </section>
+  <section aria-labelledby="actions-heading">
+    <h2 id="actions-heading">自由操作</h2>
+    <div id="actions" class="actions"></div>
+  </section>
+</main>
+<dialog id="confirmation" aria-labelledby="dialog-title" aria-describedby="dialog-copy">
+  <h2 id="dialog-title"></h2>
+  <p id="dialog-copy"></p>
+  <div class="actions">
+    <button id="cancel" autofocus>取消</button>
+    <button id="confirm" class="primary"></button>
+  </div>
+</dialog>
+<script>
+  const defaultGeneral = { layout: '七列周表', palette: '墨绿', accent: '使用预设辅色' };
+  const defaultAppearance = { card: '默认卡片', text: '默认字号', background: '默认背景' };
+  const initialize = (active = 'class') => ({
+    saved: {
+      general: { layout: '双栏周卡', palette: '雾蓝', accent: '#864A62' },
+      schedules: {
+        class: { name: '2024 软件工程 1 班', card: '大圆角', text: '大字号', background: '自定义图片',
+                 courses: '数据结构、操作系统、计算机网络' },
+        quick: { name: '快速课表 · 学生 B', card: '小圆角', text: '大字号', background: '自定义图片',
+                 courses: '线性代数、英语' },
+      },
+    },
+    active,
+    pending: null,
+    week: '第 14 周',
+    launches: 1,
+    message: '已载入场景。先看通用个性化、课表外观和课表数据。',
+  });
+
+  function reduce(state, action) {
+    const { saved, pending, active } = state;
+    switch (action.type) {
+      case 'open':
+        if (action.scope === 'appearance' && !active) return state;
+        return { ...state, pending: { scope: action.scope, target: active }, message: '等待确认。此时保存值保持原样。' };
+      case 'cancel':
+        return { ...state, pending: null, message: '已取消。保存值保持原样。' };
+      case 'confirm':
+        if (!pending) return state;
+        if (pending.scope === 'general') {
+          return { ...state, pending: null, saved: { ...saved, general: defaultGeneral }, message: '通用个性化已恢复。' };
+        }
+        if (!active || pending.target !== active) return state;
+        return {
+          ...state, pending: null,
+          saved: { ...saved, schedules: { ...saved.schedules, [active]: { ...saved.schedules[active], ...defaultAppearance } } },
+          message: '当前课表外观已恢复。',
+        };
+      case 'select':
+        return { ...state, pending: null, active: action.target,
+          message: action.target ? '已切换当前课表。' : '当前没有可编辑课表。可以恢复通用个性化。' };
+      case 'restart':
+        return { ...state, pending: null, saved: structuredClone(saved), launches: state.launches + 1,
+          week: '第 14 周', message: '已重新读取保存值。' };
+      default:
+        return state;
+    }
+  }
+</script>
+<script>
+  const byId = id => document.getElementById(id);
+  const general = { type: 'open', scope: 'general' };
+  const appearance = { type: 'open', scope: 'appearance' };
+  const restart = { type: 'restart' };
+  const select = target => ({ type: 'select', target });
+  const scenarios = [
+    ['恢复通用', '先确认通用恢复，再模拟重启。检查七列周表、墨绿、预设辅色，以及仍保留的课表外观。',
+      [['打开确认并选择「恢复通用设置」', general, 'confirm'], ['模拟重启', restart]]],
+    ['恢复当前课表', '先恢复班级课表外观，再换到学生 B 看外观，最后回到班级并模拟重启。',
+      [['打开确认并选择「恢复当前外观」', appearance, 'confirm'], ['切到学生 B', select('quick')], ['回到班级课表', select('class')], ['模拟重启', restart]]],
+    ['取消恢复', '依次打开两个确认，取消后模拟重启。检查通用、外观和课表数据。',
+      [['打开通用确认并取消', general, 'cancel'], ['打开外观确认并取消', appearance, 'cancel'], ['模拟重启', restart]]],
+    ['无当前课表', '切到没有可编辑课表的状态，再恢复通用个性化。最后回到班级课表查看原有外观。',
+      [['移除当前课表', select(null)], ['确认恢复通用个性化', general, 'confirm'], ['模拟重启', restart], ['回到班级课表', select('class')]]],
+  ];
+  const dialogCopy = {
+    general: ['恢复通用个性化？', '将布局改为七列周表，配色恢复为墨绿，并清除自定义辅色。课表外观会保留。', '恢复通用设置'],
+    appearance: ['恢复当前课表外观？', '将课程卡、文字、显示尺寸和背景恢复默认。通用个性化和课程数据会保留。', '恢复当前外观'],
+  };
+
+  let state = initialize();
+  let scenario = 0;
+  let step = 0;
+  let expectedChoice = null;
+  let returnFocus = null;
+
+  function makeButton(label, action) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  function panel(title, entries) {
+    const panel = document.createElement('div');
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const list = document.createElement('dl');
+    entries.forEach(([label, value]) => {
+      const row = document.createElement('div');
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = value;
+      row.append(term, description);
+      list.append(row);
+    });
+    panel.append(heading, list);
+    return panel;
+  }
+
+  function render() {
+    const { general, schedules } = state.saved;
+    const schedule = schedules[state.active];
+    byId('status').textContent = state.message;
+    byId('state').replaceChildren(
+      panel('通用个性化', [['布局', general.layout], ['主体配色', general.palette], ['辅色', general.accent]]),
+      panel('当前课表', [['名称', schedule?.name ?? '无可编辑课表'], ['浏览周', schedule ? state.week : '示例预览'],
+        ['课程', schedule?.courses ?? '—'], ['启动次数', state.launches]]),
+      panel('课表外观', [['课程卡', schedule?.card ?? '—'], ['文字', schedule?.text ?? '—'], ['背景', schedule?.background ?? '—']]),
+    );
+    byId('free-appearance').hidden = !state.active;
+    byId('scenario-copy').textContent = scenarios[scenario][1];
+    byId('walkthrough').setAttribute('aria-labelledby', 'tab-' + scenario);
+    Array.from(byId('tabs').children).forEach((tab, index) => {
+      tab.setAttribute('aria-selected', index === scenario);
+      tab.tabIndex = index === scenario ? 0 : -1;
+    });
+    const steps = byId('steps');
+    steps.replaceChildren();
+    scenarios[scenario][2].forEach(([label, action, choice], index) => {
+      const item = document.createElement('li');
+      const button = makeButton(index < step ? '已完成 · ' + label : label, () => {
+        if (action.type === 'open') run(action, choice);
+        else { step += 1; run(action); focusNext(); }
+      });
+      button.disabled = index !== step;
+      item.append(button);
+      steps.append(item);
+    });
+    const reset = makeButton('重置本场景', () => activate(scenario, true));
+    const item = document.createElement('li');
+    item.append(reset);
+    steps.append(item);
+  }
+
+  function focusNext() {
+    byId('steps').querySelector('button:not(:disabled)')?.focus();
+  }
+
+  function activate(index, focus = false) {
+    scenario = index;
+    step = 0;
+    state = initialize();
+    render();
+    if (focus) byId('tab-' + index).focus();
+  }
+
+  function run(action, choice = null) {
+    returnFocus = document.activeElement;
+    state = reduce(state, action);
+    render();
+    if (!state.pending) return;
+    expectedChoice = choice;
+    const [title, copy, label] = dialogCopy[state.pending.scope];
+    byId('dialog-title').textContent = title;
+    byId('dialog-copy').textContent = copy;
+    byId('confirm').textContent = label;
+    byId('confirmation').showModal();
+  }
+
+  function resolve(type) {
+    const guided = expectedChoice !== null;
+    if (expectedChoice === type) step += 1;
+    expectedChoice = null;
+    byId('confirmation').close();
+    state = reduce(state, { type });
+    render();
+    if (guided) focusNext();
+    else returnFocus?.focus();
+  }
+
+  scenarios.forEach(([title], index) => {
+    const tab = makeButton(title, () => activate(index, true));
+    tab.id = 'tab-' + index;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', 'walkthrough');
+    tab.addEventListener('keydown', event => {
+      const last = scenarios.length - 1;
+      const next = { ArrowLeft: (index + last) % scenarios.length, ArrowRight: (index + 1) % scenarios.length, Home: 0, End: last }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      activate(next, true);
+    });
+    byId('tabs').append(tab);
+  });
+  [
+    ['恢复通用个性化', general],
+    ['恢复当前课表外观', appearance, 'free-appearance'],
+    ['切到班级课表', select('class')],
+    ['切到学生 B', select('quick')],
+    ['清空当前课表', select(null)],
+    ['模拟重启', restart],
+  ].forEach(([label, action, id]) => {
+    const button = makeButton(label, () => run(action));
+    if (id) button.id = id;
+    byId('actions').append(button);
+  });
+  byId('confirmation').addEventListener('cancel', event => { event.preventDefault(); resolve('cancel'); });
+  byId('cancel').addEventListener('click', () => resolve('cancel'));
+  byId('confirm').addEventListener('click', () => resolve('confirm'));
+  render();
+</script>
+</html>
