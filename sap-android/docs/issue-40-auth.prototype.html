@@ -1,9 +1,12 @@
 <!doctype html>
 <!--
   PROTOTYPE — throwaway. 不要当成生产代码，也不要合进主干。
-  问题：三类账号入口（App 登录 / 校园门户登录 / 教务授权）统一后的表单、说明与状态，读起来是否一眼能分辨在哪个入口、各状态是否可读可操作？
+  问题：三类账号入口（App 登录 / 校园门户登录 / 教务授权）统一后的表单、说明与状态，
+        能否一眼分辨在哪个入口、每个状态是否可读可操作？
   假设：视觉方向已由 #33 的 B 版与 #34 的共享组件确定，本原型不提供风格变体；
-        这里的「变体」= 入口与步骤，「样例状态」= 正常 / 错误 / 提交中 / 禁用 / 成功 / 重登。
+        这里的「变体」= 入口与步骤（11 个），「样例状态」= 正常/错误/提交中/禁用/成功/重登。
+  对应实现：sap-android 的 AuthPage / AuthHeader / AuthFormCard / AuthStatus / AuthAction /
+        AuthDialog / SapTextField(persistentLabel) / SapPrimaryButton，文案与原生一致。
   运行：双击本文件即可。状态只在内存里，不联网、不保存。
   切换：底部浮动条，或 URL 参数 ?variant=app-login&state=error&w=320&font=200&palette=moss
 -->
@@ -16,81 +19,80 @@
   :root { --w: 405px; --font: 1; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 24px 24px 120px; background: #E9E6DF; color: #243B35;
+    margin: 0; padding: 24px 24px 132px; background: #E9E6DF; color: #243B35;
     font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap;
   }
   .phone {
     width: var(--w); font-size: calc(16px * var(--font)); line-height: 1.5;
-    background: var(--bg); color: var(--ink); border-radius: 28px; padding: 20px 0 28px;
-    box-shadow: 0 12px 40px rgba(0,0,0,.18); overflow: hidden; position: relative;
+    background: var(--bg); color: var(--ink); border-radius: 28px; padding: 32px 0;
+    box-shadow: 0 12px 40px rgba(0,0,0,.18); overflow: hidden; position: relative; min-height: 720px;
   }
-  .phone .scroll { padding: 0 24px; }
-  .dialog-scrim { position: absolute; inset: 0; background: rgba(20,28,26,.42); display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .dialog { width: 100%; background: var(--paper); border-radius: 24px; padding: 24px; max-height: 100%; overflow: auto; }
+  .page { padding: 0 24px; display: flex; flex-direction: column; gap: 24px; }
+  .behind { padding: 0 24px; opacity: .5; }
+  .scrim { position: absolute; inset: 0; background: rgba(20,28,26,.42); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .dialog {
+    width: 100%; max-width: 440px; max-height: 100%; overflow: auto; background: var(--paper);
+    border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
 
   h1, h2, h3, p { margin: 0; }
-  .head { text-align: center; padding-top: 24px; }
-  .head.left { text-align: left; display: flex; gap: 14px; align-items: center; padding-top: 8px; }
-  .logo { width: 60px; height: 60px; border-radius: 16px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; flex: none; }
-  .logo.small { width: 48px; height: 48px; border-radius: 14px; font-size: 13px; }
-  .title { font-size: 1.5em; font-weight: 600; margin-top: 14px; }
-  .title.left { margin-top: 0; }
-  .sub { font-size: .8125em; color: var(--muted); margin-top: 6px; }
+  .head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .badge { width: 40px; height: 40px; border-radius: 12px; background: var(--selection); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
+  .title { font-size: 1.375em; font-weight: 600; }
+  .sub { font-size: .875em; color: var(--muted); }
+  .label { font-size: .875em; font-weight: 600; }
+  .hint { font-size: .875em; color: var(--muted); }
+  .hint.small { font-size: .75em; }
+  .ico { display: inline-flex; flex: none; }
 
-  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin-top: 24px; }
-  .stack { display: flex; flex-direction: column; gap: 12px; }
-  .stack.tight { gap: 8px; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .col-tight { display: flex; flex-direction: column; gap: 4px; }
 
-  .field { display: block; position: relative; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field .box { position: relative; }
   .field input {
-    width: 100%; min-height: 56px; padding: 22px 44px 8px 44px; border: 1px solid var(--line);
-    border-radius: 12px; background: var(--field); color: var(--ink); font: inherit; outline: none;
+    width: 100%; min-height: 48px; padding: 12px 44px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--paper); color: var(--ink); font: inherit; outline: none;
   }
-  .field input:focus { background: var(--paper); border-color: var(--accent); border-width: 2px; padding: 21px 43px 7px 43px; }
-  .field .label {
-    position: absolute; left: 12px; top: 28px; color: var(--muted); pointer-events: none;
-    padding: 0 4px; border-radius: 4px; transition: all .12s ease;
-  }
-  .field input:focus + .label,
-  .field input:not(:placeholder-shown) + .label { top: 0; font-size: .75em; background: var(--paper); color: var(--accent); }
-  .field input:not(:focus):not(:placeholder-shown) + .label { background: var(--field); color: var(--muted); }
-  .field .icon { position: absolute; left: 14px; top: 18px; color: var(--muted); font-size: 15px; }
-  .field .toggle { position: absolute; right: 4px; top: 4px; width: 48px; height: 48px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 12px; font-size: 14px; }
-  .field.err input { border-color: var(--error); border-width: 2px; padding: 21px 43px 7px 43px; }
-  .field.err .label { color: var(--error); }
-  .field input:disabled { color: var(--muted); background: var(--field); opacity: .7; cursor: not-allowed; }
-  .support { font-size: .75em; line-height: 1.5; margin-top: 6px; padding-left: 12px; color: var(--muted); }
+  .field input:focus { border-color: var(--accent); border-width: 2px; padding: 11px 43px; }
+  .field input::placeholder { color: var(--muted); opacity: .8; }
+  .field input:disabled { background: var(--field); color: var(--muted); cursor: not-allowed; }
+  .field .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); display: flex; }
+  .field .toggle { position: absolute; right: 0; top: 0; width: 48px; height: 48px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+  .field .toggle:disabled { cursor: not-allowed; opacity: .5; }
+  .field.err input { border-color: var(--error); border-width: 2px; padding: 11px 43px; }
+  .support { font-size: .75em; color: var(--muted); padding-left: 12px; }
   .support.err { color: var(--error); }
 
-  .btn { min-height: 48px; border-radius: 12px; border: 0; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; }
-  .btn.primary { background: var(--accent); color: #fff; width: 100%; }
+  .btn { min-height: 48px; border-radius: 12px; border: 0; font: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; }
+  .btn.primary { background: var(--accent); color: #fff; font-weight: 600; width: 100%; }
   .btn.primary:disabled { background: var(--disabled-bg); color: var(--disabled-fg); cursor: not-allowed; }
+  .btn.primary.loading:disabled { background: var(--selection); color: var(--ink); }
   .btn.text { background: none; color: var(--accent); font-weight: 500; }
+  .btn.text.fill { width: 100%; }
   .btn.text:disabled { color: var(--disabled-fg); cursor: not-allowed; }
-  .btn.outlined { background: none; border: 1px solid var(--line); color: var(--accent); width: 100%; }
-  .btn.right { margin-left: auto; }
   .spin { width: 16px; height: 16px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .notice { display: flex; gap: 8px; align-items: flex-start; background: var(--selection); color: var(--on-selection); border-radius: 12px; padding: 12px; font-size: .8125em; line-height: 1.45; }
-  .note { display: flex; gap: 10px; align-items: flex-start; background: var(--selection-soft); border-radius: 12px; padding: 13px 16px; font-size: .75em; line-height: 1.5; color: var(--muted); margin-top: 12px; }
-  .foot { text-align: center; font-size: .6875em; color: var(--muted); padding-top: 28px; }
-  .err-line { color: var(--error); font-size: .75em; line-height: 1.5; text-align: center; }
-  .steps { display: flex; gap: 14px; }
-  .step { flex: 1; background: var(--field); color: var(--muted); border-radius: 10px; padding: 10px 12px; font-size: .75em; }
-  .step.on { background: var(--selection); color: var(--on-selection); font-weight: 600; }
+  .status { background: var(--selection); color: var(--on-selection); border-radius: 16px; padding: 8px 12px; font-size: .875em; }
+  .status.err { background: var(--error-container); color: var(--on-error-container); }
 
   .radio-group { display: flex; flex-direction: column; }
-  .radio { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; cursor: pointer; }
+  .radio-group.row { flex-direction: row; gap: 12px; }
+  .radio { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 0; cursor: pointer; flex: 1; }
+  .radio-group.row .radio { padding: 0 8px; }
   .radio .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); flex: none; position: relative; }
   .radio[aria-checked="true"] .dot { border-color: var(--accent); }
   .radio[aria-checked="true"] .dot::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
   .radio.disabled { opacity: .5; cursor: not-allowed; }
-  .dialog-title { font-size: 1.25em; font-weight: 600; margin-bottom: 12px; }
-  .dialog-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 16px; align-items: center; }
-  .dialog-actions .btn.primary { width: auto; flex: 1; }
-  .policy { background: var(--field); border-radius: 12px; padding: 16px; font-size: .8125em; line-height: 1.7; color: var(--muted); max-height: 300px; overflow: auto; }
+
+  .captcha { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 48px; }
+  .captcha .img { width: 180px; max-width: 100%; height: 56px; border-radius: 8px; background: var(--field); border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: .75em; letter-spacing: .3em; }
+  .policy { background: var(--field); border-radius: 12px; padding: 16px; font-size: .8125em; line-height: 1.7; color: var(--muted); }
+  .divider { height: 1px; background: var(--line); }
 
   .side { flex: 1; min-width: 300px; max-width: 420px; background: #fff; border-radius: 16px; padding: 20px; font-size: 13px; line-height: 1.6; }
   .side h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #6B7772; margin: 16px 0 8px; }
@@ -103,7 +105,7 @@
   .bar {
     position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10;
     background: #14201C; color: #F6F4EE; border-radius: 999px; padding: 8px 12px;
-    display: flex; align-items: center; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.35); flex-wrap: wrap; max-width: 96vw;
+    display: flex; align-items: center; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.35); flex-wrap: wrap; max-width: 96vw;
   }
   .bar button { background: #243B35; color: #F6F4EE; border: 0; border-radius: 999px; min-height: 36px; padding: 0 12px; font: inherit; cursor: pointer; }
   .bar button[aria-pressed="true"] { background: #EAF1EC; color: #14201C; font-weight: 600; }
@@ -139,7 +141,7 @@ const PALETTES = {
   amber:  { name: '琥珀', accent: '#765923', bg: '#FAF7F0', paper: '#FFFDF8', ink: '#423A29', selection: '#F2EAD7' },
 };
 
-// 与 Theme.kt 同一套推导：field / muted / line / action / selection
+// 与 Theme.kt 的 sapColorScheme() 同一套推导
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const rgb = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 const lerp = (a, b, t) => { const x = hex(a), y = hex(b); return rgb(x.map((v, i) => v + (y[i] - v) * t)); };
@@ -156,245 +158,280 @@ function applyPalette(key) {
   const p = PALETTES[key] || PALETTES.forest;
   const field = lerp(p.ink, p.bg, 0.94);
   const muted = readable(lerp(p.ink, p.paper, 0.29), field);
-  const line = lerp(p.ink, p.bg, 0.82);
-  const action = readable(p.accent, p.bg);
   const s = document.documentElement.style;
-  s.setProperty('--accent', action);
+  s.setProperty('--accent', readable(p.accent, p.bg));
   s.setProperty('--bg', p.bg);
   s.setProperty('--paper', p.paper);
   s.setProperty('--ink', p.ink);
   s.setProperty('--field', field);
   s.setProperty('--muted', muted);
-  s.setProperty('--line', line);
+  s.setProperty('--line', lerp(p.ink, p.bg, 0.82));
   s.setProperty('--selection', p.selection);
   s.setProperty('--on-selection', p.ink);
-  s.setProperty('--selection-soft', lerp(p.accent, p.paper, 0.94));
   s.setProperty('--error', '#A13731');
+  s.setProperty('--error-container', '#FBE9E5');
+  s.setProperty('--on-error-container', '#7F251F');
   s.setProperty('--disabled-bg', lerp(p.ink, p.paper, 0.88));
   s.setProperty('--disabled-fg', lerp(p.ink, p.paper, 0.62));
 }
 
+const ICONS = {
+  user: '<path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  eye: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  eyeOff: '<path d="M3 3l18 18"/><path d="M2 12s3.6-6 10-6c1.4 0 2.7.3 3.8.8M22 12s-3.6 6-10 6c-1.4 0-2.7-.3-3.8-.8"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6l7-3z"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4V5z"/>',
+  web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18"/>',
+  academic: '<path d="M12 4l10 5-10 5-10-5 10-5z"/><path d="M6 11v4c0 1.5 2.7 3 6 3s6-1.5 6-3v-4"/>',
+};
+const ic = (name, size = 20) => `<span class="ico" aria-hidden="true"><svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.user}</svg></span>`;
+
 const VARIANTS = [
   { key: 'app-login', name: 'A · App 登录' },
   { key: 'app-register', name: 'B · App 注册' },
-  { key: 'app-recovery', name: 'C · 找回密码' },
-  { key: 'portal-password', name: 'D · 门户密码登录' },
-  { key: 'portal-sms', name: 'E · 门户短信登录' },
-  { key: 'portal-identity', name: 'F · 门户身份选择' },
-  { key: 'portal-mfa', name: 'G · 门户二次验证' },
-  { key: 'jw-consent', name: 'H · 教务协议授权' },
-  { key: 'jw-mfa', name: 'I · 教务短信验证' },
+  { key: 'recovery-apply', name: 'C · 找回密码·申请' },
+  { key: 'recovery-verify', name: 'D · 找回密码·重置' },
+  { key: 'portal-password', name: 'E · 门户·密码登录' },
+  { key: 'portal-sms', name: 'F · 门户·短信登录' },
+  { key: 'portal-identity', name: 'G · 门户·选择身份' },
+  { key: 'portal-mfa-method', name: 'H · 门户·选择验证方式' },
+  { key: 'portal-mfa-code', name: 'I · 门户·二次验证' },
+  { key: 'jw-consent', name: 'J · 教务·授权协议' },
+  { key: 'jw-mfa', name: 'K · 教务·短信验证' },
 ];
 const STATES = ['normal', 'error', 'loading', 'disabled', 'success', 'relogin'];
+const STATE_NAME = { normal: '正常', error: '错误', loading: '提交中', disabled: '禁用', success: '成功', relogin: '重登/冷却' };
 
-const S = {
-  variant: 'app-login', state: 'normal', w: 405, font: 1, palette: 'forest',
-  values: {}, passVisible: {}, simulated: null,
-};
+const S = { variant: 'app-login', state: 'normal', w: 405, font: 1, palette: 'forest', values: {}, passVisible: {}, simulated: null };
 const q = new URLSearchParams(location.search);
 for (const k of ['variant', 'state', 'palette']) if (q.get(k)) S[k] = q.get(k);
 if (q.get('w')) S.w = parseInt(q.get('w'), 10) || 405;
 if (q.get('font')) S.font = (parseInt(q.get('font'), 10) || 100) / 100;
 
 const val = (k, d = '') => (k in S.values ? S.values[k] : d);
+const isErr = () => S.state === 'error';
 const busy = () => S.state === 'loading' || S.state === 'disabled';
-const off = () => S.state === 'disabled';
+const A11Y = { 标题: '标题', 说明: '说明', 输入: '输入', 按钮: '按钮', 单选组: '单选组', 单选: '单选项', 状态: '状态', 错误: '错误' };
 
+function header(title, desc, icon) {
+  return `<div class="head">
+    ${icon ? `<span class="badge">${ic(icon, 24)}</span>` : '<span class="logo">软协</span>'}
+    <div class="title" data-a11y="标题" data-name="${title}">${title}</div>
+    ${desc ? `<div class="sub" data-a11y="说明" data-name="${desc}">${desc}</div>` : ''}
+  </div>`;
+}
+function card(inner) { return `<div class="card">${inner}</div>`; }
+function status(text, err = false) {
+  return `<div class="status ${err ? 'err' : ''}" data-a11y="${err ? '错误' : '状态'}" data-name="${text}">${text}</div>`;
+}
+function hint(text, small = false) {
+  return `<div class="hint ${small ? 'small' : ''}" data-a11y="说明" data-name="${text}">${text}</div>`;
+}
 function field(o) {
   const id = o.id, err = o.error, dis = o.disabled || busy();
-  const type = o.password ? (S.passVisible[id] ? 'text' : 'password') : (o.type || 'text');
-  return `
-    <label class="field ${err ? 'err' : ''}" data-a11y="input" data-name="${o.label}" data-state="${err ? '错误：' + err : (dis ? '禁用' : '')}">
-      <span class="icon">${o.icon || '•'}</span>
-      <input id="${id}" type="${type}" placeholder=" " value="${val(id, o.value || '')}" ${dis ? 'disabled' : ''}
-             inputmode="${o.inputmode || 'text'}" autocomplete="off" aria-invalid="${err ? 'true' : 'false'}">
-      <span class="label">${o.label}</span>
-      ${o.password ? `<button class="toggle" type="button" data-toggle="${id}" aria-label="${S.passVisible[id] ? '隐藏密码' : '显示密码'}" ${dis ? 'disabled' : ''}>${S.passVisible[id] ? '🙈' : '👁'}</button>` : ''}
-    </label>
-    ${err ? `<div class="support err">⚠ ${err}</div>` : (o.support ? `<div class="support">${o.support}</div>` : '')}`;
+  const masked = o.masked && !S.passVisible[id];
+  const type = o.password || o.masked ? (masked || (o.password && !S.passVisible[id]) ? 'password' : 'text') : 'text';
+  return `<div class="field ${err ? 'err' : ''}" data-a11y="输入" data-name="${o.label}" data-state="${err ? '错误：' + err : (dis ? '禁用' : '')}">
+    <span class="label">${o.label}</span>
+    <div class="box">
+      ${o.icon ? `<span class="icon">${ic(o.icon, 20)}</span>` : ''}
+      <input id="${id}" type="${type}" value="${val(id, o.value || '')}" placeholder="${o.placeholder || ''}" ${dis ? 'disabled' : ''}
+             inputmode="${o.inputmode || 'text'}" autocomplete="off" aria-label="${o.label}" aria-invalid="${err ? 'true' : 'false'}">
+      ${o.password ? `<button class="toggle" type="button" data-toggle="${id}" aria-label="${S.passVisible[id] ? '隐藏密码' : '显示密码'}" ${dis ? 'disabled' : ''}>${ic(S.passVisible[id] ? 'eyeOff' : 'eye', 22)}</button>` : ''}
+    </div>
+    ${err ? `<div class="support err">${err}</div>` : (o.support ? `<div class="support">${o.support}</div>` : '')}
+  </div>`;
 }
-
-function primary(o) {
+function action(label, act, o = {}) {
+  const dis = o.disabled || busy();
+  return `<button class="btn text ${o.fill ? 'fill' : ''}" data-act="${act || ''}" ${dis ? 'disabled' : ''} data-a11y="按钮" data-name="${label}" data-state="${dis ? '禁用' : ''}">${label}</button>`;
+}
+function primary(label, loadingLabel, o = {}) {
   const loading = S.state === 'loading' || S.simulated === 'loading';
-  const dis = o.disabled || loading || off();
-  return `<button class="btn primary" data-act="submit" ${dis ? 'disabled' : ''} data-a11y="button" data-name="${o.label}" data-state="${loading ? '提交中，已禁用' : (dis ? '禁用' : '')}">
-    ${loading ? '<span class="spin"></span>' : ''}${loading ? (o.loading || o.label) : o.label}
+  const dis = o.disabled || loading || S.state === 'disabled';
+  return `<button class="btn primary ${loading ? 'loading' : ''}" data-act="submit" ${dis ? 'disabled' : ''} data-a11y="按钮" data-name="${label}" data-state="${loading ? '提交中：' + loadingLabel : (dis ? '禁用' : '')}">
+    ${loading ? '<span class="spin"></span>' : ''}${loading ? loadingLabel : label}
   </button>`;
 }
-function textBtn(o) {
-  const dis = o.disabled || busy();
-  return `<button class="btn text ${o.right ? 'right' : ''}" data-act="${o.act || ''}" ${dis ? 'disabled' : ''} data-a11y="button" data-name="${o.label}" data-state="${dis ? '禁用' : ''}">${o.label}</button>`;
-}
-function notice(text, role = '状态') {
-  return `<div class="notice" data-a11y="${role}" data-name="${text}"><span>✓</span><span>${text}</span></div>`;
-}
 function radios(o) {
-  return `<div class="radio-group" role="radiogroup" data-a11y="单选组" data-name="${o.label}">` + o.options.map((op) => `
-    <div class="radio ${busy() ? 'disabled' : ''}" role="radio" tabindex="0" aria-checked="${op.value === o.selected}" data-radio="${o.name}" data-value="${op.value}"
-         data-a11y="单选" data-name="${op.label}" data-state="${op.value === o.selected ? '已选中' : ''}${busy() ? '，禁用' : ''}">
-      <span class="dot"></span><span>${op.label}</span>
-    </div>`).join('') + `</div>`;
+  const selected = val('radio:' + o.name, String(o.selected));
+  return `<div class="radio-group ${o.row ? 'row' : ''}" role="radiogroup" data-a11y="单选组" data-name="${o.label}">` +
+    o.options.map((op) => `<div class="radio ${busy() ? 'disabled' : ''}" role="radio" tabindex="0" aria-checked="${String(op.value) === selected}"
+        data-radio="${o.name}" data-value="${op.value}" data-a11y="单选" data-name="${op.label}" data-state="${String(op.value) === selected ? '已选中' : ''}${busy() ? '，禁用' : ''}">
+        <span class="dot"></span><span>${op.label}</span></div>`).join('') + '</div>';
 }
+function captcha() {
+  const loading = S.state === 'loading';
+  return `<button class="btn text fill" data-act="captcha" ${busy() ? 'disabled' : ''} data-a11y="按钮" data-name="图形验证码">
+    <span class="captcha"><span class="img">${loading ? '加载中…' : 'A7K9'}</span>
+    <span>${loading ? '正在加载验证码…' : '刷新验证码'}</span></span>
+  </button>`;
+}
+const page = (inner) => `<div class="page">${inner}</div>`;
+const dialog = (inner) => `<div class="behind"><div class="head"><span class="logo">软协</span><div class="title">课表</div></div></div>
+  <div class="scrim"><div class="dialog">${inner}</div></div>`;
 
 const SCREENS = {
   'app-login': () => {
-    const e = S.state === 'error';
-    return `
-    <div class="scroll">
-      <div class="head">
-        <span class="logo">软协</span>
-        <div class="title" data-a11y="标题" data-name="软协课表">软协课表</div>
-        <div class="sub" data-a11y="说明" data-name="使用软件协会账号登录">使用软件协会账号登录</div>
-      </div>
-      <div class="card">
-        <div class="stack">
-          ${S.state === 'success' ? notice('注册成功，请使用新账号登录') : ''}
-          ${S.state === 'relogin' ? notice('登录状态已失效，请重新登录', '重登') : ''}
-          ${field({ id: 'sid', label: '学号', icon: '👤', value: '20260101', error: e ? '请输入学号和密码' : null })}
-          ${field({ id: 'pwd', label: '密码', icon: '🔒', password: true, error: e && !val('sid') ? '请输入学号和密码' : null })}
-          ${textBtn({ label: '忘记密码？', right: true, act: 'forgot' })}
-          ${primary({ label: '登录', loading: '正在登录' })}
-          ${textBtn({ label: '还没有账号？注册账号', act: 'register' })}
+    const loginError = isErr() ? '请输入学号和密码' : null;
+    const sidErr = loginError && !val('sid', '20260101') ? loginError : null;
+    const pwdErr = loginError && !val('pwd', '') ? loginError : null;
+    const formErr = loginError && !sidErr && !pwdErr ? loginError : null;
+    return page(`
+      ${header('软协课表', '使用软件协会账号登录')}
+      ${card(`
+        ${S.state === 'success' ? status('注册成功，请使用新账号登录') : ''}
+        ${S.state === 'relogin' ? status('登录状态已失效，请重新登录') : ''}
+        ${field({ id: 'sid', label: '学号', icon: 'user', value: '20260101', error: sidErr })}
+        ${field({ id: 'pwd', label: '密码', icon: 'lock', password: true, error: pwdErr })}
+        <div class="col-tight">
+          ${action('忘记密码？', 'forgot')}
+          ${action('还没有账号？注册账号', 'register')}
+          ${action('隐私协议', 'privacy')}
         </div>
-      </div>
-      <div style="display:flex;justify-content:flex-start;margin-top:8px">${textBtn({ label: '隐私协议', act: 'privacy' })}</div>
-      <div class="note" data-a11y="说明" data-name="App 仅供内部使用，禁止分享"><span>🛡</span><span>App 仅供内部使用，禁止分享</span></div>
-      ${e ? `<div class="err-line" style="margin-top:12px" data-a11y="错误" data-name="QQ 填写有误或密码仍不正确，请联系管理员。">QQ 填写有误或密码仍不正确，请联系管理员。</div>` : ''}
-      <div class="foot" data-a11y="说明" data-name="中南林业科技大学软件协会">中南林业科技大学软件协会</div>
-    </div>`;
+        ${formErr ? status(formErr, true) : ''}
+        ${primary('登录', '正在登录')}
+      `)}
+      <div class="col">
+        ${status('App 仅供内部使用，禁止分享')}
+        ${isErr() ? hint('QQ 填写有误或密码仍不正确，请联系管理员。') : ''}
+        ${hint('中南林业科技大学软件协会', true)}
+      </div>`);
   },
 
-  'app-register': () => {
-    const e = S.state === 'error';
-    return `
-    <div class="scroll">
-      <div style="margin-top:8px">${textBtn({ label: '← 返回登录', act: 'back' })}</div>
-      <div class="head left">
-        <span class="logo small">软协</span>
-        <div><div class="title left" data-a11y="标题" data-name="创建账号">创建账号</div>
-        <div class="sub" data-a11y="说明" data-name="加入中南林业科技大学软件协会">加入中南林业科技大学软件协会</div></div>
-      </div>
-      <div class="card">
-        <div class="stack">
-          ${notice('入会通道开放中 · 图形验证即可注册', '状态')}
-          ${field({ id: 'r-sid', label: '学号', icon: '👤', value: '20260101', error: e ? '学号需为 1–20 位字母、数字、下划线或短横线' : null })}
-          ${field({ id: 'r-pwd', label: '密码', icon: '🔒', password: true, support: '设置 6–64 位密码' })}
-          ${field({ id: 'r-name', label: '姓名', icon: '👤', value: '张三', error: e ? '请填写真实姓名，不超过 50 个字' : null })}
-          <div>
-            <div class="sub" style="margin:0 0 6px" data-a11y="说明" data-name="性别">性别</div>
-            ${radios({ name: 'gender', label: '性别', selected: 1, options: [{ value: 1, label: '男' }, { value: 0, label: '女' }] })}
-          </div>
-          ${field({ id: 'r-qq', label: 'QQ 号', icon: '💬', value: '123456789', inputmode: 'numeric', support: '请准确填写 QQ 号，用于联系和找回密码，无需收取注册邮件' })}
-          ${field({ id: 'r-captcha', label: '图形验证码', icon: '🛡', support: '输入图中字符，即可完成注册' })}
-          ${primary({ label: '创建账号', loading: '正在注册' })}
+  'app-register': () => page(`
+      ${header('创建账号', '加入中南林业科技大学软件协会')}
+      ${action('返回登录', 'back')}
+      ${card(`
+        ${status('入会通道开放中 · 图形验证即可注册')}
+        ${field({ id: 'r-sid', label: '学号', icon: 'user', placeholder: '请输入学号', value: '20260101', error: isErr() ? '学号需为 1–20 位字母、数字、下划线或短横线' : null })}
+        ${field({ id: 'r-pwd', label: '密码', icon: 'lock', password: true, placeholder: '设置 6–64 位密码' })}
+        ${field({ id: 'r-name', label: '姓名', icon: 'user', placeholder: '请输入真实姓名', value: '张三' })}
+        <div class="col-tight">
+          <span class="label">性别</span>
+          ${radios({ name: 'gender', label: '性别', selected: 1, row: true, options: [{ value: 1, label: '男' }, { value: 0, label: '女' }] })}
         </div>
-      </div>
-      <div style="margin-top:8px">${textBtn({ label: '已有账号？去登录', act: 'back' })}</div>
-    </div>`;
-  },
+        ${field({ id: 'r-qq', label: 'QQ 号', icon: 'chat', placeholder: '请输入 QQ 号', value: '123456789', inputmode: 'numeric' })}
+        ${hint('请准确填写 QQ 号，用于联系和找回密码，无需收取注册邮件')}
+        ${status('输入图中字符，即可完成注册')}
+        ${captcha()}
+        ${field({ id: 'r-cap', label: '图形验证码', icon: 'shield', placeholder: '请输入图中字符', masked: true })}
+        ${isErr() ? status('图形验证码错误，请重新输入', true) : ''}
+        ${primary('创建账号', '正在注册')}
+      `)}
+      ${action('已有账号？去登录', 'back', { fill: true })}`),
 
-  'app-recovery': () => {
-    const e = S.state === 'error';
+  'recovery-apply': () => page(`
+      ${header('找回密码', '找回软件协会账号，不修改学校教务密码')}
+      ${action('返回登录', 'back')}
+      ${card(`
+        ${status('验证码发送到账号资料中的 QQ 邮箱，无需填写或更换收件人。')}
+        ${field({ id: 'f-acc', label: '注册账号（学号）', value: '20260101', error: isErr() ? '请输入注册账号（学号）' : null })}
+        ${captcha()}
+        ${field({ id: 'f-cap', label: '图形验证码', masked: true, error: isErr() ? '请输入图中验证码' : null })}
+        ${S.state === 'relogin' ? status('验证码已过期，请重新获取。', true) : ''}
+        ${primary(S.state === 'relogin' ? '60 秒后可再次发送' : '发送邮箱验证码', '正在申请', { disabled: S.state === 'relogin' })}
+      `)}
+      ${hint('每 3 分钟可申请一次，同一账号或 QQ 邮箱 24 小时最多 3 次。QQ 填错或收不到邮件，请联系软件协会管理员。')}`),
+
+  'recovery-verify': () => {
     if (S.state === 'success') {
-      return `<div class="scroll">
-        <div style="margin-top:8px">${textBtn({ label: '← 返回登录', act: 'back' })}</div>
-        <div class="head left"><span class="logo small">软协</span>
-          <div><div class="title left" data-a11y="标题" data-name="找回密码">找回密码</div>
-          <div class="sub" data-a11y="说明" data-name="找回软件协会账号，不修改学校教务密码">找回软件协会账号，不修改学校教务密码</div></div></div>
-        <div class="card"><div class="stack">
-          <div class="notice" data-a11y="状态" data-name="密码已重置"><span>🔑</span><span>密码已重置</span></div>
-          <div class="sub" style="margin:0" data-a11y="说明" data-name="请使用新密码重新登录。这个账号在其他设备上的旧登录也已失效。">请使用新密码重新登录。这个账号在其他设备上的旧登录也已失效。</div>
-          ${primary({ label: '使用新密码登录' })}
-        </div></div></div>`;
+      return page(`
+        ${header('找回密码', '找回软件协会账号，不修改学校教务密码')}
+        ${action('返回登录', 'back')}
+        ${card(`
+          ${status('密码已重置')}
+          ${hint('请使用新密码重新登录。这个账号在其他设备上的旧登录也已失效。')}
+          ${primary('使用新密码登录', '正在重置')}
+        `)}`);
     }
-    return `
-    <div class="scroll">
-      <div style="margin-top:8px">${textBtn({ label: '← 返回登录', act: 'back' })}</div>
-      <div class="head left"><span class="logo small">软协</span>
-        <div><div class="title left" data-a11y="标题" data-name="找回密码">找回密码</div>
-        <div class="sub" data-a11y="说明" data-name="找回软件协会账号，不修改学校教务密码">找回软件协会账号，不修改学校教务密码</div></div></div>
-      <div class="card"><div class="stack">
-        <div class="steps"><div class="step on" data-a11y="步骤" data-name="1 验证账号">1  验证账号</div><div class="step" data-a11y="步骤" data-name="2 重设密码">2  重设密码</div></div>
-        <div class="sub" style="margin:0" data-a11y="说明" data-name="验证码发送到账号资料中的 QQ 邮箱，无需填写或更换收件人。">验证码发送到账号资料中的 QQ 邮箱，无需填写或更换收件人。</div>
-        ${field({ id: 'f-acc', label: '注册账号（学号）', icon: '👤', value: '20260101', error: e ? '请输入注册账号（学号）' : null })}
-        <div style="display:flex;gap:10px;align-items:flex-end">
-          <div style="flex:1">${field({ id: 'f-cap', label: '图形验证码', icon: '🛡', error: e ? '请输入图中验证码' : null })}</div>
-          <div class="btn outlined" style="width:116px;min-height:56px;flex:none" data-a11y="按钮" data-name="刷新图形验证码">图形码</div>
-        </div>
-        ${e ? `<div class="err-line" data-a11y="错误" data-name="验证码已过期，请重新获取。">验证码已过期，请重新获取。</div>` : ''}
-        ${primary({ label: '发送邮箱验证码', loading: '正在申请' })}
-      </div></div>
-      <div class="note" data-a11y="说明" data-name="每 3 分钟可申请一次，同一账号或 QQ 邮箱 24 小时最多 3 次。QQ 填错或收不到邮件，请联系软件协会管理员。"><span>ℹ</span><span>每 3 分钟可申请一次，同一账号或 QQ 邮箱 24 小时最多 3 次。QQ 填错或收不到邮件，请联系软件协会管理员。</span></div>
-    </div>`;
+    return page(`
+      ${header('找回密码', '找回软件协会账号，不修改学校教务密码')}
+      ${action('返回登录', 'back')}
+      ${card(`
+        ${status('如账号存在且注册 QQ 有效，验证码将发送到该邮箱。请查收收件箱及垃圾箱，15 分钟内有效。')}
+        <span class="label">账号 20260101</span>
+        ${field({ id: 'v-code', label: '邮箱验证码', masked: true, inputmode: 'numeric' })}
+        ${field({ id: 'v-pwd', label: '新密码', password: true, support: '6–64 位，请勿与其他平台密码相同' })}
+        ${field({ id: 'v-pwd2', label: '再次输入新密码', password: true })}
+        ${S.state === 'relogin' ? status('验证码已过期，请重新获取。', true) : ''}
+        ${action(S.state === 'relogin' ? '60 秒后可重新获取' : '重新获取验证码', 'resend', { disabled: S.state === 'relogin' })}
+        ${isErr() ? status('两次输入的密码不一致', true) : ''}
+        ${primary('验证并重置密码', '正在重置')}
+      `)}`);
   },
 
   'portal-password': () => dialog(`
-    <div class="dialog-title" data-a11y="标题" data-name="登录学校校园门户">登录学校校园门户</div>
-    <div class="stack tight">
-      <div class="sub" style="margin:0" data-a11y="说明" data-name="手机直接向学校认证。学校密码仅用于本次登录。">手机直接向学校认证。学校密码仅用于本次登录。</div>
-      ${field({ id: 'p-user', label: '学校账号', icon: '🎓', value: '20260101', error: S.state === 'error' ? '学校账号或密码不正确' : null })}
-      ${field({ id: 'p-pwd', label: '学校密码', icon: '🔒', password: true })}
-      ${textBtn({ label: '使用短信验证码', act: 'switch-sms' })}
-      ${S.state === 'error' ? `<div class="err-line" style="text-align:left" data-a11y="错误" data-name="学校登录请求失败，请检查网络后重试">学校登录请求失败，请检查网络后重试</div>` : ''}
-      ${S.state === 'relogin' ? notice('学校会话已过期，请重新登录', '重登') : ''}
-      <div class="dialog-actions">${textBtn({ label: '取消', act: 'cancel' })}${primary({ label: '登录', loading: '正在登录' })}</div>
-    </div>`),
+      ${header('登录学校校园门户', '手机直接向学校认证。学校密码仅用于本次登录。', 'web')}
+      ${field({ id: 'p-user', label: '学校账号', value: '20260101' })}
+      ${field({ id: 'p-pwd', label: '学校密码', password: true })}
+      ${action('使用短信验证码', 'switch-sms')}
+      ${action('取消', 'cancel')}
+      ${isErr() ? status('学校登录请求失败，请检查网络后重试', true) : ''}
+      ${primary(S.state === 'relogin' ? '重新登录' : '登录', '正在登录')}`),
 
-  'portal-sms': () => dialog(`
-    <div class="dialog-title" data-a11y="标题" data-name="登录学校校园门户">登录学校校园门户</div>
-    <div class="stack tight">
-      <div class="sub" style="margin:0" data-a11y="说明" data-name="使用学校账号绑定的手机号。">使用学校账号绑定的手机号。</div>
-      ${field({ id: 'p-mobile', label: '手机号', icon: '📱', value: '13800000000', inputmode: 'numeric', error: S.state === 'error' ? '请输入 11 位手机号' : null })}
-      ${textBtn({ label: S.state === 'success' ? '重新获取验证码' : '获取验证码', act: 'send-code' })}
-      ${S.state === 'success' ? notice('验证码已发送。', '状态') : ''}
-      ${field({ id: 'p-code', label: '短信验证码', icon: '🔢', inputmode: 'numeric', disabled: S.state !== 'success', support: '收到验证码后可提交' })}
-      ${textBtn({ label: '使用学校账号密码', act: 'switch-pwd' })}
-      <div class="dialog-actions">${textBtn({ label: '取消', act: 'cancel' })}${primary({ label: '登录', loading: '正在登录' })}</div>
-    </div>`),
+  'portal-sms': () => {
+    const sent = S.state === 'success';
+    return dialog(`
+      ${header(sent ? '短信验证码' : '登录学校校园门户', '使用学校账号绑定的手机号。', 'web')}
+      ${sent ? status('验证码已发送。') : ''}
+      ${field({ id: 'p-mobile', label: '手机号', inputmode: 'numeric', value: '13800000000', error: isErr() ? '请输入 11 位手机号' : null })}
+      ${field({ id: 'p-code', label: '短信验证码', masked: true, inputmode: 'numeric', disabled: !sent, support: sent ? null : '请先获取验证码' })}
+      ${action(sent ? '重新获取验证码' : (val('p-mobile', '13800000000').length !== 11 ? '输入 11 位手机号后获取验证码' : '获取验证码'), 'send-code', { disabled: !sent && val('p-mobile', '13800000000').length !== 11 })}
+      ${action('使用学校账号密码', 'switch-pwd')}
+      ${action('取消', 'cancel')}
+      ${isErr() ? status('验证码验证失败，请核对验证码后重试', true) : ''}
+      ${primary('登录', '正在登录')}`);
+  },
 
   'portal-identity': () => dialog(`
-    <div class="dialog-title" data-a11y="标题" data-name="选择学校门户身份">选择学校门户身份</div>
-    <div class="stack tight">
-      <div class="sub" style="margin:0" data-a11y="说明" data-name="该账号有多个身份，请选择要使用的身份。">该账号有多个身份，请选择要使用的身份。</div>
+      ${header('选择学校门户身份', null, 'web')}
       ${radios({ name: 'identity', label: '学校门户身份', selected: 'student', options: [{ value: 'student', label: '学生 · 20260101 张三' }, { value: 'teacher', label: '教师 · 10086 李四' }] })}
-      <div class="dialog-actions">${textBtn({ label: '取消', act: 'cancel' })}${primary({ label: '确认身份', loading: '正在确认' })}</div>
-    </div>`),
+      ${action('取消', 'cancel')}
+      ${primary('确认身份', '正在确认身份')}`),
 
-  'portal-mfa': () => dialog(`
-    <div class="dialog-title" data-a11y="标题" data-name="学校二次验证">学校二次验证</div>
-    <div class="stack tight">
-      <div class="sub" style="margin:0" data-a11y="说明" data-name="短信验证码 · 138****0000">短信验证码 · 138****0000</div>
-      ${S.state === 'success' ? notice('验证码已发送。', '状态') : ''}
-      ${field({ id: 'm-code', label: '二次验证码', icon: '🔢', inputmode: 'numeric', error: S.state === 'error' ? '验证码不正确，请重新输入' : null })}
-      ${textBtn({ label: S.state === 'success' ? '重新获取验证码' : '获取验证码', act: 'send-code' })}
-      ${textBtn({ label: '更换验证方式', act: 'switch-method' })}
-      ${textBtn({ label: '重新登录', act: 'relogin' })}
-      <div class="dialog-actions">${textBtn({ label: '取消', act: 'cancel' })}${primary({ label: '验证并登录', loading: '正在验证' })}</div>
-    </div>`),
+  'portal-mfa-method': () => dialog(`
+      ${header('学校二次验证', null, 'web')}
+      ${radios({ name: 'method', label: '验证方式', selected: 'sms', options: [{ value: 'sms', label: '短信验证码' }, { value: 'email', label: '邮箱验证码' }] })}
+      ${action('重新登录', 'restart')}
+      ${action('取消', 'cancel')}
+      ${isErr() ? status('该验证方式未绑定，请更换其他方式', true) : ''}
+      ${primary('继续', '正在验证')}`),
+
+  'portal-mfa-code': () => {
+    const sent = S.state === 'success';
+    return dialog(`
+      ${header('学校二次验证', '短信验证码 · 138****0000', 'web')}
+      ${sent ? status('验证码已发送。') : ''}
+      ${field({ id: 'm-code', label: '二次验证码', masked: true, inputmode: 'numeric', error: isErr() ? '验证码验证失败，请核对验证码后重试' : null })}
+      ${action(sent ? '重新获取验证码' : '获取验证码', 'send-code')}
+      ${action('更换验证方式', 'change-method')}
+      ${action('重新登录', 'restart')}
+      ${action('取消', 'cancel')}
+      ${primary('验证并登录', '正在验证')}`);
+  },
 
   'jw-consent': () => dialog(`
-    <div class="dialog-title" data-a11y="标题" data-name="授权教务功能">授权教务功能</div>
-    <div class="stack tight">
-      <div class="policy" data-a11y="正文" data-name="教务功能协议正文">教务功能仅用于查询成绩、考试与评教。授权后，App 会使用你的教务账号获取上述数据，不会修改教务系统中的任何信息。你可以随时在设置中停止使用教务功能。</div>
-      ${S.state === 'error' ? `<div class="err-line" style="text-align:left" data-a11y="错误" data-name="无法保存协议确认，请重试">无法保存协议确认，请重试</div>` : ''}
-      ${S.state === 'success' ? notice('已授权教务功能', '状态') : ''}
-      <div class="dialog-actions">${textBtn({ label: '暂不使用', act: 'cancel' })}${primary({ label: '同意并使用', loading: '正在保存' })}</div>
-    </div>`),
+      ${action('返回', 'cancel')}
+      ${header('授权教务功能', '教务功能隐私协议', 'academic')}
+      <div class="policy" data-a11y="说明" data-name="教务功能隐私协议正文">教务功能仅用于查询成绩、考试与评教。授权后，App 会使用你的教务账号获取上述数据，不会修改教务系统中的任何信息。你可以随时在设置中停止使用教务功能。</div>
+      <div class="divider"></div>
+      <div class="col-tight">
+        ${isErr() ? status('无法保存协议确认，请重试', true) : ''}
+        ${action('暂不使用', 'cancel', { fill: true })}
+        ${primary('同意并使用', '正在保存')}
+      </div>`),
 
   'jw-mfa': () => dialog(`
-    <div class="dialog-title" data-a11y="标题" data-name="短信二次验证">短信二次验证</div>
-    <div class="stack tight">
-      <div class="sub" style="margin:0" data-a11y="说明" data-name="教务登录需短信验证，验证码已发送至 138****0000，请输入：">教务登录需短信验证，验证码已发送至 138****0000，请输入：</div>
-      ${field({ id: 'j-code', label: '短信验证码', icon: '🔢', inputmode: 'numeric', error: S.state === 'error' ? '验证码不正确，请重新输入' : null })}
-      ${textBtn({ label: '没收到？重新发送', act: 'resend' })}
-      ${S.state === 'relogin' ? notice('验证码已过期，请重新获取。', '重登') : ''}
-      <div class="dialog-actions">${textBtn({ label: '取消', act: 'cancel' })}${primary({ label: '确定', loading: '正在验证' })}</div>
-    </div>`),
+      ${header('短信二次验证', '教务登录需短信验证，验证码已发送至 138****0000，请输入：', 'academic')}
+      ${S.state === 'success' ? status('验证码已重新发送') : ''}
+      ${field({ id: 'j-code', label: '短信验证码', masked: true, inputmode: 'numeric', error: isErr() ? '短信验证码错误或已失效，请重新输入' : null })}
+      ${action('没收到？重新发送', 'resend')}
+      ${action('取消', 'cancel')}
+      ${S.state === 'relogin' ? status('验证码已过期，请重新获取。', true) : ''}
+      ${primary('验证', '正在验证')}`),
 };
-
-function dialog(inner) {
-  return `<div class="scroll" style="height:520px"></div><div class="dialog-scrim"><div class="dialog">${inner}</div></div>`;
-}
 
 function render() {
   document.documentElement.style.setProperty('--w', S.w + 'px');
@@ -407,44 +444,49 @@ function render() {
   renderSide(phone);
   const u = new URL(location.href);
   for (const k of ['variant', 'state', 'palette']) u.searchParams.set(k, S[k]);
-  u.searchParams.set('w', S.w); u.searchParams.set('font', Math.round(S.font * 100));
+  u.searchParams.set('w', S.w);
+  u.searchParams.set('font', Math.round(S.font * 100));
   history.replaceState(null, '', u);
 }
 
 function bind(root) {
   root.querySelectorAll('input').forEach((el) => el.addEventListener('input', () => { S.values[el.id] = el.value; }));
   root.querySelectorAll('[data-toggle]').forEach((el) => el.addEventListener('click', () => {
-    const id = el.dataset.toggle; S.passVisible[id] = !S.passVisible[id]; S.values[id] = document.getElementById(id).value; render();
+    const id = el.dataset.toggle;
+    S.values[id] = document.getElementById(id).value;
+    S.passVisible[id] = !S.passVisible[id];
+    render();
   }));
   root.querySelectorAll('[data-radio]').forEach((el) => el.addEventListener('click', () => {
     if (busy()) return;
-    S.values['radio:' + el.dataset.radio] = el.dataset.value; render();
+    S.values['radio:' + el.dataset.radio] = el.dataset.value;
+    render();
   }));
   root.querySelectorAll('[data-act="submit"]').forEach((el) => el.addEventListener('click', () => {
-    S.simulated = 'loading'; render();
+    S.simulated = 'loading';
+    render();
     setTimeout(() => {
       const missing = [...document.querySelectorAll('#phone input')].filter((i) => !i.disabled && !i.value.trim());
-      S.simulated = missing.length ? 'error' : 'success'; render();
+      S.simulated = missing.length ? 'error' : 'success';
+      render();
     }, 700);
   }));
+  const jump = { 'switch-sms': 'portal-sms', 'switch-pwd': 'portal-password', back: 'app-login', register: 'app-register', forgot: 'recovery-apply', 'change-method': 'portal-mfa-method', restart: 'portal-password' };
   root.querySelectorAll('[data-act]').forEach((el) => {
-    if (el.dataset.act === 'submit') return;
-    el.addEventListener('click', () => {
-      const map = { 'switch-sms': 'portal-sms', 'switch-pwd': 'portal-password', 'back': 'app-login', 'register': 'app-register', 'forgot': 'app-recovery' };
-      if (map[el.dataset.act]) { S.variant = map[el.dataset.act]; S.simulated = null; render(); }
-    });
+    const act = el.dataset.act;
+    if (act === 'submit' || !jump[act]) return;
+    el.addEventListener('click', () => { S.variant = jump[act]; S.simulated = null; render(); });
   });
 }
 
 function renderBar() {
   const idx = Math.max(0, VARIANTS.findIndex((v) => v.key === S.variant));
-  const cur = VARIANTS[idx];
   document.getElementById('bar').innerHTML = `
     <button data-nav="-1" aria-label="上一个入口">←</button>
-    <span class="label">${cur.name}</span>
+    <span class="label">${VARIANTS[idx].name}</span>
     <button data-nav="1" aria-label="下一个入口">→</button>
     <span class="sep"></span>
-    ${STATES.map((s) => `<button data-state="${s}" aria-pressed="${S.state === s}">${s}</button>`).join('')}
+    ${STATES.map((s) => `<button data-state="${s}" aria-pressed="${S.state === s}">${STATE_NAME[s]}</button>`).join('')}
     <span class="sep"></span>
     <button data-w="405" aria-pressed="${S.w === 405}">405dp</button>
     <button data-w="320" aria-pressed="${S.w === 320}">320dp</button>
@@ -452,7 +494,9 @@ function renderBar() {
     <button data-font="2" aria-pressed="${S.font === 2}">200%</button>
     <select id="palette">${Object.entries(PALETTES).map(([k, p]) => `<option value="${k}" ${k === S.palette ? 'selected' : ''}>${p.name}</option>`).join('')}</select>`;
   document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
-    S.variant = VARIANTS[(idx + Number(b.dataset.nav) + VARIANTS.length) % VARIANTS.length].key; S.simulated = null; render();
+    S.variant = VARIANTS[(idx + Number(b.dataset.nav) + VARIANTS.length) % VARIANTS.length].key;
+    S.simulated = null;
+    render();
   }));
   document.querySelectorAll('[data-state]').forEach((b) => b.addEventListener('click', () => { S.state = b.dataset.state; S.simulated = null; render(); }));
   document.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => { S.w = Number(b.dataset.w); render(); }));
@@ -461,24 +505,29 @@ function renderBar() {
 }
 
 function renderSide(phone) {
-  const order = [...phone.querySelectorAll('[data-a11y]')].map((el) => {
+  document.getElementById('order').innerHTML = [...phone.querySelectorAll('[data-a11y]')].map((el) => {
     const state = el.dataset.state ? `（${el.dataset.state}）` : '';
-    return `<li>${el.dataset.a11y} · ${el.dataset.name}${state}</li>`;
-  });
-  document.getElementById('order').innerHTML = order.join('');
+    return `<li>${A11Y[el.dataset.a11y] || el.dataset.a11y} · ${el.dataset.name}${state}</li>`;
+  }).join('');
 
   const bad = [];
   phone.querySelectorAll('button, input, [role=radio]').forEach((el) => {
     const h = el.getBoundingClientRect().height;
-    if (h && h < 48) bad.push(`<li class="bad">${el.dataset.name || el.getAttribute('aria-label') || el.id || el.textContent.trim().slice(0, 12)}：${Math.round(h)}dp</li>`);
+    if (h && h < 48) bad.push(`<li class="bad">${el.dataset.name || el.getAttribute('aria-label') || el.id}：${Math.round(h)}dp</li>`);
   });
   const overflow = phone.scrollWidth > phone.clientWidth + 1;
   document.getElementById('touch').innerHTML = bad.length || overflow
     ? bad.join('') + (overflow ? '<li class="bad">出现横向溢出</li>' : '')
     : '<li>全部控件 ≥48dp，无横向溢出</li>';
 
-  document.getElementById('dump').textContent = JSON.stringify(
-    { variant: S.variant, state: S.state, 模拟提交: S.simulated || '无', 宽度: S.w + 'dp', 字体: Math.round(S.font * 100) + '%', 配色: PALETTES[S.palette].name }, null, 2);
+  document.getElementById('dump').textContent = JSON.stringify({
+    入口: VARIANTS.find((v) => v.key === S.variant).name,
+    样例状态: STATE_NAME[S.state],
+    模拟提交: S.simulated ? STATE_NAME[S.simulated] || S.simulated : '无',
+    宽度: S.w + 'dp',
+    字体: Math.round(S.font * 100) + '%',
+    配色: PALETTES[S.palette].name,
+  }, null, 2);
 }
 
 document.addEventListener('keydown', (e) => {
@@ -487,7 +536,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   const idx = Math.max(0, VARIANTS.findIndex((v) => v.key === S.variant));
   S.variant = VARIANTS[(idx + (e.key === 'ArrowRight' ? 1 : -1) + VARIANTS.length) % VARIANTS.length].key;
-  S.simulated = null; render();
+  S.simulated = null;
+  render();
 });
 
 render();
