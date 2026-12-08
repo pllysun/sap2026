@@ -51,19 +51,21 @@
   .col { display: flex; flex-direction: column; gap: 12px; }
   .col-tight { display: flex; flex-direction: column; gap: 4px; }
 
-  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
   .field .box { position: relative; }
   .field input {
     width: 100%; min-height: 48px; padding: 12px 44px; border: 1px solid var(--line); border-radius: 12px;
-    background: var(--paper); color: var(--ink); font: inherit; outline: none;
+    background: var(--field); color: var(--ink); font: inherit; outline: none;
   }
-  .field input:focus { border-color: var(--accent); border-width: 2px; padding: 11px 43px; }
+  .field input:focus { background: var(--paper); border-color: var(--accent); border-width: 2px; padding: 11px 43px; }
   .field input::placeholder { color: var(--muted); opacity: .8; }
   .field input:disabled { background: var(--field); color: var(--muted); cursor: not-allowed; }
   .field .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); display: flex; }
   .field .toggle { position: absolute; right: 0; top: 0; width: 48px; height: 48px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
   .field .toggle:disabled { cursor: not-allowed; opacity: .5; }
-  .field.err input { border-color: var(--error); border-width: 2px; padding: 11px 43px; }
+  .field.err input { background: var(--paper); border-color: var(--error); border-width: 2px; padding: 11px 43px; }
+  .field.dis .label { color: var(--muted); }
+  .field.err .label { color: var(--error); }
   .support { font-size: .75em; color: var(--muted); padding-left: 12px; }
   .support.err { color: var(--error); }
 
@@ -232,7 +234,7 @@ function field(o) {
   const id = o.id, err = o.error, dis = o.disabled || busy();
   const masked = o.masked && !S.passVisible[id];
   const type = o.password || o.masked ? (masked || (o.password && !S.passVisible[id]) ? 'password' : 'text') : 'text';
-  return `<div class="field ${err ? 'err' : ''}" data-a11y="输入" data-name="${o.label}" data-state="${err ? '错误：' + err : (dis ? '禁用' : '')}">
+  return `<div class="field ${err ? 'err' : ''} ${dis ? 'dis' : ''}" data-a11y="输入" data-name="${o.label}" data-state="${err ? '错误：' + err : (dis ? '禁用' : '')}">
     <span class="label">${o.label}</span>
     <div class="box">
       ${o.icon ? `<span class="icon">${ic(o.icon, 20)}</span>` : ''}
