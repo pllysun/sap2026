@@ -23,6 +23,16 @@
 - `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。333 项单元测试通过，Lint 0 个错误、92 条警告。
 - 从已有班级课表打开「课表设置 → 个性化」，预览显示当前周的课程。点顶栏返回设置，再用系统返回，仍显示原课表周。[已有入口](issue-37-evidence/c/15-c-existing-schedule-entry.png)
 
+## 合入 #35 后的复查
+
+基于 [周表合入提交](https://github.com/pllysun/sap2026/commit/66e08c3216b5328b8dcbdde4ab5000326bf2d1d4) 合并 C 版，保留 #35 的正式课表课格命中范围、调课读名与日期轴样式。个性化预览共用七列网格，预览课程是只读内容。三种布局的选择共用 `WeekLayout`。
+
+- Android 15 模拟器安装 Debug APK 2.8（215）。复查 C 版分组、色板、两种恢复确认、320 dp / 200% 字体和横屏。已有班级课表入口返回后仍停在原周。
+- 复查正式课表的课程详情和返回、单节长课名、320 dp / 200% 下的日期轴，以及日历至共用课程详情。
+- `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 均通过。334 项单元测试通过，Lint 0 个错误、91 条警告。
+
+[合入提交](https://github.com/pllysun/sap2026/commit/84dc73ef5d97ac4ece810e1697c92662d560d33c) · [原生 C 版 405 dp](issue-37-evidence/integration/personalization-405dp.png) · [原生 C 版 320 dp 200%](issue-37-evidence/integration/personalization-320dp-font200.png) · [正式课表调课详情](issue-37-evidence/integration/course-detail.png)
+
 ## A 阶段 Impeccable 原生自检
 
 Pixel 6 模拟器，Android 15 / API 35。安装 Debug APK 2.8，初轮构建 206，复查构建 208。证据中的有课样本、空周和示例来自本地调试图库。主题检查覆盖默认墨绿、雾蓝和陶橙，系统深色设置下 App 继续使用现有的纸面主题。
