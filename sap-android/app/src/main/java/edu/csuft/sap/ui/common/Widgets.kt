@@ -1,5 +1,7 @@
 package edu.csuft.sap.ui.common
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,44 +36,28 @@ import java.time.ZoneId
 
 @Composable
 fun LoadingBox(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        SyncIcon(running = true, modifier = Modifier.size(32.dp), description = "正在加载")
+    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        SapStateContent("正在加载…", state = SapContentState.Loading)
     }
 }
 
 @Composable
 fun ErrorRetry(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = message,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                fontSize = 14.sp,
-            )
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text("重试") }
-        }
+        SapStateContent(message, state = SapContentState.Error, onAction = onRetry)
     }
 }
 
 @Composable
 fun EmptyHint(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
+        SapStateContent(text)
     }
 }
 
-/** 顶部标题栏（简约白）。 */
 @Composable
 fun ScreenHeader(title: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-    }
+    SapTopBar(title, modifier)
 }
 
 /**
@@ -100,8 +84,9 @@ fun SyncBar(syncedAt: Long?, syncing: Boolean, error: String?, onSync: () -> Uni
         )
         Row(
             Modifier
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = !syncing) { onSync() }
+                .clickable(enabled = !syncing, role = Role.Button) { onSync() }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

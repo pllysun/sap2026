@@ -1,5 +1,10 @@
 package edu.csuft.sap.ui.feedback
 
+import edu.csuft.sap.ui.common.SapContentState
+import edu.csuft.sap.ui.common.SapPrimaryButton
+import edu.csuft.sap.ui.common.SapStateContent
+import edu.csuft.sap.ui.common.SapTextField
+import edu.csuft.sap.ui.common.SapTopBar
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -355,22 +360,22 @@ private fun FeedbackCreate(
                 }
             }
             item {
-                OutlinedTextField(
+                SapTextField(
                     value = title,
                     onValueChange = { if (it.length <= 120) title = it },
-                    label = { Text("标题") },
-                    supportingText = { Text("简洁说明问题或建议（4～120 字）") },
-                    singleLine = true,
+                    label = "标题",
+                    supportingText = "简洁说明问题或建议（4～120 字）",
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             item {
-                OutlinedTextField(
+                SapTextField(
                     value = content,
                     onValueChange = { if (it.length <= 5000) content = it },
-                    label = { Text("详细描述") },
-                    placeholder = { Text("发生了什么？你希望怎样改进？如能复现，请写清操作步骤。") },
-                    supportingText = { Text("${content.length}/5000") },
+                    label = "详细描述",
+                    placeholder = "发生了什么？你希望怎样改进？如能复现，请写清操作步骤。",
+                    supportingText = "${content.length}/5000",
+                    singleLine = false,
                     minLines = 8,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -443,17 +448,13 @@ private fun FeedbackCreate(
                 item { Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
             }
             item {
-                Button(
+                SapPrimaryButton(
+                    label = "提交 Issue",
                     onClick = { onSubmit(title, content, category, selectedImages.map { it.upload }) },
-                    enabled = !state.submitting && !readingImages,
+                    enabled = !readingImages,
+                    loadingLabel = if (state.submitting) "提交中…" else null,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (state.submitting) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary)
-                        Text("提交中…", modifier = Modifier.padding(start = 8.dp))
-                    } else Text("提交 Issue")
-                }
+                )
             }
         }
     }
@@ -822,15 +823,7 @@ internal fun nextVisibleReplyCount(current: Int, total: Int): Int =
 
 @Composable
 private fun FeedbackTopBar(title: String, onBack: () -> Unit, action: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        action()
-    }
+    SapTopBar(title, onBack = onBack, actions = { action() })
 }
 
 @Composable
@@ -859,16 +852,12 @@ private fun CategoryPill(text: String, category: String, modifier: Modifier = Mo
 
 @Composable
 private fun EmptyOrError(message: String, action: String?, onClick: (() -> Unit)?) {
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null && onClick != null) {
-            OutlinedButton(onClick = onClick, modifier = Modifier.padding(top = 10.dp)) { Text(action) }
-        }
-    }
+    SapStateContent(
+        title = message,
+        state = if (onClick == null) SapContentState.Empty else SapContentState.Error,
+        actionLabel = action ?: "重试",
+        onAction = onClick,
+    )
 }
 
 private fun shortDate(value: String?): String {

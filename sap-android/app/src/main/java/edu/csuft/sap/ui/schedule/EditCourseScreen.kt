@@ -1,5 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapConfirmDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -106,14 +107,16 @@ fun EditCourseScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     val canSave = !showWeekPicker || weeks.isNotEmpty()
 
-    if (confirmDelete && initial != null) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text(deleteCopy.dialogTitle) },
-        text = { Text(deleteCopy.dialogMessage) },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(initial.id) }) {
-            Text(deleteCopy.confirmLabel, color = MaterialTheme.colorScheme.error)
-        } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+    if (confirmDelete && initial != null) SapConfirmDialog(
+        title = deleteCopy.dialogTitle,
+        message = deleteCopy.dialogMessage,
+        confirmLabel = deleteCopy.confirmLabel,
+        onDismiss = { confirmDelete = false },
+        onConfirm = {
+            confirmDelete = false
+            onDelete(initial.id)
+        },
+        destructive = true,
     )
 
     Column(

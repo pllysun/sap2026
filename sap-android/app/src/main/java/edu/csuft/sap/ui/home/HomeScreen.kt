@@ -1,5 +1,8 @@
 package edu.csuft.sap.ui.home
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import edu.csuft.sap.ui.common.SapDestination as Tab
+import edu.csuft.sap.ui.common.SapNavigationBar
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -8,13 +11,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -24,11 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -44,8 +38,6 @@ import edu.csuft.sap.data.schedule.AccountData
 import edu.csuft.sap.di.Graph
 import edu.csuft.sap.ui.grade.GradeScreen
 import edu.csuft.sap.ui.grade.QuickGradeScreen
-import edu.csuft.sap.ui.icons.AnimatedAppIcon
-import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ProfileScreen
 import edu.csuft.sap.ui.profile.ProfileViewModel
 import edu.csuft.sap.ui.schedule.QuickCalendarScreen
@@ -55,13 +47,6 @@ import edu.csuft.sap.ui.schedule.QuickScheduleViewModel
 import edu.csuft.sap.ui.schedule.ScheduleScreen
 import edu.csuft.sap.update.UpdateDialog
 import edu.csuft.sap.update.UpdateViewModel
-
-private enum class Tab(val label: String, val icon: ImageVector, val iconFilled: ImageVector) {
-    Calendar("日历", AppIcons.Calendar, AppIcons.CalendarFilled),
-    Schedule("课表", AppIcons.Schedule, AppIcons.ScheduleFilled),
-    Grade("成绩", AppIcons.Grades, AppIcons.GradesFilled),
-    Profile("我的", AppIcons.Profile, AppIcons.ProfileFilled),
-}
 
 /** 选择降级快照来源；仅“从未导入过”的空 Web 空间允许用上次教务缓存做旧版本兼容恢复。 */
 internal fun downgradeSnapshotSource(active: String?, lastJw: String?, web: AccountData): String? =
@@ -184,34 +169,10 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-            ) {
-                visibleTabs.forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = idx == index,
-                        onClick = { current = tab.name },
-                        icon = {
-                            AnimatedAppIcon(
-                                icon = tab.icon, selectedIcon = tab.iconFilled,
-                                selected = idx == index, tint = LocalContentColor.current,
-                            )
-                        },
-                        label = { Text(tab.label, fontSize = 11.sp, fontWeight = if (idx == index) FontWeight.SemiBold else FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.065f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
-                }
-            }
+            SapNavigationBar(visibleTabs, visibleTabs[idx]) { current = it.name }
         },
     ) { innerPadding ->
-        Column(Modifier.padding(innerPadding).fillMaxSize()) {
+        Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).fillMaxSize()) {
             AnimatedContent(
                 targetState = visibleTabs[idx],
                 label = "tab",

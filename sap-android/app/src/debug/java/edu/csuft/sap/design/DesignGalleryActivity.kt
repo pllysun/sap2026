@@ -2,6 +2,7 @@ package edu.csuft.sap.design
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -48,12 +49,14 @@ import edu.csuft.sap.ui.icons.AppLogo
 import edu.csuft.sap.ui.icons.SyncIcon
 import edu.csuft.sap.ui.home.HomeScreen
 import edu.csuft.sap.ui.theme.SapTheme
+import edu.csuft.sap.ui.theme.SapPalette
 import kotlinx.coroutines.delay
 
 /** Real production composables with local sample state. Never authenticates a user. */
 class DesignGalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val paperBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = paperBar, navigationBarStyle = paperBar)
         super.onCreate(savedInstanceState)
         val screen = intent.getStringExtra("screen") ?: "login"
         if (screen == "mode-switch") prepareModePreview(this)
@@ -63,7 +66,14 @@ class DesignGalleryActivity : ComponentActivity() {
         if (screen == "profile-avatar") seedProfileAvatarPreview(this)
         if (screen == "class-schedules") prepareClassSchedulesPreview(this, intent.getBooleanExtra("reset", false))
         if (screen == "course-colors") prepareScheduleColorsPreview(this, intent.getBooleanExtra("reset", false))
+        val palette = SapPalette.entries.firstOrNull {
+            it.name.equals(intent.getStringExtra("palette"), ignoreCase = true)
+        } ?: SapPalette.Forest
         setContent {
+            if (screen.startsWith("shell")) {
+                SapTheme(palette) { ShellPreview(screen.substringAfter('-', "")) }
+                return@setContent
+            }
             SapTheme {
                 when {
                     screen == "mode-switch" -> ModeSwitchPreview()

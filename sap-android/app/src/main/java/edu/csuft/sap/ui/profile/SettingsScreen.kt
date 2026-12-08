@@ -1,5 +1,7 @@
 package edu.csuft.sap.ui.profile
 
+import edu.csuft.sap.ui.common.SapListRow
+import edu.csuft.sap.ui.common.SapTopBar
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -401,14 +403,7 @@ fun AboutScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
 
 @Composable
 internal fun SettingsTopBar(title: String, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-    }
+    SapTopBar(title, onBack = onBack)
 }
 
 @Composable
@@ -440,14 +435,7 @@ private fun ThemeRow(onClick: () -> Unit) {
 
 @Composable
 private fun NavRow(title: String, onClick: () -> Unit, icon: ImageVector? = null) {
-    Row(
-        Modifier.fillMaxWidth().pressFade(onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icon?.let { IconBadge(it, Modifier.padding(end = 12.dp), size = 34.dp) }
-        Text(title, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        ChevronIcon()
-    }
+    SapListRow(title, onClick = onClick, icon = icon) { ChevronIcon() }
 }
 
 @Composable

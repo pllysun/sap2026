@@ -1,5 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapScheduleTopBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -400,12 +401,12 @@ private fun QuickScheduleWeekPage(
     val placedPortal = presentation.placedPortal
     val days = settings.displayDays()
     Column(Modifier.fillMaxSize()) {
-        QuickScheduleTopBar(
+        SapScheduleTopBar(
             title = weekHeaderTitle(calendar),
-            canPickWeek = calendar.hasCalendar,
+            showPicker = calendar.hasCalendar,
             canShare = snapshot != null,
             onShare = onShare,
-            onWeekTitleClick = onWeekTitleClick,
+            onWeekClick = onWeekTitleClick,
             onSettings = onSettings,
         )
         if (state.offline || resolved.modified.isNotEmpty() || state.error != null ||
@@ -456,7 +457,7 @@ private fun QuickScheduleWeekPage(
         }
         ScheduleWeekHeader(days, dates, settings, today = state.today) {
             if (!state.needsLogin && state.owner != null) {
-                IconButton(onClick = onRefresh, modifier = Modifier.fillMaxSize()) {
+                IconButton(onClick = onRefresh) {
                     Icon(AppIcons.Refresh, "刷新当前周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -506,51 +507,6 @@ private fun QuickScheduleWeekPage(
                 )
                 Spacer(Modifier.height(80.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickScheduleTopBar(
-    title: String,
-    canPickWeek: Boolean,
-    canShare: Boolean,
-    onShare: () -> Unit,
-    onWeekTitleClick: (() -> Unit)?,
-    onSettings: () -> Unit,
-) {
-    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onShare, enabled = canShare) {
-            Icon(AppIcons.Share, "分享课表")
-        }
-        Row(
-            Modifier.weight(1f).heightIn(min = 48.dp).then(
-                if (onWeekTitleClick != null) {
-                    Modifier.clickable(
-                        role = Role.Button,
-                        onClickLabel = if (canPickWeek) "选择教学周" else "回到本周",
-                        onClick = onWeekTitleClick,
-                    )
-                } else Modifier,
-            ),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                title,
-                modifier = Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            if (canPickWeek) Icon(AppIcons.DropDown, "选择周", tint = iconColor)
-        }
-        IconButton(onClick = onSettings) {
-            Icon(AppIcons.Settings, "课表设置", tint = iconColor)
         }
     }
 }

@@ -1,5 +1,11 @@
 package edu.csuft.sap.ui.schedule
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.BoxWithConstraints
+import edu.csuft.sap.ui.theme.SapDateFont
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.heightIn
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -513,37 +519,56 @@ internal fun ScheduleWeekHeader(
     today: LocalDate = LocalDate.now(),
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier.fillMaxWidth().height(settings.headerHeightDp.dp)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(settings.sidebarWidthDp.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            leadingContent?.invoke()
-        }
-        for (day in days) {
-            val date = dates?.getOrNull(day - 1)
-            val isToday = date != null && date == today
-            Column(
-                Modifier.weight(1f).padding(horizontal = 1.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+    val colors = MaterialTheme.colorScheme
+    val weekdaySize = (12f * settings.cardScale).sp
+    val dateSize = (11f * settings.cardScale).sp
+    BoxWithConstraints(modifier.fillMaxWidth().background(colors.surface.copy(alpha = 0.94f))) {
+        val columnWidth = (maxWidth - settings.sidebarWidthDp.dp) / days.size.coerceAtLeast(1)
+        val fullDateWidth = with(LocalDensity.current) { dateSize.toDp() * 3.4f }
+        val weekdayWidth = with(LocalDensity.current) { weekdaySize.toDp() * 2f }
+        val abbreviated = columnWidth < maxOf(fullDateWidth, weekdayWidth) + 4.dp
+        Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.width(settings.sidebarWidthDp.dp).height(settings.headerHeightDp.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    scheduleDayNames[day - 1],
-                    fontSize = (12f * settings.cardScale).sp,
-                    fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                if (date != null) {
+                leadingContent?.invoke()
+            }
+            for (day in days) {
+                val date = dates?.getOrNull(day - 1)
+                val isToday = date != null && date == today
+                val weekday = scheduleDayNames[day - 1]
+                Column(
+                    Modifier.weight(1f).padding(horizontal = 1.dp, vertical = 4.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (isToday) colors.secondaryContainer else Color.Transparent)
+                        .padding(vertical = 2.dp)
+                        .clearAndSetSemantics {
+                            contentDescription = if (date == null) weekday
+                                else "${date.monthValue}月${date.dayOfMonth}日，$weekday"
+                            if (isToday) stateDescription = "今天"
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(
-                        "${date.monthValue}/${date.dayOfMonth.toString().padStart(2, '0')}",
-                        fontSize = (10f * settings.cardScale).sp,
-                        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(top = 1.dp),
+                        if (abbreviated) weekday.removePrefix("周") else weekday,
+                        fontSize = weekdaySize,
+                        fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isToday) colors.onSecondaryContainer else colors.onSurfaceVariant,
                         maxLines = 1,
                     )
+                    if (date != null) {
+                        Text(
+                            if (abbreviated) date.dayOfMonth.toString()
+                            else "${date.monthValue}/${date.dayOfMonth.toString().padStart(2, '0')}",
+                            fontFamily = SapDateFont,
+                            fontSize = dateSize,
+                            color = if (isToday) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 1.dp),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

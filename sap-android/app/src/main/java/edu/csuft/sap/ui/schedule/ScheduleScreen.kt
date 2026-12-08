@@ -1,11 +1,19 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapScheduleTopBar
+import edu.csuft.sap.ui.theme.SapDateFont
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,9 +50,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,10 +130,11 @@ fun ScheduleScreen(
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             val shareCtx = LocalContext.current
-            TopBar(
-                weekTitle = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
+            SapScheduleTopBar(
+                title = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
                 onSettings = { route = Route.Settings },
-                onWeekTitle = { showWeekPicker = true },
+                onWeekClick = { showWeekPicker = true },
+                showPicker = true,
                 onShare = {
                     val wk = visibleWeek
                     val weekCourses = state.display.filter { it.occursInWeek(wk) }
@@ -371,44 +381,13 @@ private fun DisplayCourse.toCustom(): CustomCourse? =
     ) }
 
 @Composable
-private fun TopBar(
-    weekTitle: String,
-    onSettings: () -> Unit,
-    onWeekTitle: () -> Unit,
-    onShare: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 左：分享课表
-        IconButton(onClick = onShare) {
-            Icon(AppIcons.Share, "分享课表", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        // 中：周次（点开选周），居中
-        Row(
-            Modifier.weight(1f).clickable { onWeekTitle() },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(weekTitle, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Icon(AppIcons.DropDown, "选择周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        // 右：设置（切换课表 / 切换账号 / 显示设置 都在里面）
-        IconButton(onClick = onSettings) {
-            Icon(AppIcons.Settings, "课表设置", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
 private fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WeekPickerDialog(
     state: ScheduleWeekState,
@@ -423,63 +402,66 @@ internal fun WeekPickerDialog(
         title = { Text("选择周次") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                // 本周/已过周不再使用过白的容器色，弱化层级仍在但日光下更容易辨认。
-                val currentWeekBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                val currentWeekBg = MaterialTheme.colorScheme.secondaryContainer
                 val pastWeekBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f)
-                val rows = (1..state.totalWeeks).chunked(5)
-                rows.forEach { week ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        week.forEach { w ->
-                            val sel = w == selected
-                            val status = state.statusOf(w)
-                            val isCur = status == WeekStatus.CURRENT
-                            val past = status == WeekStatus.PAST
-                            val outlined = !sel && (status == WeekStatus.UPCOMING || status == WeekStatus.UNKNOWN)
-                            // 选中=蓝；本周=中等蓝；已过去的周=更清晰的灰；未到的周=白(描边)
-                            val bg = when {
-                                sel -> MaterialTheme.colorScheme.primary
-                                isCur -> currentWeekBg
-                                past -> pastWeekBg
-                                else -> MaterialTheme.colorScheme.surface
-                            }
-                            val fg = when {
-                                sel -> MaterialTheme.colorScheme.onPrimary
-                                isCur -> MaterialTheme.colorScheme.primary
-                                past -> MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.onSurface
-                            }
-                            Box(
-                                Modifier.weight(1f).size(44.dp)
-                                    .background(bg, RoundedCornerShape(10.dp))
-                                    .then(
-                                        if (outlined) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                                        else Modifier,
-                                    )
-                                    .clickable { onPick(w) }
-                                    .semantics {
-                                        this.selected = sel
-                                        stateDescription = when (status) {
-                                            WeekStatus.CURRENT -> "本周"
-                                            WeekStatus.PAST -> "已过"
-                                            WeekStatus.UPCOMING -> "未到"
-                                            WeekStatus.UNKNOWN -> "未设置开学日期"
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "$w",
-                                    fontSize = 13.sp,
-                                    fontWeight = if (sel || isCur) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = fg,
-                                )
+                BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+                    val columns = ((maxWidth.value + 8f) / 56f).toInt().coerceIn(1, 5)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (1..state.totalWeeks).chunked(columns).forEach { week ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                week.forEach { w ->
+                                    val sel = w == selected
+                                    val status = state.statusOf(w)
+                                    val isCur = status == WeekStatus.CURRENT
+                                    val past = status == WeekStatus.PAST
+                                    val outlined = !sel && (status == WeekStatus.UPCOMING || status == WeekStatus.UNKNOWN)
+                                    val bg = when {
+                                        sel -> MaterialTheme.colorScheme.primary
+                                        isCur -> currentWeekBg
+                                        past -> pastWeekBg
+                                        else -> MaterialTheme.colorScheme.surface
+                                    }
+                                    val fg = when {
+                                        sel -> MaterialTheme.colorScheme.onPrimary
+                                        isCur -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        past -> MaterialTheme.colorScheme.onSurface
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                    Box(
+                                        Modifier.weight(1f).heightIn(min = 48.dp)
+                                            .clip(MaterialTheme.shapes.small)
+                                            .background(bg)
+                                            .then(
+                                                if (outlined) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+                                                else Modifier,
+                                            )
+                                            .selectable(selected = sel, role = Role.RadioButton, onClick = { onPick(w) })
+                                            .semantics {
+                                                stateDescription = when (status) {
+                                                    WeekStatus.CURRENT -> "本周"
+                                                    WeekStatus.PAST -> "已过"
+                                                    WeekStatus.UPCOMING -> "未到"
+                                                    WeekStatus.UNKNOWN -> "未设置开学日期"
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "$w",
+                                            fontFamily = SapDateFont,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (sel || isCur) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = fg,
+                                        )
+                                    }
+                                }
+                                repeat(columns - week.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
-                        repeat(5 - week.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     LegendItem(MaterialTheme.colorScheme.primary, "选中", false)
                     LegendItem(currentWeekBg, "本周", false)
                     LegendItem(pastWeekBg, "已过", false)

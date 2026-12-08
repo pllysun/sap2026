@@ -1,5 +1,8 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapStateContent
+import edu.csuft.sap.ui.theme.SapDateFont
+import edu.csuft.sap.ui.common.SapContentState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -111,9 +114,13 @@ internal fun CalendarContent(state: ScheduleViewModel.UiState, modifier: Modifie
             }
             when {
                 !ready -> item {
-                    CalendarMessage(if (state.loading || state.scanning) "正在读取课表…" else "还没有课表，请先在课表页选择或导入")
+                    if (state.loading || state.scanning) {
+                        SapStateContent("正在读取课表…", state = SapContentState.Loading)
+                    } else {
+                        SapStateContent("还没有课表，请先在课表页选择或导入")
+                    }
                 }
-                dayCourses == null -> item { CalendarMessage("请先在课表设置中补充开学日期") }
+                dayCourses == null -> item { SapStateContent("请先在课表设置中补充开学日期") }
                 monthView -> item {
                     Surface(modifier = Modifier.pointerInput(month, swipeThreshold) {
                         var distance = 0f
@@ -153,7 +160,7 @@ internal fun CalendarContent(state: ScheduleViewModel.UiState, modifier: Modifie
                                             Box(Modifier.size(32.dp).clip(RoundedCornerShape(11.dp))
                                                 .background(if (isToday) colors.primary else androidx.compose.ui.graphics.Color.Transparent),
                                                 contentAlignment = Alignment.Center) {
-                                            Text(cell?.dayOfMonth?.toString() ?: "", fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                            Text(cell?.dayOfMonth?.toString() ?: "", fontFamily = SapDateFont, fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isToday) colors.onPrimary else colors.onSurface)
                                             }
                                             Text(if (cell == null) "" else if (count == 0) "休" else "${count}课",
@@ -166,7 +173,7 @@ internal fun CalendarContent(state: ScheduleViewModel.UiState, modifier: Modifie
                         }
                     }
                 }
-                dayCourses.isEmpty() -> item { CalendarMessage("休", "这一天没有课程安排") }
+                dayCourses.isEmpty() -> item { SapStateContent("无课", detail = "这一天没有课程安排") }
                 else -> items(dayGroups) { group ->
                     val course = group.first
                     Surface(onClick = { detail = group }, shape = RoundedCornerShape(20.dp), color = colors.surface) {
@@ -230,16 +237,6 @@ private fun CalendarCourseDetails(group: CourseGroup, date: LocalDate, onDismiss
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CalendarMessage(title: String, detail: String? = null) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            detail?.let { Text(it, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

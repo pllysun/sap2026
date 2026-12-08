@@ -1,5 +1,7 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapStateContent
+import edu.csuft.sap.ui.theme.SapDateFont
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -292,6 +294,7 @@ internal fun QuickCalendarScreen(
                                             ) {
                                                 Text(
                                                     cell?.dayOfMonth?.toString() ?: "",
+                                                    fontFamily = SapDateFont,
                                                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (isToday) colors.onPrimary else colors.onSurface,
                                                 )
@@ -332,9 +335,9 @@ internal fun QuickCalendarScreen(
                         state.needsLogin -> "请先登录学校门户获取该周课表"
                         else -> "该日期所在周尚未缓存"
                     }
-                    QuickCalendarMessage(title, subtitle)
+                    SapStateContent(title, detail = subtitle)
                 }
-                state.dayCourses.isEmpty() -> item { QuickCalendarMessage("无课", "这一天没有课程安排") }
+                state.dayCourses.isEmpty() -> item { SapStateContent("无课", detail = "这一天没有课程安排") }
                 else -> items(state.dayCourses) { course ->
                     Surface(
                         onClick = {
@@ -445,19 +448,6 @@ internal fun QuickCalendarScreen(
         QuickPortalLoginDialog(owner, onDismiss = { loginMethod = null }, initialMethod = initialMethod) { session ->
             vm.authenticatedCalendar(attempt, session)
             loginMethod = null
-        }
-    }
-}
-
-@Composable
-private fun QuickCalendarMessage(title: String, detail: String? = null) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            detail?.let { Text(it, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

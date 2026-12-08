@@ -1,5 +1,7 @@
 package edu.csuft.sap.ui.auth
 
+import edu.csuft.sap.ui.common.SapTextField
+import edu.csuft.sap.ui.common.SapPrimaryButton
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -27,11 +29,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +67,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.icons.AppLogo
-import edu.csuft.sap.ui.icons.SyncIcon
 import edu.csuft.sap.ui.profile.PrivacyScreen
 
 @Composable
@@ -238,13 +236,12 @@ internal fun LoginContent(
                 Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f)),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(22.dp)) {
-                        val fieldColors = authFieldColors()
                         registrationMessage?.let { message ->
                             Surface(color = colors.primaryContainer, shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)
@@ -257,29 +254,22 @@ internal fun LoginContent(
                                 }
                             }
                         }
-                        Text("学号", fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 7.dp))
-                        OutlinedTextField(
-                            value = studentId, onValueChange = onStudentIdChange,
-                            placeholder = { Text("请输入学号", fontSize = 14.sp) },
+                        val studentIdError = state.error?.takeIf { studentId.isBlank() }
+                        SapTextField(
+                            value = studentId,
+                            onValueChange = onStudentIdChange,
+                            label = "学号",
                             leadingIcon = { Icon(AppIcons.Profile, null, Modifier.size(20.dp)) },
-                            enabled = !state.loading, singleLine = true,
-                            isError = state.error != null,
-                            shape = RoundedCornerShape(13.dp), colors = fieldColors,
+                            enabled = !state.loading,
+                            errorMessage = studentIdError,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
                             keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "学号" },
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("密码", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            TextButton(onClick = { focus.clearFocus(); keyboard?.hide(); onForgotPassword() },
-                                enabled = !state.loading && !state.consentRequired, modifier = Modifier.heightIn(min = 44.dp)) {
-                                Text("忘记密码？", fontSize = 12.sp)
-                            }
-                        }
-                        OutlinedTextField(
-                            value = password, onValueChange = onPasswordChange,
-                            placeholder = { Text("请输入密码", fontSize = 14.sp) },
+                        SapTextField(
+                            value = password,
+                            onValueChange = onPasswordChange,
+                            label = "密码",
                             leadingIcon = { Icon(AppIcons.Lock, null, Modifier.size(20.dp)) },
                             trailingIcon = {
                                 IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !state.loading) {
@@ -288,35 +278,24 @@ internal fun LoginContent(
                                         Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                                 }
                             },
-                            enabled = !state.loading, singleLine = true,
-                            isError = state.error != null,
-                            shape = RoundedCornerShape(13.dp), colors = fieldColors,
+                            enabled = !state.loading,
+                            errorMessage = state.error.takeUnless { studentIdError != null },
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submit() }),
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "密码" },
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         )
-                        Box(Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(vertical = 7.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite }) {
-                            state.error?.let { Text(it, fontSize = 12.sp, lineHeight = 18.sp, color = colors.error) }
-                        }
-                        Button(
-                            onClick = submit, enabled = !state.loading,
-                            shape = RoundedCornerShape(13.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                disabledContainerColor = colors.primary.copy(alpha = 0.72f),
-                                disabledContentColor = colors.onPrimary,
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (state.loading) SyncIcon(true, Modifier.size(20.dp), tint = colors.onPrimary)
-                                Text(if (state.loading) "正在登录" else "登录", fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold)
-                            }
-                        }
+                        TextButton(
+                            onClick = { focus.clearFocus(); keyboard?.hide(); onForgotPassword() },
+                            enabled = !state.loading && !state.consentRequired,
+                            modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
+                        ) { Text("忘记密码？") }
+                        SapPrimaryButton(
+                            label = "登录",
+                            onClick = submit,
+                            loadingLabel = if (state.loading) "正在登录" else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         TextButton(
                             onClick = {
                                 focus.clearFocus()

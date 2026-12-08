@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 
 /**
- * 全局「辅色 / 强调色」：简约白为主，辅色亮一点，默认晴蓝。
+ * 全局「辅色 / 强调色」：B 版纸白主题中的强调色。
  * 改后整个 App 的 `colorScheme.primary`（底栏选中/FAB/今日高亮/开关/选周/选中态…）随之变。
  * 用 Compose 快照状态 + SharedPreferences 持久化。
  */
@@ -16,10 +16,10 @@ object ThemeState {
     private const val PREFS = "sap_theme"
     private const val KEY = "accent"
 
-    /** 默认辅色：晴蓝。 */
-    val DEFAULT = Color(0xFF3564DC)
+    /** 默认辅色：墨绿。 */
+    val DEFAULT = SapPalette.Forest.accent
 
-    /** 预设辅色（亮色系，配简约白）。 */
+    /** 现有的辅色选择。主体配色由个性化页面接入。 */
     val PRESETS: List<Pair<String, Color>> = listOf(
         "晴蓝" to Color(0xFF3564DC),
         "宝蓝" to Color(0xFF3B5BDB),
