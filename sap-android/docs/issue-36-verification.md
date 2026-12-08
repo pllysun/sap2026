@@ -33,4 +33,6 @@
 | 横屏、标准字体、关闭动画、雾蓝 | `09-landscape-focus.png` |
 | 405 dp、标准字体、墨绿 | `10-date-pressed.png`、`11-talkback.png`、`12-date-focus.png` |
 
-原型和对应候选实现已提交需求方验收。通过后记录选定方案与结论，再合入开发分支和关闭 [#36](https://github.com/pllysun/sap2026/issues/36)。
+## 验收结论
+
+需求方于 2026-12-08 明确确认验收通过，采用 A「月历与课卡」。对应原生实现进入 `codex/schedule-ui`。上述 APK 和回归结果对应已验收的应用源码。[原型归档及验收结论](https://github.com/pllysun/sap2026/blob/bfca5e46bde432ab0532698fc99ad7cf2b1a6efe/sap-android/docs/issue-36-acceptance.md) · [工单 #36](https://github.com/pllysun/sap2026/issues/36)
