@@ -2,26 +2,39 @@ package edu.csuft.sap.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.ScheduleAppearanceLimits
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import kotlin.math.abs
 
-/** 正式网格、个性化预览和分享图片共用；自建课程按来源判断，而非是否指定了 ARGB。 */
+/** 沿用手动选择、历史课卡和分享图片的既有颜色规则。 */
 fun scheduleCourseColor(course: DisplayCourse, settings: ScheduleSettings): CourseColor {
     val base = course.customColor?.let(::customCourseColor) ?: paletteColor(course.colorIndex)
     if (course.isCustom && !settings.colorIntensityAffectsCustom) return base
     return adjustedCourseColor(base, settings)
 }
 
-/** 色卡和课表使用相同的浓淡曲线，不把调整后的颜色再次写回原始色值。 */
+internal fun scheduleGridCourseColor(course: DisplayCourse, settings: ScheduleSettings): CourseColor {
+    if (!course.usesAutomaticColor) return scheduleCourseColor(course, settings)
+    val palettes = SapPalette.entries
+    val palette = palettes[Math.floorMod(course.colorIndex, palettes.size)]
+    val intensity = settings.colorIntensityPercent / 100f
+    val container = if (intensity <= 1f) lerp(Color.White, palette.selection, intensity)
+        else lerp(palette.selection, palette.accent, (intensity - 1f) * 0.5f)
+    return readableCourseColor(container, palette.ink, settings.opacityFraction)
+}
+
+/** 应用旧色卡的浓淡曲线，保存值仍使用原始颜色。 */
 fun adjustedCourseColor(base: CourseColor, settings: ScheduleSettings): CourseColor {
-    val intensity = settings.colorIntensityPercent
-    val container = base.container.withCourseIntensity(intensity)
-    // 浓色底需要同步保证文字可读；透明度仍由原有设置独立控制。
-    val visibleBackground = container.copy(alpha = settings.opacityFraction).compositeOver(PageBg)
-    val foreground = if (contrastRatio(base.onContainer, visibleBackground) >= 4.5f) base.onContainer
+    val container = base.container.withCourseIntensity(settings.colorIntensityPercent)
+    return readableCourseColor(container, base.onContainer, settings.opacityFraction)
+}
+
+private fun readableCourseColor(container: Color, ink: Color, opacity: Float): CourseColor {
+    val visibleBackground = container.copy(alpha = opacity).compositeOver(PageBg)
+    val foreground = if (contrastRatio(ink, visibleBackground) >= 4.5f) ink
         else if (contrastRatio(Color.Black, visibleBackground) >= contrastRatio(Color.White, visibleBackground)) Color.Black
         else Color.White
     return CourseColor(container, foreground)

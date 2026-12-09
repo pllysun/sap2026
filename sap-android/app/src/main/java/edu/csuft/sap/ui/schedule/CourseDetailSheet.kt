@@ -156,7 +156,7 @@ internal fun CourseDetailTime(course: DisplayCourse, includeWeeks: Boolean = fal
 
 @Composable
 internal fun CourseDetailPlace(location: String, teacher: String) {
-    Text("教室 · ${location.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyLarge)
+    Text("教室 · ${formatLocation(location) ?: "待定"}", style = MaterialTheme.typography.bodyLarge)
     Text("教师 · ${teacher.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

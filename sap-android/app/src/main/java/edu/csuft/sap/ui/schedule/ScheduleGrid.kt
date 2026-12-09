@@ -41,10 +41,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
@@ -53,9 +57,12 @@ import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -70,12 +77,14 @@ import edu.csuft.sap.data.schedule.groupCourseArrangements
 import edu.csuft.sap.data.schedule.parseCourseClockTime
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.CourseColor
-import edu.csuft.sap.ui.theme.adjustedCourseColor
-import edu.csuft.sap.ui.theme.scheduleCourseColor
+import edu.csuft.sap.ui.theme.PageBg
+import edu.csuft.sap.ui.theme.contrastRatio
+import edu.csuft.sap.ui.theme.scheduleGridCourseColor
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.ceil
 
 private val dividerHeight = 18.dp
 private val restBandColor = Color(0xFFF1EFEB)
@@ -173,7 +182,12 @@ fun ScheduleGrid(
     val density = LocalDensity.current
     val minimumRowHeight = with(density) {
         val scaledTimeAxis = (14f * settings.cardScale).sp.toDp() + (20f * settings.cardScale).sp.toDp() + 8.dp
-        maxOf(settings.rowHeightDp.dp, scaledTimeAxis)
+        val scaledCourseText = if (fontScale >= 1.6f) {
+            val titleLine = (settings.cardFontSizeSp * settings.cardScale * 1.18f).sp.toDp()
+            val roomLine = ((settings.cardFontSizeSp - 1f).coerceAtLeast(7f) * settings.cardScale * 1.2f).sp.toDp()
+            (titleLine + roomLine) * 2 + 12.dp
+        } else 0.dp
+        maxOf(settings.rowHeightDp.dp, scaledTimeAxis, scaledCourseText)
     }
     val timeColWidth = settings.sidebarWidthDp.dp
     val mealGapHeight = with(density) { maxOf(dividerHeight, restLabelLineHeight.toDp() + 4.dp) }
@@ -198,7 +212,7 @@ fun ScheduleGrid(
 
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp).height(totalH)) {
         val dayWidth = (maxWidth - timeColWidth) / days.size.coerceAtLeast(1)
-        val compactText = dayWidth < 52.dp && density.fontScale >= 1.3f
+        val compactText = dayWidth < 52.dp
         // 背景层：时间列 + 空格 + 午休/晚分隔。
         // 整层一个 detectTapGestures 按坐标命中“空格”，取代每格一个 clickable（省去上百个交互节点）。
         Column(
@@ -353,7 +367,9 @@ private fun TimeCell(
 
 @Composable
 private fun DividerRow(label: String, height: Dp, timeColumnWidth: Dp) {
-    val fits = with(LocalDensity.current) { restLabelSize.toDp() * label.length <= timeColumnWidth }
+    val fittedSize = with(LocalDensity.current) {
+        minOf(restLabelSize.value, ((timeColumnWidth - 2.dp) / label.length.coerceAtLeast(1)).toSp().value).sp
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -366,9 +382,9 @@ private fun DividerRow(label: String, height: Dp, timeColumnWidth: Dp) {
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
-            if (fits) label else label.take(1),
+            label,
             modifier = Modifier.width(timeColumnWidth).clearAndSetSemantics { contentDescription = label },
-            fontSize = restLabelSize,
+            fontSize = fittedSize,
             lineHeight = restLabelLineHeight,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -395,11 +411,15 @@ private fun DayCards(
 
     // Keep the normal placement order. A fold marks changes to courses behind the visible card.
     val summaries = groupCourseArrangements(dayCourses).map { group ->
-        val representative = if (group.arrangements.size == 1) group.first else group.first.copy(
-            teacher = "${group.arrangements.size} 组安排 · 点按查看",
-            location = group.locationSummary,
+        val locations = group.locations.mapNotNull(::formatLocation).distinct()
+        PlacedCourseCard(
+            course = group.first,
+            location = group.formattedLocationSummary(),
+            spokenLocation = locations.joinToString("、").ifBlank { null },
+            hasMultipleLocations = locations.size > 1,
+            arrangementCount = group.arrangements.size,
+            highlighted = group.courses.any(::isHighlighted),
         )
-        PlacedCourseCard(representative, detailCourse = group.first, highlighted = group.courses.any(::isHighlighted))
     }
     val ordered = summaries.sortedWith(
         compareByDescending<PlacedCourseCard> { it.course.isThisWeek }.thenBy { it.course.startNode },
@@ -419,23 +439,23 @@ private fun DayCards(
         val top = rows[(c.startNode - 1).coerceIn(rows.indices)].top
         val bottom = rows[(c.endNode - 1).coerceIn(rows.indices)].bottom
         CourseCard(
-            course = c,
+            card = card,
             top = top,
             height = bottom - top,
-            conflict = card.hasOverlap,
-            changedOverlap = card.changedOverlap,
             ongoing = isOngoing(c, date, today, now, periods),
-            highlighted = card.highlighted,
             settings = settings,
             compactText = compactText,
-            onClick = onCourseClick?.let { open -> { open(card.detailCourse) } },
+            onClick = onCourseClick?.let { open -> { open(c) } },
         )
     }
 }
 
 private data class PlacedCourseCard(
     val course: DisplayCourse,
-    val detailCourse: DisplayCourse,
+    val location: String?,
+    val spokenLocation: String?,
+    val hasMultipleLocations: Boolean,
+    val arrangementCount: Int,
     val highlighted: Boolean,
     val hasOverlap: Boolean = false,
     val changedOverlap: Boolean = false,
@@ -446,41 +466,68 @@ private fun overlaps(a: DisplayCourse, b: DisplayCourse): Boolean =
 
 @Composable
 private fun CourseCard(
-    course: DisplayCourse,
+    card: PlacedCourseCard,
     top: Dp,
     height: Dp,
-    conflict: Boolean,
-    changedOverlap: Boolean,
     ongoing: Boolean,
-    highlighted: Boolean,
     settings: ScheduleSettings,
     compactText: Boolean,
     onClick: (() -> Unit)?,
 ) {
+    val course = card.course
     val colors = MaterialTheme.colorScheme
-    val color = if (highlighted) {
-        adjustedCourseColor(CourseColor(colors.errorContainer, colors.onErrorContainer), settings)
-    } else scheduleCourseColor(course, settings)
-    val bg = (if (course.isThisWeek) color.container else colors.surfaceVariant).copy(alpha = settings.opacityFraction)
-    val fg = if (course.isThisWeek) color.onContainer else colors.onSurfaceVariant
+    val color = if (card.highlighted) {
+        CourseColor(colors.errorContainer, colors.onErrorContainer)
+    } else scheduleGridCourseColor(course, settings)
+    val background = (if (course.isThisWeek) color.container else colors.surfaceVariant)
+        .copy(alpha = settings.opacityFraction)
+    val foreground = if (course.isThisWeek) color.onContainer else colors.onSurfaceVariant
+    val fill = if (course.isThisWeek && course.usesAutomaticColor && !card.highlighted) {
+        val lighter = lerp(background, Color.White.copy(alpha = background.alpha), 0.24f)
+        val start = if (contrastRatio(foreground, lighter.compositeOver(PageBg)) >= 4.5f) lighter else background
+        Brush.verticalGradient(listOf(start, background))
+    } else SolidColor(background)
     val radius = settings.cornerRadiusDp.dp
     val shape = RoundedCornerShape(radius)
     val textAlign = if (settings.centerTextHorizontally) TextAlign.Center else TextAlign.Start
     val horizontalAlignment = if (settings.centerTextHorizontally) Alignment.CenterHorizontally else Alignment.Start
     val verticalArrangement = if (settings.centerTextVertically) Arrangement.Center else Arrangement.Top
-    val nameSize = (if (compactText && settings.cardFontSize == 0) 10 else settings.cardFontSizeSp) * settings.cardScale
+    val nameSize = settings.cardFontSizeSp * settings.cardScale
     val innerPadding = if (compactText && settings.cardInnerPadding == 0) 1.dp else settings.innerPaddingDp.dp
-    val detailSize = (settings.cardFontSizeSp - 2f).coerceAtLeast(7f) * settings.cardScale
+    val detailOffset = if (compactText) 1f else 2f
+    val detailSize = (settings.cardFontSizeSp - detailOffset).coerceAtLeast(7f) * settings.cardScale
+    val nameStyle = MaterialTheme.typography.labelMedium.copy(
+        color = foreground,
+        fontSize = nameSize.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = (nameSize * 1.18f).sp,
+        letterSpacing = 0.sp,
+        textAlign = textAlign,
+    )
+    val detailStyle = MaterialTheme.typography.labelMedium.copy(
+        color = foreground,
+        fontSize = detailSize.sp,
+        lineHeight = (detailSize * 1.2f).sp,
+        letterSpacing = 0.sp,
+        textAlign = textAlign,
+    )
+    val location = card.location.takeUnless { settings.hideLocation }
+    val teacher = course.teacher.takeIf {
+        !compactText && !settings.hideTeacher && card.arrangementCount == 1 && it.isNotBlank()
+    }
+    val arrangementLabel = card.arrangementCount.takeIf { it > 1 }?.let { "$it 组安排" }
     val description = listOfNotNull(
         course.name,
-        course.location.takeIf { !settings.hideLocation && it.isNotBlank() },
-        course.teacher.takeIf { !settings.hideTeacher && it.isNotBlank() },
+        card.spokenLocation.takeUnless { settings.hideLocation },
+        teacher,
+        arrangementLabel,
         course.periodLabel(),
     ).joinToString("，")
+    val hasChange = card.highlighted || card.changedOverlap
     val status = when {
-        highlighted && changedOverlap -> "本课程及同格其他课程有变更"
-        highlighted -> "课程有变更"
-        changedOverlap -> "同格其他课程有变更"
+        card.highlighted && card.changedOverlap -> "本课程及同格其他课程有变更"
+        card.highlighted -> "课程有变更"
+        card.changedOverlap -> "同格其他课程有变更"
         !course.isThisWeek -> "非本周"
         else -> null
     }
@@ -499,71 +546,69 @@ private fun CourseCard(
                 contentDescription = listOfNotNull(description, status).joinToString("，")
             }
             .padding(settings.outerSpacingDp.dp)
-            .background(bg, shape)
-            .courseBorder(settings.borderStyle, fg, radius, shape)
+            .background(fill, shape)
+            .courseBorder(settings.borderStyle, foreground, radius, shape)
             .then(
                 when {
-                    highlighted -> Modifier.border(2.dp, colors.error, shape)
+                    card.highlighted -> Modifier.border(2.dp, colors.error, shape)
                     ongoing -> Modifier.border(2.dp, colors.primary, shape)
                     else -> Modifier
                 },
             ),
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(innerPadding),
-            horizontalAlignment = horizontalAlignment,
-            verticalArrangement = verticalArrangement,
-        ) {
-            if (highlighted || changedOverlap) {
-                if (compactText) {
-                    Icon(AppIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
-                } else {
+        val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
+        if (compactText) {
+            CompactCourseCardText(
+                name = course.name,
+                location = location,
+                prefixRoom = !card.hasMultipleLocations,
+                hasChange = hasChange,
+                nameStyle = nameStyle,
+                detailStyle = detailStyle,
+                horizontalAlignment = horizontalAlignment,
+                verticalArrangement = verticalArrangement,
+                modifier = contentModifier,
+            )
+        } else {
+            Column(contentModifier, verticalArrangement, horizontalAlignment) {
+                if (hasChange) {
                     Text(
                         "变更",
-                        color = fg,
+                        color = foreground,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                     )
                 }
-            }
-            Text(
-                course.name,
-                fontSize = nameSize.sp,
-                fontWeight = FontWeight.Medium,
-                color = fg,
-                lineHeight = (nameSize * 1.18f).sp,
-                maxLines = if (compactText) 2 else 4,
-                overflow = if (compactText) TextOverflow.Clip else TextOverflow.Ellipsis,
-                textAlign = textAlign,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (!settings.hideLocation && course.location.isNotBlank()) {
                 Text(
-                    if (compactText) course.location else "@" + course.location,
-                    fontSize = detailSize.sp,
-                    color = fg,
-                    lineHeight = (detailSize * 1.2f).sp,
-                    maxLines = 2,
-                    overflow = if (compactText) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    textAlign = textAlign,
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                )
-            }
-            if (!settings.hideTeacher && course.teacher.isNotBlank()) {
-                Text(
-                    course.teacher,
-                    fontSize = detailSize.sp,
-                    color = fg,
-                    lineHeight = (detailSize * 1.2f).sp,
-                    maxLines = 1,
+                    course.name,
+                    style = nameStyle,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (location != null) {
+                    Text(
+                        if (card.hasMultipleLocations) location else location.withGridRoomPrefix(),
+                        style = detailStyle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    )
+                }
+                val secondaryDetail = arrangementLabel ?: teacher
+                if (secondaryDetail != null) {
+                    Text(
+                        secondaryDetail,
+                        style = detailStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
-        if (conflict) {
+        if (card.hasOverlap) {
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -578,12 +623,117 @@ private fun CourseCard(
                             lineTo(w, 0f)
                             close()
                         }
-                        drawPath(path, if (changedOverlap) colors.error else fg.copy(alpha = 0.9f))
+                        drawPath(path, if (card.changedOverlap) colors.error else foreground.copy(alpha = 0.9f))
                     },
             )
         }
     }
 }
+
+@Composable
+private fun CompactCourseCardText(
+    name: String,
+    location: String?,
+    prefixRoom: Boolean,
+    hasChange: Boolean,
+    nameStyle: TextStyle,
+    detailStyle: TextStyle,
+    horizontalAlignment: Alignment.Horizontal,
+    verticalArrangement: Arrangement.Vertical,
+    modifier: Modifier,
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        val availableHeight = constraints.maxHeight
+        if (constraints.maxWidth == 0 || availableHeight == 0) return@BoxWithConstraints
+        val textConstraints = Constraints(maxWidth = constraints.maxWidth)
+        val locationGap = 2.dp
+        val maxRoomLines = if (density.fontScale >= 1.6f) 3 else 2
+        val changeIconSize = 16.dp
+        fun measureRoom(text: String, maxLines: Int) = textMeasurer.measure(
+            text,
+            style = detailStyle,
+            softWrap = maxLines > 1,
+            maxLines = maxLines,
+            overflow = if (maxLines > 1) TextOverflow.Ellipsis else TextOverflow.Clip,
+            constraints = textConstraints,
+        )
+
+        val titleLayout = textMeasurer.measure(
+            name,
+            style = nameStyle,
+            maxLines = availableHeight.coerceAtLeast(1),
+            constraints = textConstraints,
+        )
+        val firstTitleLine = ceil(titleLayout.getLineBottom(0)).toInt()
+        val gap = with(density) { locationGap.roundToPx() }
+        val roomBudget = availableHeight - firstTitleLine - gap
+        val roomLabel = location?.let { room ->
+            if (!prefixRoom) return@let room
+            val fullRoom = room.withGridRoomPrefix()
+            if (!measureRoom(fullRoom, 1).hasVisualOverflow) return@let fullRoom
+
+            val plainRoom = room.removePrefix("@")
+            val shortRoom = gridRoomLabel(plainRoom)
+            if (shortRoom != plainRoom) {
+                val prefixedShortRoom = shortRoom.withGridRoomPrefix()
+                return@let if (measureRoom(prefixedShortRoom, 1).hasVisualOverflow) shortRoom else prefixedShortRoom
+            }
+            val wrapped = measureRoom(fullRoom, maxRoomLines)
+            if ((wrapped.hasVisualOverflow || wrapped.size.height > roomBudget) &&
+                !measureRoom(plainRoom, 1).hasVisualOverflow
+            ) plainRoom else fullRoom
+        }
+        val roomLayout = roomLabel?.let { measureRoom(it, maxRoomLines) }
+        val roomLines = roomLayout?.let {
+            (0 until it.lineCount).count { line -> it.getLineBottom(line) <= roomBudget }
+        } ?: 0
+        val reservedRoomHeight = if (roomLayout != null && roomLines > 0) {
+            ceil(roomLayout.getLineBottom(roomLines - 1)).toInt() + gap
+        } else 0
+        val titleAndChangeHeight = availableHeight - reservedRoomHeight
+        val changeHeight = with(density) { changeIconSize.roundToPx() }
+        val showChange = hasChange && titleAndChangeHeight >= firstTitleLine + changeHeight
+        val titleHeight = titleAndChangeHeight - if (showChange) changeHeight else 0
+        val titleLines = (0 until titleLayout.lineCount)
+            .count { titleLayout.getLineBottom(it) <= titleHeight }
+            .coerceAtLeast(1)
+
+        val glyphAndEllipsis = textMeasurer.measure(
+            name.take(1) + "…",
+            style = nameStyle,
+            softWrap = false,
+            maxLines = 1,
+            constraints = textConstraints,
+        )
+        val titleOverflow = if (glyphAndEllipsis.hasVisualOverflow) TextOverflow.Clip else TextOverflow.Ellipsis
+
+        Column(Modifier.fillMaxSize(), verticalArrangement, horizontalAlignment) {
+            if (showChange) {
+                Icon(AppIcons.Info, contentDescription = null, modifier = Modifier.size(changeIconSize), tint = nameStyle.color)
+            }
+            Text(
+                name,
+                style = nameStyle,
+                maxLines = titleLines,
+                overflow = titleOverflow,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (roomLabel != null && roomLines > 0) {
+                Text(
+                    roomLabel,
+                    style = detailStyle,
+                    maxLines = roomLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = locationGap),
+                )
+            }
+        }
+    }
+}
+
+private fun String.withGridRoomPrefix(): String = if (startsWith('@')) this else "@$this"
 
 private fun Modifier.courseBorder(
     style: Int,

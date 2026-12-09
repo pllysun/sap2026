@@ -13,6 +13,34 @@ class ScheduleCourseColorTest {
     private val system = DisplayCourse("示例课", "", "", 1, 1, 2, emptyList(), 0, false)
     private val strong = ScheduleSettings(cardColorIntensityPercent = 200)
 
+    @Test fun automaticNativeCardsUseTheEightThemeSelections() {
+        for (palette in SapPalette.entries) {
+            val course = system.copy(colorIndex = palette.ordinal)
+            val defaultColor = scheduleGridCourseColor(course, ScheduleSettings())
+            assertEquals(palette.selection, defaultColor.container)
+            assertEquals(defaultColor, scheduleGridCourseColor(
+                course.copy(colorIndex = palette.ordinal + SapPalette.entries.size), ScheduleSettings(),
+            ))
+            assertEquals(Color.White, scheduleGridCourseColor(
+                course, ScheduleSettings(cardColorIntensityPercent = 0),
+            ).container)
+            val strongColor = scheduleGridCourseColor(course, strong)
+            assertTrue(strongColor.container.luminance() < defaultColor.container.luminance())
+            assertTrue(contrastRatio(strongColor.container, strongColor.onContainer) >= 4.5f)
+        }
+    }
+
+    @Test fun nativeGridPreservesSavedCustomAndPortalColors() {
+        val variants = listOf(
+            system.copy(isCustom = true, colorIndex = 11),
+            system.copy(customColor = 0xFF7955CC),
+            system.copy(hasPresetColorOverride = true, colorIndex = 11),
+        )
+        for (course in variants) {
+            assertEquals(scheduleCourseColor(course, strong), scheduleGridCourseColor(course, strong))
+        }
+    }
+
     @Test fun defaultMatchesThePrevious165PercentPalette() {
         // 升级前 165% 的 12 色快照，避免只改滑条标签却没有调整实际色彩。
         val previous165 = listOf(0xFF75B3F6, 0xFFF8976C, 0xFF8290E9, 0xFF9981F3,

@@ -1,7 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +29,9 @@ import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.WeekUtil
 import edu.csuft.sap.data.schedule.displayPeriodCount
-import edu.csuft.sap.ui.theme.SapDateFont
-import edu.csuft.sap.ui.theme.scheduleCourseColor
-import edu.csuft.sap.ui.theme.withSapDateDigits
+import edu.csuft.sap.ui.common.SapSectionCard
+import edu.csuft.sap.ui.theme.SapCardPaper
+import edu.csuft.sap.ui.theme.scheduleGridCourseColor
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -51,7 +50,6 @@ internal fun PersonalizationWeekPreview(
     contextDetail: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.large
     val dates = remember(fixedWeekStart, settings.semesterStartDate, week) {
         fixedWeekStart?.let { monday -> (0L..6L).map(monday::plusDays) }
             ?: WeekUtil.datesOfWeek(settings.semesterStartDate, week)
@@ -74,9 +72,7 @@ internal fun PersonalizationWeekPreview(
         days.mapNotNull { dates?.getOrNull(it - 1) }.takeIf { it.isNotEmpty() } ?: dates
     }
     val timeZone = if (fixedWeekStart != null) PORTAL_ZONE else ZoneId.systemDefault()
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.outlineVariant, shape),
-    ) {
+    SapSectionCard(borderless = true) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -99,12 +95,11 @@ internal fun PersonalizationWeekPreview(
                 ).joinToString(" · ")
             }
             Text(
-                subtitle.withSapDateDigits(),
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
         }
-        HorizontalDivider(color = colors.outlineVariant)
 
         if (source == PersonalizationPreviewSource.Empty || visibleCourses.isEmpty()) {
             Column(
@@ -118,7 +113,11 @@ internal fun PersonalizationWeekPreview(
                 }
             }
         } else {
-            Box(Modifier.fillMaxWidth().heightIn(max = 244.dp).clip(MaterialTheme.shapes.extraSmall)) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(max = 244.dp)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(colors.background),
+            ) {
                 ScheduleBackgroundLayer(settings, Modifier.matchParentSize())
                 key(layout, source, week, fixedWeekStart) {
                     when (layout) {
@@ -175,10 +174,10 @@ private fun PreviewScheduleDays(
                     val date = dates?.getOrNull(day - 1)
                     val entries = grouped[day].orEmpty()
                     if (columns == 2) {
-                        val shape = MaterialTheme.shapes.small
                         Column(
-                            Modifier.weight(1f).background(colors.surface, shape)
-                                .border(1.dp, colors.outlineVariant, shape).padding(8.dp),
+                            Modifier.weight(1f)
+                                .background(SapCardPaper, MaterialTheme.shapes.medium)
+                                .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             PreviewDayTitle(day, date)
@@ -204,7 +203,7 @@ private fun PreviewScheduleDays(
 private fun PreviewDayTitle(day: Int, date: LocalDate?) {
     Column(Modifier.semantics { heading() }) {
         date?.let {
-            Text(it.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium, fontFamily = SapDateFont)
+            Text(it.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium)
         }
         Text(scheduleDayNames[day - 1], style = MaterialTheme.typography.labelMedium)
     }
@@ -223,7 +222,7 @@ private fun PreviewDayEntries(
     }
     courses.forEach { course ->
         val changed = !course.isCustom && course.sourceId in highlightedCourseIds
-        val color = scheduleCourseColor(course, settings)
+        val color = scheduleGridCourseColor(course, settings)
         val foreground = when {
             changed -> colors.onErrorContainer
             !course.isThisWeek -> colors.onSurfaceVariant
@@ -245,8 +244,13 @@ private fun PreviewDayEntries(
                 fontWeight = FontWeight.Medium,
                 color = foreground,
             )
-            if (!settings.hideLocation && course.location.isNotBlank()) {
-                Text(course.location, style = MaterialTheme.typography.bodySmall, color = foreground)
+            if (!settings.hideLocation) {
+                Text(
+                    formatLocation(course.location) ?: "待定",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = foreground,
+                )
             }
             if (!settings.hideTeacher && course.teacher.isNotBlank()) {
                 Text(course.teacher, style = MaterialTheme.typography.bodySmall, color = foreground)

@@ -87,8 +87,13 @@ internal fun CalendarContent(
             }
             dayGroups.isEmpty() -> item { SapStateContent("当日无课", detail = "当前课表中，这一天没有课程安排") }
             else -> items(dayGroups) { group ->
-                DayCourseCard(group.first, onClick = { detail = group }, location = group.locationSummary,
-                    teacher = group.teacherSummary, arrangementCount = group.arrangements.size)
+                DayCourseCard(
+                    group.first,
+                    onClick = { detail = group },
+                    location = group.formattedLocationSummary(),
+                    teacher = group.teacherSummary,
+                    arrangementCount = group.arrangements.size,
+                )
             }
         }
     }

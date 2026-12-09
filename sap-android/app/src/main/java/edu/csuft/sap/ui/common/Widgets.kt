@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.csuft.sap.ui.icons.SyncIcon
+import edu.csuft.sap.ui.theme.SapCardPaper
 import java.time.Instant
 import java.time.ZoneId
 
@@ -120,15 +121,15 @@ fun SapCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MaterialTheme.shapes.large
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = SapCardPaper
     val target = if (onClick != null && pressed)
         lerp(surface, MaterialTheme.colorScheme.onSurface, 0.06f) else surface
     val bg by animateColorAsState(target, label = "cardPress")
     var m = modifier.fillMaxWidth().clip(shape).background(bg)
-    if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+    if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
     Column(m.padding(16.dp), content = content)
 }
 

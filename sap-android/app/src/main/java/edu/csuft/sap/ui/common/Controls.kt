@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AppIcons
+import edu.csuft.sap.ui.theme.SapCardPaper
 
 @Composable
 internal fun SapTextField(
@@ -226,17 +227,19 @@ internal fun SapSectionCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    borderless: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val border = BorderStroke(1.dp, colors.outlineVariant)
+    val border = if (borderless) null else BorderStroke(1.dp, colors.outlineVariant)
+    val paper = if (borderless) SapCardPaper else colors.surface
     if (onClick != null) {
         Surface(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
             enabled = enabled,
             shape = MaterialTheme.shapes.large,
-            color = colors.surface,
+            color = paper,
             border = border,
         ) {
             Column(Modifier.fillMaxWidth(), content = content)
@@ -245,7 +248,7 @@ internal fun SapSectionCard(
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
-            color = colors.surface,
+            color = paper,
             border = border,
         ) {
             Column(Modifier.fillMaxWidth(), content = content)

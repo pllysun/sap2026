@@ -1,7 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,9 +44,10 @@ import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.Period
 import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
+import edu.csuft.sap.ui.icons.AppIcons
+import edu.csuft.sap.ui.theme.SapCardPaper
 import edu.csuft.sap.ui.theme.SapDateFont
-import edu.csuft.sap.ui.theme.withSapDateDigits
-import edu.csuft.sap.ui.theme.scheduleCourseColor
+import edu.csuft.sap.ui.theme.scheduleGridCourseColor
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -118,10 +118,8 @@ internal fun ScheduleWeekLayout(
                             val date = weekDates?.getOrNull(day - 1)
                             val isToday = date == referenceDate
                             Surface(
-                                modifier = Modifier.weight(1f).fillMaxHeight().border(
-                                    1.dp, if (isToday) colors.primary.copy(alpha = 0.38f) else colors.outlineVariant, shape,
-                                ),
-                                color = if (isToday) colors.secondaryContainer else colors.surface,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                color = if (isToday) colors.secondaryContainer else SapCardPaper,
                                 shape = shape,
                             ) {
                                 Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
@@ -145,7 +143,7 @@ internal fun ScheduleWeekLayout(
                     val isToday = date == referenceDate
                     Row(
                         Modifier.fillMaxWidth()
-                            .background(if (isToday) colors.secondaryContainer else colors.surface)
+                            .background(if (isToday) colors.secondaryContainer else SapCardPaper)
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -196,7 +194,7 @@ private fun WeekDayLabel(
     val label: @Composable () -> Unit = {
         val style = MaterialTheme.typography.labelMedium.copy(color = labelColor)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (date != null) Text("${date.monthValue}月".withSapDateDigits(), style = style, maxLines = 1)
+            if (date != null) Text("${date.monthValue}月", style = style, maxLines = 1)
             Text(weekday, style = style, maxLines = 1)
             if (isToday) Text("今天", style = style, maxLines = 1)
         }
@@ -256,9 +254,10 @@ private fun WeekDayCourses(
             !course.isThisWeek -> "非本周"
             else -> null
         }
+        val location = if (settings.hideLocation) null else formatLocation(course.location) ?: "待定"
         val description = listOfNotNull(
             course.name,
-            course.location.takeIf { !settings.hideLocation && it.isNotBlank() },
+            location?.let { "教室 $it" },
             course.teacher.takeIf { !settings.hideTeacher && it.isNotBlank() },
             period,
             timing.label().takeIf(String::isNotBlank),
@@ -278,7 +277,7 @@ private fun WeekDayCourses(
                 if (timeline) {
                     val marker = when {
                         changed -> colors.error
-                        course.isThisWeek -> scheduleCourseColor(course, settings).onContainer
+                        course.isThisWeek -> scheduleGridCourseColor(course, settings).onContainer
                         else -> colors.outline
                     }
                     Box(Modifier.padding(top = 6.dp).size(6.dp).background(marker, CircleShape))
@@ -290,8 +289,13 @@ private fun WeekDayCourses(
                         fontWeight = FontWeight.SemiBold,
                         color = if (course.isThisWeek) colors.onSurface else colors.onSurfaceVariant,
                     )
-                    if (!settings.hideLocation && course.location.isNotBlank()) {
-                        Text(course.location, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (location != null) {
+                        Text(
+                            location,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (location == "待定") colors.onSurfaceVariant else colors.onSurface,
+                        )
                     }
                     if (!settings.hideTeacher && course.teacher.isNotBlank()) {
                         Text(course.teacher, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -306,16 +310,26 @@ private fun WeekDayCourses(
                 }
             }
         }
-        if (stackTime) {
-            Column(row, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                timeLabel()
-                courseLabel()
-            }
-        } else {
-            Row(row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            row,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (stackTime) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    timeLabel()
+                    courseLabel()
+                }
+            } else {
                 Box(Modifier.width(if (timeline) 76.dp else 33.dp)) { timeLabel() }
                 Column(Modifier.weight(1f)) { courseLabel() }
             }
+            Icon(
+                AppIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
+            )
         }
     }
 }

@@ -1,6 +1,5 @@
 package edu.csuft.sap.ui.schedule
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,7 +27,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.data.schedule.DisplayCourse
 import edu.csuft.sap.data.schedule.calendarMonthCells
+import edu.csuft.sap.ui.common.SapSectionCard
 import edu.csuft.sap.ui.icons.AppIcons
+import edu.csuft.sap.ui.theme.SapCardPaper
 import edu.csuft.sap.ui.theme.SapDateFont
 import java.time.LocalDate
 import java.time.YearMonth
@@ -61,7 +62,13 @@ internal fun CalendarPage(
                             IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回课表") }
                         }
                         Column(Modifier.weight(1f)) {
-                            Text("日历", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                "日历",
+                                Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = SapDateFont,
+                            )
                             if (!profile.isNullOrBlank()) Text(profile, style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant)
                         }
@@ -72,7 +79,7 @@ internal fun CalendarPage(
                         listOf(false to (if (date == today || monthView) "今日" else "当天"), true to "月历").forEach { (isMonth, title) ->
                             val active = monthView == isMonth
                             Box(Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-                                .background(if (active) colors.surface else Color.Transparent)
+                                .background(if (active) SapCardPaper else Color.Transparent)
                                 .selectable(active, role = Role.Tab, onClick = { onView(isMonth) })
                                 .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                                 Text(title, color = if (active) colors.primary else colors.onSurfaceVariant,
@@ -112,8 +119,7 @@ internal fun CalendarMonthGrid(
     val density = LocalDensity.current
     val changeMonth by rememberUpdatedState(onMonth)
     val weeks = remember(month) { calendarMonthCells(month).chunked(7) }
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant)) {
+    SapSectionCard(borderless = true) {
         BoxWithConstraints(Modifier.fillMaxWidth().pointerInput(month) {
             var distance = 0f
             detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
@@ -181,7 +187,7 @@ private fun CalendarDateCell(
         if (compact) Text("周${weekdays[date.dayOfWeek.value - 1]}", style = MaterialTheme.typography.labelSmall)
         Text(date.dayOfMonth.toString(), Modifier.background(if (active) colors.primary else Color.Transparent,
             MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 2.dp),
-            fontFamily = SapDateFont, style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = if (active || today) FontWeight.Bold else FontWeight.Normal,
             textDecoration = if (today) TextDecoration.Underline else null,
             color = when { active -> colors.onPrimary; today -> colors.primary; else -> colors.onSurface })
@@ -198,21 +204,41 @@ internal fun CourseChangeLabel() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DayCourseCard(
-    course: DisplayCourse, onClick: () -> Unit, location: String = course.location,
-    teacher: String = course.teacher, changed: Boolean = false, arrangementCount: Int = 1,
+    course: DisplayCourse,
+    onClick: () -> Unit,
+    location: String? = formatLocation(course.location),
+    teacher: String = course.teacher,
+    changed: Boolean = false,
+    arrangementCount: Int = 1,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    SapSectionCard(onClick = onClick, borderless = true) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             val time = course.effectiveTiming().label().ifBlank { "时间待定" }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(time, style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                if (course.startNode > 0) Text("第${course.startNode}–${course.endNode}节",
-                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(time, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+                if (course.startNode > 0) {
+                    Text(
+                        course.periodLabel(),
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
             Text(course.name, style = MaterialTheme.typography.titleMedium)
-            Text("教室 · ${location.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "教室 · ${location ?: "待定"}",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (location == null) FontWeight.Normal else FontWeight.SemiBold,
+                color = if (location == null) colors.onSurfaceVariant else colors.onSurface,
+            )
             Text("教师 · ${teacher.ifBlank { "待定" }}", style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant)
             if (changed) CourseChangeLabel()

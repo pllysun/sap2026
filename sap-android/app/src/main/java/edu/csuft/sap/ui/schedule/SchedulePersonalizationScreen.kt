@@ -7,7 +7,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -106,10 +105,9 @@ import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ColorPickerDialog
 import edu.csuft.sap.ui.profile.hexOf
-import edu.csuft.sap.ui.theme.SapDateFont
+import edu.csuft.sap.ui.theme.SapCardPaper
 import edu.csuft.sap.ui.theme.SapPalette
 import edu.csuft.sap.ui.theme.SapTheme
-import edu.csuft.sap.ui.theme.withSapDateDigits
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.max
@@ -663,7 +661,7 @@ internal fun ScheduleWeekHeader(
         val density = LocalDensity.current
         val weekdayWidth = with(density) { weekdaySize.toDp() * 2f }
         val abbreviated = columnWidth < weekdayWidth + 4.dp
-        // Keep enough room for two serif digits inside the date cell at large system font sizes.
+        // Keep enough room for two date digits inside the cell at large system font sizes.
         val maximumDigitWidth = ((columnWidth - 8.dp) * 0.77f).coerceAtLeast(1.dp)
         val fittedDateSize = minOf(dateSize.value, with(density) { maximumDigitWidth.toSp().value }).sp
         Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -678,7 +676,7 @@ internal fun ScheduleWeekHeader(
                 Column(Modifier.width(axisWidth), horizontalAlignment = Alignment.CenterHorizontally) {
                     for (month in months) {
                         Text(
-                            "${month}月".withSapDateDigits(),
+                            "${month}月",
                             style = monthStyle,
                             fontSize = monthSize,
                             lineHeight = (monthSize.value * 1.2f).sp,
@@ -720,7 +718,6 @@ internal fun ScheduleWeekHeader(
                         ) {
                             Text(
                                 date.dayOfMonth.toString(),
-                                fontFamily = SapDateFont,
                                 fontSize = fittedDateSize,
                                 lineHeight = (fittedDateSize.value * 1.2f).sp,
                                 color = if (isToday) colors.onPrimary else colors.onSurface,
@@ -741,11 +738,10 @@ private fun PersonalizationSectionHeader(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.medium
+    val shape = MaterialTheme.shapes.large
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)
-            .background(if (expanded) colors.primaryContainer else colors.surface)
-            .border(1.dp, if (expanded) colors.primary else colors.outlineVariant, shape)
+            .background(if (expanded) colors.primaryContainer else SapCardPaper)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 heading()
@@ -755,7 +751,12 @@ private fun PersonalizationSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(section.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(
+            section.label,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (expanded) colors.onPrimaryContainer else colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
         Icon(
             AppIcons.ChevronRight,
             contentDescription = null,
@@ -767,7 +768,7 @@ private fun PersonalizationSectionHeader(
 
 @Composable
 private fun SectionContent(content: @Composable ColumnScope.() -> Unit) {
-    SapSectionCard {
+    SapSectionCard(borderless = true) {
         Column(Modifier.fillMaxWidth().padding(12.dp), content = content)
     }
 }

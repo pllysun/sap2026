@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,7 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AnimatedAppIcon
 import edu.csuft.sap.ui.icons.AppIcons
-import edu.csuft.sap.ui.theme.withSapDateDigits
+import edu.csuft.sap.ui.theme.SapDateFont
 
 internal enum class SapDestination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     Calendar("日历", AppIcons.Calendar, AppIcons.CalendarFilled),
@@ -105,6 +108,7 @@ internal fun SapTopBar(
             modifier = Modifier.padding(start = if (onBack == null) 8.dp else 0.dp)
                 .semantics { heading() },
             style = MaterialTheme.typography.titleLarge,
+            fontFamily = SapDateFont,
         )
     }
 }
@@ -143,7 +147,8 @@ internal fun SapScheduleTopBar(
     onRefresh: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.large
+    val actionColors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurfaceVariant)
     val hasWeekIndicator = title != "课表" || onWeekClick != null
     val weekLabel = when {
         onWeekClick == null -> title
@@ -159,15 +164,15 @@ internal fun SapScheduleTopBar(
     SapTopBarLayout(
         actions = {
             if (onRefresh != null) {
-                IconButton(onClick = onRefresh) {
-                    Icon(AppIcons.Refresh, "刷新当前周", tint = colors.onSurfaceVariant)
+                IconButton(onClick = onRefresh, colors = actionColors) {
+                    Icon(AppIcons.Refresh, "刷新当前周", Modifier.size(22.dp))
                 }
             }
-            IconButton(onClick = onShare, enabled = canShare) {
-                Icon(AppIcons.Share, "分享课表")
+            IconButton(onClick = onShare, enabled = canShare, colors = actionColors) {
+                Icon(AppIcons.Share, "分享课表", Modifier.size(22.dp))
             }
-            IconButton(onClick = onSettings) {
-                Icon(AppIcons.Settings, "课表设置", tint = colors.primary)
+            IconButton(onClick = onSettings, colors = actionColors) {
+                Icon(AppIcons.Settings, "课表设置", Modifier.size(22.dp))
             }
         },
     ) {
@@ -189,9 +194,10 @@ internal fun SapScheduleTopBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    weekLabel.withSapDateDigits(),
+                    weekLabel,
                     modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.titleMedium,
+                    fontFamily = SapDateFont,
                     color = labelColor,
                 )
                 if (hasWeekIndicator && showPicker) {
@@ -199,5 +205,24 @@ internal fun SapScheduleTopBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SapAddCourseButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier,
+        containerColor = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = 1.dp,
+            pressedElevation = 2.dp,
+            focusedElevation = 2.dp,
+            hoveredElevation = 2.dp,
+        ),
+    ) {
+        Icon(AppIcons.Add, "添加课程")
     }
 }

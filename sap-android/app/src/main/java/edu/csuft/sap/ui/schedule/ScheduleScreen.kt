@@ -1,7 +1,7 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapAddCourseButton
 import edu.csuft.sap.ui.common.SapScheduleTopBar
-import edu.csuft.sap.ui.theme.SapDateFont
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -271,12 +270,10 @@ internal fun ScheduleScreen(
         }
 
         if (showAddButton) {
-            FloatingActionButton(
+            SapAddCourseButton(
                 onClick = { route = Route.Edit(null, null, null) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) { Icon(AppIcons.Add, "添加课程") }
+            )
         }
     }
 
@@ -531,7 +528,6 @@ internal fun WeekPickerDialog(
                                     ) {
                                         Text(
                                             "$w",
-                                            fontFamily = SapDateFont,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (sel || isCur) FontWeight.SemiBold else FontWeight.Normal,
                                             color = fg,

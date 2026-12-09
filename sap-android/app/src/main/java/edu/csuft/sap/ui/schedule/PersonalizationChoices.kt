@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import edu.csuft.sap.ui.icons.AppIcons
+import edu.csuft.sap.ui.theme.SapCardPaper
 import edu.csuft.sap.ui.theme.SapPalette
 
 internal fun paletteLabel(palette: SapPalette): String = paletteLabels.getValue(palette)
@@ -61,8 +62,7 @@ internal fun PersonalizationLayoutOptions(
             val shape = MaterialTheme.shapes.medium
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)
-                    .background(if (selected) colors.primaryContainer else colors.surface)
-                    .border(1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
+                    .background(if (selected) colors.primaryContainer else SapCardPaper)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(layout) })
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -91,8 +91,7 @@ internal fun PersonalizationPaletteOptions(selection: SapPalette, onSelect: (Sap
                         val selected = selection == palette
                         Column(
                             Modifier.weight(1f).heightIn(min = 56.dp).clip(shape)
-                                .background(if (selected) colors.primaryContainer else colors.surface)
-                                .border(1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
+                                .background(if (selected) colors.primaryContainer else SapCardPaper)
                                 .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(palette) })
                                 .padding(horizontal = 4.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -128,8 +127,8 @@ internal fun PersonalizationAccentRow(accent: Color, hex: String, isCustom: Bool
             stateDescription = if (isCustom) "自定义辅色" else "使用主体配色的默认辅色"
         },
         shape = MaterialTheme.shapes.medium,
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant),
-        color = colors.surface,
+        color = SapCardPaper,
+        contentColor = colors.onSurface,
     ) {
         Row(
             Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),

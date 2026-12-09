@@ -30,6 +30,7 @@ internal enum class SapPalette(
 }
 
 val PageBg = SapPalette.Forest.background
+internal val SapCardPaper = Color.White
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),

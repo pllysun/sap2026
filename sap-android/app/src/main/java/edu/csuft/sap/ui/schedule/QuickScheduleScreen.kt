@@ -1,5 +1,6 @@
 package edu.csuft.sap.ui.schedule
 
+import edu.csuft.sap.ui.common.SapAddCourseButton
 import edu.csuft.sap.ui.common.SapScheduleTopBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +17,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -217,12 +217,10 @@ internal fun QuickScheduleScreen(
             )
         }
         if (state.hasIdentity) {
-            FloatingActionButton(
+            SapAddCourseButton(
                 onClick = { editingCustom = QuickEditTarget(initial = null) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) { Icon(AppIcons.Add, "添加课程") }
+            )
         }
     }
 
@@ -662,6 +660,7 @@ private fun ResolvedPortalCourse.toQuickCourseEntry(
                 customColor = edit.customColor,
                 sourceId = key,
                 timing = courseTime(periods),
+                hasPresetColorOverride = true,
             ),
             slotted = true,
             changed = changed,

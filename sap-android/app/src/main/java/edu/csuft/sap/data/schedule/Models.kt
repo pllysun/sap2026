@@ -221,7 +221,11 @@ data class DisplayCourse(
     val customColor: Long? = null, // 自建课自定义颜色(ARGB)；非空时优先
     val sourceId: String? = null, // 导入底本的稳定标识；编辑时用于替换而不是复制
     val timing: CourseTime? = null,
+    val hasPresetColorOverride: Boolean = false,
 ) {
+    internal val usesAutomaticColor: Boolean
+        get() = !isCustom && customColor == null && !hasPresetColorOverride
+
     fun occursInWeek(week: Int): Boolean = week > 0 && (week in weeks || (weeks.isEmpty() && WeekUtil.isUnrestricted(weeksLabel)))
 
     fun effectiveTiming(periods: List<Period> = Periods.current): CourseTime =
