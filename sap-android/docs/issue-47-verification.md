@@ -32,6 +32,12 @@ Gradle `:app:assembleDebug` 通过。另将同一份 Android 源码复制到纯 
 
 真实学校教务、真实反馈服务、物理设备及 TalkBack 语音朗读仍待实测。本次功能结论来自安装的 APK 与本地 HTTP 受控服务，视觉截图还使用了 APK 内的 Debug 样例入口。
 
-## 逻辑原型
+对齐开发分支 17e63e6 后复跑 :app:testDebugUnitTest 和 :app:lintDebug。345 个 JVM 测试通过，Lint 0 错误、116 警告。
 
-原型位于独立本地分支 `codex/issue-47-learning-feedback-prototype`。浏览器验证了 375 px 下的六个引导场景、无权限时的禁用行为和自由操作的失败草稿保留。验收结论待需求方确认。
+## 原型与验收
+
+需求方查看可点击的学生界面预览后，明确回复「通过」。归档到 `codex/issue-47-learning-feedback-prototype`，可下载 HTML 后在浏览器打开。
+
+- [学生界面预览](https://github.com/pllysun/sap2026/blob/94350796854ad77f0352f3ce07c3ecc03cc01adc/sap-android/docs/issue-47-ui.prototype.html) 呈现成绩、考试、评教和反馈界面，可按页面操作。
+- [验收逻辑原型](https://github.com/pllysun/sap2026/blob/94350796854ad77f0352f3ce07c3ecc03cc01adc/sap-android/docs/issue-47-learning-feedback.prototype.html) 浏览器验证覆盖六个引导场景、权限禁用与失败草稿保留。
+- [Android 原生截图](https://github.com/pllysun/sap2026/tree/94350796854ad77f0352f3ce07c3ecc03cc01adc/sap-android/docs/issue-47-evidence) 与功能验证分别记录。
