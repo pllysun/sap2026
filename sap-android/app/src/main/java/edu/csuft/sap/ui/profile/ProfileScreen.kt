@@ -35,7 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,7 +44,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,13 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -639,122 +634,6 @@ private fun AccountRow(
                 Text("解绑", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
             }
         }
-    }
-}
-
-@Composable
-internal fun AcademicBindDialog(vm: ProfileViewModel, onBound: () -> Unit, onDismiss: () -> Unit) {
-    val state by vm.state.collectAsState()
-    DisposableEffect(vm) { onDispose(vm::cancelBinding) }
-    LaunchedEffect(state.bindSuccess) {
-        if (state.bindSuccess) {
-            vm.consumeBindResult()
-            onBound()
-        }
-    }
-    BindDialog(
-        loading = state.bindLoading,
-        error = state.bindError,
-        captchaImage = state.captchaImage,
-        mfaPhone = state.mfaPhone,
-        onConfirm = vm::bind,
-        onSubmitCaptcha = vm::submitCaptcha,
-        onSubmitMfa = vm::submitMfa,
-        onResendMfa = vm::resendMfa,
-        onDismiss = {
-            if (!state.bindLoading) {
-                vm.consumeBindResult()
-                onDismiss()
-            }
-        },
-    )
-}
-
-@Composable
-private fun BindDialog(
-    loading: Boolean,
-    error: String?,
-    captchaImage: String?,
-    mfaPhone: String?,
-    onConfirm: (String, String) -> Unit,
-    onSubmitCaptcha: (String) -> Unit,
-    onSubmitMfa: (String) -> Unit,
-    onResendMfa: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var account by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var captcha by remember { mutableStateOf("") }
-    var mfaCode by remember { mutableStateOf("") }
-    val needCaptcha = captchaImage != null
-    val needMfa = mfaPhone != null
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(when { needCaptcha -> "输入验证码"; needMfa -> "短信二次验证"; else -> "绑定教务账号" }) },
-        text = {
-            Column {
-                when {
-                    needCaptcha -> {
-                        Text("教务要求验证码，自动识别未通过，请照图输入：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        CaptchaImage(captchaImage)
-                        OutlinedTextField(captcha, { captcha = it }, label = { Text("验证码") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                    }
-                    needMfa -> {
-                        Text(
-                            if (mfaPhone.isNullOrBlank()) "该账号开启了短信二次验证，验证码已发送至你的安全手机，请输入："
-                            else "该账号开启了短信二次验证，验证码已发送至 $mfaPhone，请输入：",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedTextField(mfaCode, { mfaCode = it }, label = { Text("短信验证码") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                        TextButton(onClick = onResendMfa, enabled = !loading, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("没收到？重新发送", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    else -> {
-                        Text("使用你的学校统一身份认证（教务）账号密码", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedTextField(account, { account = it }, label = { Text("学校账号") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-                        OutlinedTextField(password, { password = it }, label = { Text("学校密码") }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                    }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-            }
-        },
-        confirmButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (loading) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
-                when {
-                    needCaptcha -> TextButton(onClick = { onSubmitCaptcha(captcha); captcha = "" }, enabled = !loading) { Text("确定") }
-                    needMfa -> TextButton(onClick = { onSubmitMfa(mfaCode); mfaCode = "" }, enabled = !loading) { Text("确定") }
-                    else -> TextButton(onClick = { onConfirm(account, password) }, enabled = !loading) { Text("绑定") }
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("取消") } },
-    )
-}
-
-@Composable
-private fun CaptchaImage(base64: String) {
-    val bitmap = remember(base64) {
-        runCatching {
-            val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }.getOrNull()
-    }
-    if (bitmap != null) {
-        androidx.compose.foundation.Image(
-            bitmap = bitmap,
-            contentDescription = "验证码",
-            modifier = Modifier.padding(top = 10.dp).size(width = 150.dp, height = 56.dp),
-        )
     }
 }
 
