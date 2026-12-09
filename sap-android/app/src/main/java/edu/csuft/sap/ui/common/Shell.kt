@@ -1,8 +1,5 @@
 package edu.csuft.sap.ui.common
 
-import java.time.LocalDate
-import edu.csuft.sap.ui.icons.AppLogo
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -137,97 +135,69 @@ internal fun SapTopBarLayout(
 @Composable
 internal fun SapScheduleTopBar(
     title: String,
-    visibleDates: List<LocalDate>,
     showPicker: Boolean,
     onWeekClick: (() -> Unit)?,
     onShare: () -> Unit,
     onSettings: () -> Unit,
     canShare: Boolean = true,
-    weekSummary: (@Composable () -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(colors.background)) {
-        SapTopBarLayout(
-            actions = {
-                if (onRefresh != null) {
-                    IconButton(onClick = onRefresh) {
-                        Icon(AppIcons.Refresh, "刷新当前周", tint = colors.onSurfaceVariant)
-                    }
+    val shape = MaterialTheme.shapes.small
+    val hasWeekIndicator = title != "课表" || onWeekClick != null
+    val weekLabel = when {
+        onWeekClick == null -> title
+        !showPicker -> "回到本周"
+        title == "课表" -> "选周"
+        else -> title
+    }
+    val weekAction = if (onWeekClick == null) Modifier else Modifier.clickable(
+        role = Role.Button,
+        onClickLabel = if (showPicker) "选择教学周" else "回到本周",
+        onClick = onWeekClick,
+    )
+    SapTopBarLayout(
+        actions = {
+            if (onRefresh != null) {
+                IconButton(onClick = onRefresh) {
+                    Icon(AppIcons.Refresh, "刷新当前周", tint = colors.onSurfaceVariant)
                 }
-                IconButton(onClick = onShare, enabled = canShare) {
-                    Icon(AppIcons.Share, "分享课表")
-                }
-                IconButton(onClick = onSettings) {
-                    Icon(AppIcons.Settings, "课表设置", tint = colors.primary)
-                }
-            },
+            }
+            IconButton(onClick = onShare, enabled = canShare) {
+                Icon(AppIcons.Share, "分享课表")
+            }
+            IconButton(onClick = onSettings) {
+                Icon(AppIcons.Settings, "课表设置", tint = colors.primary)
+            }
+        },
+    ) {
+        Box(
+            Modifier.padding(start = 4.dp)
+                .widthIn(min = 48.dp).heightIn(min = 48.dp)
+                .clip(shape).then(weekAction)
+                .semantics { heading() },
+            contentAlignment = Alignment.CenterStart,
         ) {
+            val indicator = if (hasWeekIndicator) {
+                Modifier.background(colors.secondaryContainer, shape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            } else Modifier
+            val labelColor = if (hasWeekIndicator) colors.onSecondaryContainer else colors.onSurface
             Row(
-                Modifier.padding(start = 8.dp),
+                indicator,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                AppLogo(Modifier.size(24.dp), description = null)
-                Text("软协课表", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        if (weekSummary != null) {
-            weekSummary()
-            return@Column
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
                 Text(
-                    "课表",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.semantics { heading() },
+                    weekLabel.withSapDateDigits(),
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = labelColor,
                 )
-                scheduleDateRange(visibleDates)?.let {
-                    Text(it.withSapDateDigits(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-            }
-            if (title != "课表" || onWeekClick != null) {
-                val action = if (onWeekClick == null) Modifier else Modifier.clickable(
-                    role = Role.Button,
-                    onClickLabel = if (showPicker) "选择教学周" else "回到本周",
-                    onClick = onWeekClick,
-                )
-                val shape = MaterialTheme.shapes.small
-                Box(
-                    Modifier.widthIn(max = 144.dp).heightIn(min = 48.dp).clip(shape).then(action),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        Modifier.background(colors.secondaryContainer, shape).padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            (if (title == "课表" && onWeekClick != null) {
-                                if (showPicker) "选周" else "回到本周"
-                            } else title).withSapDateDigits(),
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.onSecondaryContainer,
-                        )
-                        if (showPicker) Icon(AppIcons.DropDown, null, Modifier.size(18.dp), tint = colors.onSecondaryContainer)
-                    }
+                if (hasWeekIndicator && showPicker) {
+                    Icon(AppIcons.DropDown, null, Modifier.size(18.dp), tint = labelColor)
                 }
             }
         }
     }
-}
-
-internal fun scheduleDateRange(dates: List<LocalDate>): String? {
-    val first = dates.minOrNull() ?: return null
-    val last = dates.maxOrNull() ?: return null
-    fun fullDate(date: LocalDate) = "${date.monthValue} 月 ${date.dayOfMonth} 日"
-    if (first == last) return fullDate(first)
-    val end = if (first.month == last.month) "${last.dayOfMonth} 日" else fullDate(last)
-    return "${fullDate(first)} — $end"
 }

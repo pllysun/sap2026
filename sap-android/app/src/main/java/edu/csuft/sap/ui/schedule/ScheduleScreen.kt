@@ -147,18 +147,9 @@ internal fun ScheduleScreen(
             val shareCtx = LocalContext.current
             SapScheduleTopBar(
                 title = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
-                visibleDates = days.mapNotNull { visibleDates?.getOrNull(it - 1) },
                 onSettings = { settingsSubRoute = ScheduleSettingsSubRoute.None; showSettings = true },
                 onWeekClick = { showWeekPicker = true },
                 showPicker = true,
-                weekSummary = if (layout != WeekLayout.Grid && hasSchedule) {
-                    {
-                        ScheduleWeekSummary(
-                            layout, "第 $visibleWeek 周", days, visibleDates, s, LocalDate.now(),
-                            showPicker = true, onWeekClick = { showWeekPicker = true }, onDateClick = openDay,
-                        )
-                    }
-                } else null,
                 onShare = {
                     val wk = visibleWeek
                     val weekCourses = state.display.filter { it.occursInWeek(wk) }
@@ -174,9 +165,11 @@ internal fun ScheduleScreen(
                     )
                 },
             )
-            if (layout == WeekLayout.Grid || !hasSchedule) {
-                ScheduleWeekHeader(days, visibleDates, s, onDateClick = openDay)
-            }
+            ScheduleWeekHeader(
+                days, visibleDates, s,
+                layout = if (hasSchedule) layout else WeekLayout.Grid,
+                onDateClick = openDay,
+            )
             if (state.scanning && hasSchedule) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 when {

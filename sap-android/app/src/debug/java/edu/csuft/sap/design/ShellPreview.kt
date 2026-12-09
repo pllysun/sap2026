@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -70,12 +68,12 @@ internal fun ShellPreview(start: String) {
                 else if (destination == SapDestination.Schedule) {
                     SapScheduleTopBar(
                         title = "第 $selectedWeek 周",
-                        visibleDates = dates,
                         showPicker = true,
                         onWeekClick = { showWeeks = true },
                         canShare = false,
                         onShare = {},
                         onSettings = { form = true },
+                        onRefresh = if (start == "refresh") ({ loading = true }) else null,
                     )
                 } else SapTopBar(destination.label)
             }
@@ -97,9 +95,6 @@ internal fun ShellPreview(start: String) {
                     dates = dates,
                     settings = settings,
                     today = today,
-                    leadingContent = if (start == "refresh") {
-                        { IconButton(onClick = { loading = true }) { Icon(AppIcons.Refresh, "刷新课表") } }
-                    } else null,
                 )
             }
             if (timetable) {

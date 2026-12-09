@@ -429,24 +429,14 @@ private fun QuickScheduleWeekPage(
     val placedPortal = presentation.placedPortal
     val days = settings.displayDays()
     val title = weekHeaderTitle(calendar)
-    val showLayoutSummary = layout != WeekLayout.Grid && state.hasIdentity
     Column(Modifier.fillMaxSize()) {
         SapScheduleTopBar(
             title = title,
-            visibleDates = days.mapNotNull { dates.getOrNull(it - 1) },
             showPicker = calendar.hasCalendar,
             canShare = snapshot != null,
             onShare = onShare,
             onWeekClick = onWeekTitleClick,
             onSettings = onSettings,
-            weekSummary = if (showLayoutSummary) {
-                {
-                    ScheduleWeekSummary(
-                        layout, title, days, dates, settings, state.today,
-                        showPicker = calendar.hasCalendar, onWeekClick = onWeekTitleClick, onDateClick = onDateClick,
-                    )
-                }
-            } else null,
             onRefresh = onRefresh,
         )
         if (state.offline || resolved.modified.isNotEmpty() || state.error != null ||
@@ -498,9 +488,11 @@ private fun QuickScheduleWeekPage(
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        if (!showLayoutSummary) {
-            ScheduleWeekHeader(days, dates, settings, today = state.today, onDateClick = onDateClick)
-        }
+        ScheduleWeekHeader(
+            days, dates, settings, today = state.today,
+            layout = if (state.hasIdentity) layout else WeekLayout.Grid,
+            onDateClick = onDateClick,
+        )
         val statusMessage = when {
             state.loading || state.owner == null -> if (snapshot == null && placed.isEmpty()) "正在获取该周课表…" else null
             snapshot == null && state.offline -> if (placed.isEmpty()) "该周课表尚未同步（当前离线）" else "门户该周尚未同步（当前离线），当前仅显示自建课程"

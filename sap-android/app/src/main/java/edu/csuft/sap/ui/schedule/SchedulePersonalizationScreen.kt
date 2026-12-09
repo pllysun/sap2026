@@ -109,6 +109,7 @@ import edu.csuft.sap.ui.profile.hexOf
 import edu.csuft.sap.ui.theme.SapDateFont
 import edu.csuft.sap.ui.theme.SapPalette
 import edu.csuft.sap.ui.theme.SapTheme
+import edu.csuft.sap.ui.theme.withSapDateDigits
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.max
@@ -648,10 +649,11 @@ internal fun ScheduleWeekHeader(
     settings: ScheduleSettings,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
-    hasPeriodAxis: Boolean = true,
-    leadingContent: (@Composable () -> Unit)? = null,
+    layout: WeekLayout = WeekLayout.Grid,
     onDateClick: ((LocalDate) -> Unit)? = null,
 ) {
+    if (layout == WeekLayout.DayCards) return
+    val hasPeriodAxis = layout == WeekLayout.Grid
     val colors = MaterialTheme.colorScheme
     val weekdaySize = (12f * settings.cardScale).sp
     val dateSize = (11f * settings.cardScale).sp
@@ -665,11 +667,26 @@ internal fun ScheduleWeekHeader(
         val maximumDigitWidth = ((columnWidth - 8.dp) * 0.77f).coerceAtLeast(1.dp)
         val fittedDateSize = minOf(dateSize.value, with(density) { maximumDigitWidth.toSp().value }).sp
         Row(Modifier.heightIn(min = settings.headerHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.width(axisWidth).height(settings.headerHeightDp.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                leadingContent?.invoke()
+            if (hasPeriodAxis) {
+                val months = days.mapNotNull { dates?.getOrNull(it - 1) }
+                    .sorted().map { it.monthValue }.distinct()
+                val monthStyle = MaterialTheme.typography.labelSmall
+                val monthSize = minOf(
+                    monthStyle.fontSize.value,
+                    with(density) { ((axisWidth - 4.dp) * 0.44f).toSp().value },
+                ).sp
+                Column(Modifier.width(axisWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                    for (month in months) {
+                        Text(
+                            "${month}月".withSapDateDigits(),
+                            style = monthStyle,
+                            fontSize = monthSize,
+                            lineHeight = (monthSize.value * 1.2f).sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             for (day in days) {
                 val date = dates?.getOrNull(day - 1)

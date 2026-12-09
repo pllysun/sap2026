@@ -23,7 +23,6 @@ import edu.csuft.sap.ui.schedule.CourseDetailSheet
 import edu.csuft.sap.ui.schedule.ScheduleGridViewport
 import edu.csuft.sap.ui.schedule.ScheduleWeekHeader
 import edu.csuft.sap.ui.schedule.ScheduleWeekLayout
-import edu.csuft.sap.ui.schedule.ScheduleWeekSummary
 import edu.csuft.sap.ui.schedule.WeekLayout
 import java.time.LocalDate
 
@@ -48,19 +47,13 @@ internal fun WeekLayoutsPreview(variant: String?, scenario: String?) {
             Column(Modifier.statusBarsPadding()) {
                 SapScheduleTopBar(
                     title = "第 15 周",
-                    visibleDates = dates,
                     showPicker = false,
                     canShare = false,
                     onWeekClick = null,
                     onShare = {},
                     onSettings = {},
-                    weekSummary = if (layout == WeekLayout.Grid) null else {
-                        { ScheduleWeekSummary(layout, "第 15 周", days, dates, settings, today, teachingWeek = 15) }
-                    },
                 )
-                if (layout == WeekLayout.Grid) {
-                    ScheduleWeekHeader(days, dates, settings, today = today)
-                }
+                ScheduleWeekHeader(days, dates, settings, today = today, layout = layout)
             }
         },
         bottomBar = { SapNavigationBar(SapDestination.entries, SapDestination.Schedule) {} },
