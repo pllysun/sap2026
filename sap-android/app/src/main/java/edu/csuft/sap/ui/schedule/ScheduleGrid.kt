@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.groupCourseArrangements
 import edu.csuft.sap.data.schedule.parseCourseClockTime
+import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.CourseColor
 import edu.csuft.sap.ui.theme.adjustedCourseColor
 import edu.csuft.sap.ui.theme.scheduleCourseColor
@@ -397,7 +399,7 @@ private fun DayCards(
             teacher = "${group.arrangements.size} 组安排 · 点按查看",
             location = group.locationSummary,
         )
-        PlacedCourseCard(representative, highlighted = group.courses.any(::isHighlighted))
+        PlacedCourseCard(representative, detailCourse = group.first, highlighted = group.courses.any(::isHighlighted))
     }
     val ordered = summaries.sortedWith(
         compareByDescending<PlacedCourseCard> { it.course.isThisWeek }.thenBy { it.course.startNode },
@@ -426,13 +428,14 @@ private fun DayCards(
             highlighted = card.highlighted,
             settings = settings,
             compactText = compactText,
-            onClick = onCourseClick?.let { open -> { open(c) } },
+            onClick = onCourseClick?.let { open -> { open(card.detailCourse) } },
         )
     }
 }
 
 private data class PlacedCourseCard(
     val course: DisplayCourse,
+    val detailCourse: DisplayCourse,
     val highlighted: Boolean,
     val hasOverlap: Boolean = false,
     val changedOverlap: Boolean = false,
@@ -511,6 +514,19 @@ private fun CourseCard(
             horizontalAlignment = horizontalAlignment,
             verticalArrangement = verticalArrangement,
         ) {
+            if (highlighted || changedOverlap) {
+                if (compactText) {
+                    Icon(AppIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
+                } else {
+                    Text(
+                        "变更",
+                        color = fg,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
                 course.name,
                 fontSize = nameSize.sp,

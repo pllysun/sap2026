@@ -1,6 +1,7 @@
 package edu.csuft.sap.ui.home
 
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.safeDrawingPadding
 import edu.csuft.sap.ui.common.SapDestination as Tab
 import edu.csuft.sap.ui.common.SapNavigationBar
 import androidx.compose.animation.AnimatedContent
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +50,7 @@ import edu.csuft.sap.ui.grade.GradeScreen
 import edu.csuft.sap.ui.grade.QuickGradeScreen
 import edu.csuft.sap.ui.profile.ProfileScreen
 import edu.csuft.sap.ui.profile.ProfileViewModel
+import edu.csuft.sap.ui.schedule.CalendarScreen
 import edu.csuft.sap.ui.schedule.PeriodTimesScreen
 import edu.csuft.sap.ui.schedule.QuickCalendarScreen
 import edu.csuft.sap.ui.schedule.QuickPortalLoginDialog
@@ -91,6 +94,8 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     }
     val idx = visibleTabs.indexOfFirst { it.name == current }.takeIf { it >= 0 } ?: visibleTabs.indexOf(Tab.Schedule)
     val owner = CurrentAccount.uid.collectAsState().value
+    var scheduleDate by rememberSaveable(mode, owner) { mutableStateOf<String?>(null) }
+    val openScheduleDate: (LocalDate) -> Unit = { scheduleDate = it.toString() }
     var lastTabContext by rememberSaveable { mutableStateOf("${mode.name}|${owner.orEmpty()}") }
     LaunchedEffect(mode, owner) {
         val nextContext = "${mode.name}|${owner.orEmpty()}"
@@ -192,7 +197,25 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
         if (MemberState.hasFullAppFeatures) updateVm.check(manual = false)
     }
 
-    Scaffold(
+    val openedDate = scheduleDate?.let(LocalDate::parse)
+    if (openedDate != null) {
+        val returnToSchedule = { scheduleDate = null }
+        BackHandler(onBack = returnToSchedule)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val calendarModifier = Modifier.fillMaxSize().safeDrawingPadding()
+            if (mode == AppMode.QUICK && owner != null) {
+                QuickCalendarScreen(
+                    owner = owner, vm = quickScheduleVm, modifier = calendarModifier,
+                    initialDate = openedDate, onBack = returnToSchedule,
+                )
+            } else {
+                CalendarScreen(
+                    modifier = calendarModifier, vm = scheduleVm,
+                    initialDate = openedDate, onBack = returnToSchedule,
+                )
+            }
+        }
+    } else Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             SapNavigationBar(visibleTabs, visibleTabs[idx]) { current = it.name }
@@ -214,7 +237,7 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                         if (mode == AppMode.QUICK && activeOwner != null) {
                             QuickCalendarScreen(activeOwner, quickScheduleVm, Modifier.fillMaxSize())
                         } else {
-                            edu.csuft.sap.ui.schedule.CalendarScreen(Modifier.fillMaxSize())
+                            CalendarScreen(Modifier.fillMaxSize())
                         }
                     }
                     Tab.Schedule -> {
@@ -225,12 +248,14 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                                 vm = quickScheduleVm,
                                 modifier = Modifier.fillMaxSize(),
                                 savedScrollOffsets = quickScrollOffsets,
+                                onOpenDate = openScheduleDate,
                             )
                         } else {
                             ScheduleScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 vm = scheduleVm,
                                 savedScrollOffsets = scheduleScrollOffsets,
+                                onOpenDate = openScheduleDate,
                             )
                         }
                     }

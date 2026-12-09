@@ -72,6 +72,7 @@ internal fun ScheduleWeekSummary(
     teachingWeek: Int? = null,
     showPicker: Boolean = false,
     onWeekClick: (() -> Unit)? = null,
+    onDateClick: ((LocalDate) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val dateRange = scheduleDateRange(days.mapNotNull { dates?.getOrNull(it - 1) })
@@ -84,7 +85,11 @@ internal fun ScheduleWeekSummary(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val text = if (isCards && onWeekClick == null && teachingWeek != null) "$teachingWeek 教学周" else title
+            val text = when {
+                onWeekClick != null && !showPicker -> "回到本周"
+                isCards && onWeekClick == null && teachingWeek != null -> "$teachingWeek 教学周"
+                else -> title
+            }
             Text(
                 text.withSapDateDigits(),
                 modifier = Modifier.weight(1f, fill = false),
@@ -136,7 +141,7 @@ internal fun ScheduleWeekSummary(
                     )
                 }
             }
-            ScheduleWeekHeader(days, dates, settings, today = today, hasPeriodAxis = false)
+            ScheduleWeekHeader(days, dates, settings, today = today, hasPeriodAxis = false, onDateClick = onDateClick)
         }
     }
 }
@@ -159,6 +164,8 @@ internal fun ScheduleWeekLayout(
     minimumHeight: Dp = 0.dp,
     layout: WeekLayout = WeekLayout.Grid,
     today: LocalDate? = null,
+    onDateClick: ((LocalDate) -> Unit)? = null,
+    showEmptyDayLabel: Boolean = true,
 ) {
     if (layout == WeekLayout.Grid) {
         ScheduleGrid(
@@ -203,10 +210,11 @@ internal fun ScheduleWeekLayout(
                                 shape = shape,
                             ) {
                                 Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                                    WeekDayLabel(day, date, isToday, inline = !stackTime)
+                                    WeekDayLabel(day, date, isToday, inline = !stackTime, onDateClick = onDateClick)
                                     WeekDayCourses(
                                         byDay[day].orEmpty(), periods, settings, highlightedCourseIds,
                                         stackTime = stackTime, timeline = false, onCourseClick = onCourseClick,
+                                        showEmptyDayLabel = showEmptyDayLabel,
                                     )
                                 }
                             }
@@ -226,11 +234,12 @@ internal fun ScheduleWeekLayout(
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        WeekDayLabel(day, date, isToday, Modifier.width(72.dp), inline = false)
+                        WeekDayLabel(day, date, isToday, Modifier.width(72.dp), inline = false, onDateClick = onDateClick)
                         Column(Modifier.weight(1f)) {
                             WeekDayCourses(
                                 byDay[day].orEmpty(), periods, settings, highlightedCourseIds,
                                 stackTime = stackTime, timeline = true, onCourseClick = onCourseClick,
+                                showEmptyDayLabel = showEmptyDayLabel,
                             )
                         }
                     }
@@ -248,11 +257,12 @@ private fun WeekDayLabel(
     isToday: Boolean,
     modifier: Modifier = Modifier,
     inline: Boolean,
+    onDateClick: ((LocalDate) -> Unit)?,
 ) {
     val weekday = scheduleDayNames[day - 1]
     val colors = MaterialTheme.colorScheme
     val labelColor = if (isToday) colors.onSecondaryContainer else colors.onSurfaceVariant
-    val semanticLabel = modifier.clearAndSetSemantics {
+    val semanticLabel = modifier.then(scheduleDateAction(date, onDateClick)).clearAndSetSemantics {
         heading()
         contentDescription = date?.let { "${it.monthValue}月${it.dayOfMonth}日，$weekday" } ?: weekday
         if (isToday) stateDescription = "今天"
@@ -284,12 +294,19 @@ private fun WeekDayLabel(
             label()
         }
     } else {
-        Column(semanticLabel) {
+        Column(semanticLabel.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
             number()
             label()
         }
     }
 }
+
+@Composable
+internal fun scheduleDateAction(date: LocalDate?, onDateClick: ((LocalDate) -> Unit)?): Modifier =
+    if (date == null || onDateClick == null) Modifier else Modifier
+        .heightIn(min = 48.dp)
+        .clip(MaterialTheme.shapes.small)
+        .clickable(role = Role.Button, onClickLabel = "查看当天安排") { onDateClick(date) }
 
 @Composable
 private fun WeekDayCourses(
@@ -300,9 +317,10 @@ private fun WeekDayCourses(
     stackTime: Boolean,
     timeline: Boolean,
     onCourseClick: (DisplayCourse) -> Unit,
+    showEmptyDayLabel: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    if (courses.isEmpty()) {
+    if (courses.isEmpty() && showEmptyDayLabel) {
         Text(
             "无课",
             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),

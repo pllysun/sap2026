@@ -24,6 +24,8 @@ internal fun QuickCalendarScreen(
     owner: String,
     vm: QuickScheduleViewModel,
     modifier: Modifier = Modifier,
+    initialDate: LocalDate? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     var today by remember { mutableStateOf(LocalDate.now(PORTAL_ZONE)) }
     LaunchedEffect(Unit) {
@@ -32,12 +34,12 @@ internal fun QuickCalendarScreen(
             delay(30_000)
         }
     }
-    var selected by rememberSaveable(owner) { mutableStateOf(today.toString()) }
-    var monthValue by rememberSaveable(owner) { mutableStateOf(YearMonth.from(today).toString()) }
+    var selected by rememberSaveable(owner, initialDate) { mutableStateOf((initialDate ?: today).toString()) }
+    var monthValue by rememberSaveable(owner, initialDate) { mutableStateOf(YearMonth.from(initialDate ?: today).toString()) }
     var monthView by rememberSaveable(owner) { mutableStateOf(false) }
     var previousToday by remember { mutableStateOf(today) }
     LaunchedEffect(today) {
-        if (previousToday != today && selected == previousToday.toString()) {
+        if (initialDate == null && previousToday != today && selected == previousToday.toString()) {
             selected = today.toString()
             monthValue = YearMonth.from(today).toString()
         }
@@ -51,7 +53,9 @@ internal fun QuickCalendarScreen(
     }
 
     val current by vm.calendarState.collectAsState()
-    val state = current.takeIf { it.owner == owner && (monthView || it.date == date) }
+    val state = current.takeIf {
+        it.owner == owner && (if (monthView) it.month == month else it.date == date)
+    }
         ?: QuickScheduleDateView.State(date = date, month = month, loading = true)
     var loginMethod by remember(owner) { mutableStateOf<QuickPortalLoginMethod?>(null) }
     var detail by remember(owner, state.identity, date) { mutableStateOf<CalendarCourseSelection?>(null) }
@@ -67,6 +71,7 @@ internal fun QuickCalendarScreen(
         onLogin = { loginMethod = it }, onRetry = { vm.retryCalendarDate(owner) },
         onCourse = { detail = CalendarCourseSelection(it, state.editablePortalCourses[it.sourceId], PortalWeek.onDate(date)) },
         modifier = modifier,
+        onBack = onBack,
     )
     detail?.let { selection ->
         val source = selection.source
@@ -126,13 +131,14 @@ internal fun QuickCalendarContent(
     onView: (Boolean) -> Unit, onDate: (LocalDate) -> Unit, onMonth: (YearMonth) -> Unit,
     onLogin: (QuickPortalLoginMethod) -> Unit, onRetry: () -> Unit, onCourse: (DisplayCourse) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val counts = remember(state.monthDays) {
         state.monthDays.filter { it.status != QuickCalendarDayStatus.UNSYNCED }.associate { it.date to it.courseCount }
     }
     CalendarPage(date, today, month, monthView, onView,
         onStep = { if (monthView) onMonth(month.plusMonths(it)) else onDate(date.plusDays(it)) },
-        onToday = { onDate(today) }, modifier = modifier,
+        onToday = { onDate(today) }, modifier = modifier, onBack = onBack,
         summary = state.dayCourses.takeIf { it.isNotEmpty() }?.let { "${it.size} 门课程" },
     ) {
         if (monthView || state.offline) item {
@@ -142,7 +148,7 @@ internal fun QuickCalendarContent(
         when {
             state.needsLogin && state.identity != null -> item {
                 QuickPortalReloginCard(
-                    message = if (!monthView && state.snapshot != null) "当前显示缓存课表，重新登录后可更新" else "门户登录已失效",
+                    message = if (!monthView && state.snapshot != null) "当前显示缓存课表，登录后可更新" else "门户登录已失效",
                     onRelogin = { onLogin(QuickPortalLoginMethod.Sms) })
             }
             !monthView && state.needsLogin -> item {

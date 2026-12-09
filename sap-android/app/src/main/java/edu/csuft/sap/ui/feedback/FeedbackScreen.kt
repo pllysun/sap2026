@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +90,7 @@ import edu.csuft.sap.ui.common.SapTopBar
 import edu.csuft.sap.ui.icons.AppIcons
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -161,7 +164,7 @@ fun FeedbackScreen(
     BackHandler {
         when (route) {
             FeedbackRoute.LIST -> onBack()
-            FeedbackRoute.CREATE -> route = FeedbackRoute.LIST
+            FeedbackRoute.CREATE -> if (!state.submitting) route = FeedbackRoute.LIST
             FeedbackRoute.DETAIL -> { vm.clearDetail(); route = FeedbackRoute.LIST }
         }
     }
@@ -189,7 +192,7 @@ fun FeedbackScreen(
             modifier = modifier,
             state = state,
             onBack = onBack,
-            onCreate = { vm.clearError(); route = FeedbackRoute.CREATE },
+            onCreate = { vm.clearCreateError(); route = FeedbackRoute.CREATE },
             onOpen = { id -> route = FeedbackRoute.DETAIL; vm.open(id) },
             onRefresh = vm::refresh,
             onStatus = vm::setStatus,
@@ -201,7 +204,7 @@ fun FeedbackScreen(
             modifier = modifier,
             state = state,
             onBack = { route = FeedbackRoute.LIST },
-            onClearError = vm::clearError,
+            onClearError = vm::clearCreateError,
             onSubmit = { title, content, category, images ->
                 vm.create(title, content, category, images) { route = FeedbackRoute.DETAIL }
             },
@@ -463,7 +466,7 @@ private fun FeedbackCreate(
             if (it.length <= 120) {
                 title = it
                 if (fieldErrors.titleError != null) fieldErrors = fieldErrors.copy(titleError = null)
-                if (state.error != null) onClearError()
+                if (state.createError != null) onClearError()
             }
         },
         titleError = fieldErrors.titleError,
@@ -472,7 +475,7 @@ private fun FeedbackCreate(
             if (it.length <= 5000) {
                 content = it
                 if (fieldErrors.contentError != null) fieldErrors = fieldErrors.copy(contentError = null)
-                if (state.error != null) onClearError()
+                if (state.createError != null) onClearError()
             }
         },
         contentError = fieldErrors.contentError,
@@ -480,7 +483,7 @@ private fun FeedbackCreate(
         readingImages = readingImages,
         imageError = imageError,
         submitting = state.submitting,
-        submitError = state.error,
+        submitError = state.createError,
         submitSuccessMessage = null,
         onBack = onBack,
         onPickImages = {
@@ -527,14 +530,22 @@ internal fun FeedbackCreateContent(
     submitLabel: String = "提交 Issue",
 ) {
     val editable = !submitting
+    val formListState = rememberLazyListState()
+    LaunchedEffect(submitError) {
+        if (!submitError.isNullOrBlank()) {
+            val itemCount = snapshotFlow { formListState.layoutInfo.totalItemsCount }.first { it > 0 }
+            formListState.scrollToItem(itemCount - 1)
+        }
+    }
     val fontScale = LocalDensity.current.fontScale
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxSize().background(colors.background).imePadding()) {
-        FeedbackTopBar("提交反馈", onBack)
+        SapTopBar("提交反馈", onBack = onBack, backEnabled = !submitting)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val singleColumn = maxWidth < 340.dp && fontScale >= 1.5f
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = formListState,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -544,15 +555,6 @@ internal fun FeedbackCreateContent(
                             title = "反馈已提交",
                             message = submitSuccessMessage,
                             isError = false,
-                        )
-                    }
-                }
-                if (!submitError.isNullOrBlank()) {
-                    item(key = "error-banner") {
-                        SapStatusBanner(
-                            title = "提交失败",
-                            message = submitError,
-                            isError = true,
                         )
                     }
                 }
@@ -632,7 +634,12 @@ internal fun FeedbackCreateContent(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(Modifier.weight(1f, fill = true).align(Alignment.CenterVertically)) {
+                                val attachmentLabel = if (singleColumn) {
+                                    Modifier.fillMaxWidth()
+                                } else {
+                                    Modifier.weight(1f).align(Alignment.CenterVertically)
+                                }
+                                Column(attachmentLabel) {
                                     Text("图片附件（可选）", style = MaterialTheme.typography.titleSmall)
                                     Text(
                                         "最多 $MAX_FEEDBACK_IMAGES 张，单张不超过 8MB",
@@ -709,14 +716,19 @@ internal fun FeedbackCreateContent(
                     }
                 }
                 item(key = "submit") {
-                    SapPrimaryButton(
-                        label = submitLabel,
-                        onClick = onSubmit,
-                        enabled = !readingImages,
-                        loadingLabel = if (submitting) "提交中…" else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!submitError.isNullOrBlank()) {
+                            SapStatusBanner(title = "提交失败", message = submitError, isError = true)
+                        }
+                        SapPrimaryButton(
+                            label = if (submitError.isNullOrBlank()) submitLabel else "重新提交",
+                            onClick = onSubmit,
+                            enabled = !readingImages,
+                            loadingLabel = if (submitting) "提交中…" else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
         }
@@ -827,6 +839,11 @@ private fun FeedbackDetail(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (state.createdIssueId == issue.id) {
+                        item(key = "submitted") {
+                            SapStatusBanner("反馈已提交，可以在此查看处理进度。")
+                        }
+                    }
                     item(key = "issue-body") {
                         SapSectionCard {
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {

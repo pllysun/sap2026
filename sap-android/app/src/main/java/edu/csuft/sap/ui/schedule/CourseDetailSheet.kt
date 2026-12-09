@@ -35,6 +35,17 @@ import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.theme.customCourseColor
 import edu.csuft.sap.ui.theme.paletteColor
 
+// Keep the clicked course first, including a greyed-out course explicitly opened by the user.
+internal fun List<DisplayCourse>.withClickedCourseFirst(clicked: DisplayCourse): List<DisplayCourse> {
+    val index = indexOf(clicked)
+    if (index == 0) return this
+    return buildList {
+        add(clicked)
+        addAll(this@withClickedCourseFirst.take(if (index < 0) this@withClickedCourseFirst.size else index))
+        if (index >= 0) addAll(this@withClickedCourseFirst.drop(index + 1))
+    }
+}
+
 /**
  * 课程详情底部弹窗（WakeUp 风格）：列出点中格子的全部课程（含灰显的「非本周」），
  * 自建课带「编辑」，教务/门户课带来源标签。右上「+」在该格新增自建课（传入 onAdd 时显示）。

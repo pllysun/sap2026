@@ -92,12 +92,13 @@ internal fun SapTopBar(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     SapTopBarLayout(
         modifier = modifier,
         leading = {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回") }
+            if (onBack != null) IconButton(onClick = onBack, enabled = backEnabled) { Icon(AppIcons.Back, "返回") }
         },
         actions = actions,
     ) {
@@ -207,7 +208,9 @@ internal fun SapScheduleTopBar(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            (if (title == "课表") "选周" else title).withSapDateDigits(),
+                            (if (title == "课表" && onWeekClick != null) {
+                                if (showPicker) "选周" else "回到本周"
+                            } else title).withSapDateDigits(),
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.onSecondaryContainer,
