@@ -36,4 +36,4 @@
 
 ## 原型和验收
 
-四组逻辑引导和自由操作在 Edge 中通过，包含 320 px 视口及键盘切换场景。下载 HTML 后双击打开。需求方验收结论待确认。 [#43 逻辑原型](https://github.com/pllysun/sap2026/blob/727ee0f1f810a6e116823abd1967368a49444623/sap-android/docs/issue-43-week-navigation.prototype.html)
+四组逻辑引导和自由操作在 Edge 中通过，包含 320 px 视口及键盘切换场景。下载 HTML 后双击打开。2026-12-08，需求方明确回复「通过」，确认三种周课表的翻周、日期和课程浏览交互通过验收。 [#43 逻辑原型](https://github.com/pllysun/sap2026/blob/727ee0f1f810a6e116823abd1967368a49444623/sap-android/docs/issue-43-week-navigation.prototype.html)
