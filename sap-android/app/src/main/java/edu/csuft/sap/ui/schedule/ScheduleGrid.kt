@@ -185,7 +185,7 @@ fun ScheduleGrid(
         val scaledCourseText = if (fontScale >= 1.6f) {
             val titleLine = (settings.cardFontSizeSp * settings.cardScale * 1.18f).sp.toDp()
             val roomLine = ((settings.cardFontSizeSp - 1f).coerceAtLeast(7f) * settings.cardScale * 1.2f).sp.toDp()
-            (titleLine + roomLine) * 2 + 12.dp
+            titleLine * 2 + roomLine * 3 + 12.dp
         } else 0.dp
         maxOf(settings.rowHeightDp.dp, scaledTimeAxis, scaledCourseText)
     }
