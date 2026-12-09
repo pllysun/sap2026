@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>软协课表 · #47 界面预览</title>
+<style>
+:root{color-scheme:light;--bg:#faf8f3;--paper:#fffefa;--ink:#243b35;--muted:#546861;--line:#ccd3c9;--brand:#256455;--select:#eaf1ec;--error:#7f251f;--error-bg:#fbe9e5}
+*{box-sizing:border-box}
+body{margin:0;background:#edf0ef;color:var(--ink);font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;color:var(--muted);background:#e8ebe6}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+main{display:grid;grid-template-columns:13rem minmax(0,405px);gap:1.5rem;align-items:start;justify-content:center;padding:1.5rem 1rem}
+aside{display:grid;gap:.7rem;padding-top:.35rem}
+aside h1{font-size:1.25rem;margin:0} aside p,.muted,small{color:var(--muted)} aside p{margin:0;font-size:.875rem}
+aside select{width:100%} aside a{color:var(--brand);display:inline-block;padding-block:.5rem}
+.key{display:block;font-size:.875rem;margin-bottom:.3rem}
+.device{height:min(760px,calc(100dvh - 3rem));min-height:485px;background:var(--bg);border:1px solid var(--line);border-radius:24px;display:grid;grid-template-rows:auto 1fr auto;overflow:hidden}
+header{background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:.45rem 1rem;gap:.5rem;min-height:56px}
+header h2{font-size:1.375rem;margin:0}
+header div{display:flex;align-items:center;gap:.25rem}
+header button,.plain{background:transparent;color:var(--brand);border:0;padding:.55rem .7rem;min-width:48px;min-height:48px;font-weight:650}
+#screen{overflow:auto;padding:8px 16px 20px;scroll-padding:12px}
+nav{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;background:var(--paper);padding:8px 16px 12px;border-top:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.row>div{min-width:0}
+.tabs,.categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.categories,.tabs.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tabs button,nav button,.categories button{background:var(--paper);border:0;border-radius:12px;padding:8px;min-height:48px;font-weight:650}
+button[aria-pressed=true]{background:var(--select)}
+.categories button{border:1px solid var(--line);text-align:left;padding:10px}
+.categories small{display:block;font-weight:400}
+.sync{padding:12px 0 10px}
+.card,.state,.notice{background:var(--paper);padding:16px;border-radius:16px;margin:8px 0 12px}
+.state{text-align:center;padding:24px 12px}
+.notice{background:var(--select);border:1px solid var(--line);border-radius:12px}
+.notice.error{background:var(--error-bg);color:var(--error);border-color:#deb4ac}
+h3,h4,p{margin:0}h3{font-size:1.025rem}h4{font-size:.94rem;margin:.75rem 0 .4rem}
+.card p,.state p{margin-top:4px}
+.metrics,.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.metrics{text-align:center}.metrics b,.score{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}.score{color:var(--brand)}
+.fields{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0 0}
+.fields div:nth-child(-n+2){grid-column:1/-1}
+dd{margin:0} dt{font-size:.875rem;color:var(--muted)}
+.primary,.outline{border:1px solid var(--brand);border-radius:12px;padding:8px 14px;min-height:48px;font-weight:650}
+.primary{background:var(--brand);color:white}.wide{width:100%}.outline{background:transparent;color:var(--brand)}
+.card button,.state button{margin-top:10px}
+input,textarea,select{background:var(--paper);border:1px solid #82948b;border-radius:8px;padding:8px;min-height:44px}
+form label.stacked{display:grid;gap:5px;margin:12px 0;font-weight:650}
+textarea{resize:vertical;min-height:104px}
+dialog{width:min(87vw,348px);max-height:90dvh;margin:auto;background:var(--paper);color:var(--ink);border:0;border-radius:24px;padding:20px 24px}
+dialog::backdrop{background:#17201cb0}
+dialog h2{font-size:1.4rem;margin:0 0 12px}
+dialog label{display:flex;align-items:center;min-height:48px;gap:8px}
+dialog input[type=radio]{min-height:auto;accent-color:var(--brand)}
+dialog .row{flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
+fieldset{border:0;padding:0;margin:12px 0}
+.badge{display:inline-block;background:var(--select);padding:3px 12px;border-radius:20px;margin-bottom:8px;font-size:.875rem}
+.issue{width:100%;text-align:left;border:1px solid var(--line)}
+@media(max-width:630px){
+  main{display:flex;flex-direction:column;max-width:440px;margin:auto;gap:.7rem;padding:.65rem}
+  aside{width:100%;display:grid;grid-template-columns:1fr minmax(100px,auto);gap:.45rem .9rem;padding:.15rem .25rem}
+  aside h1{font-size:1rem}aside p{grid-column:1}aside label{grid-area:1/2/3/3}aside .key{margin:0}aside a{padding:0;font-size:.875rem}
+  .device{width:100%;height:calc(100dvh - 7.8rem);min-height:470px;border-radius:16px}
+}
+</style>
+</head>
+<body>
+<main>
+  <aside aria-label="预览选项">
+    <h1>软协课表界面预览</h1>
+    <p>示例数据 · 可点击操作</p>
+    <label><span class="key">模拟服务</span>
+      <select id="service"><option value="normal">正常</option><option value="failure">下次请求失败</option><option value="empty">查询无数据</option><option value="pending">评教处理中</option></select>
+    </label>
+    <a id="evidence" href="issue-47-evidence/04-grades-success.png" target="_blank" rel="noopener">对照 Android 原生截图</a>
+  </aside>
+  <section class="device" aria-label="学生界面">
+    <header id="header"></header>
+    <div id="screen"></div>
+    <nav aria-label="预览页面">
+      <button data-action="view" data-value="grade">成绩与考试</button>
+      <button data-action="view" data-value="feedback">意见反馈</button>
+    </nav>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<script>
+const title = {grade:"成绩", exam:"考试", eval:"评教", feedback:"意见反馈", create:"提交反馈", detail:"Issue #470"};
+const photos = {grade:"04-grades-success", exam:"08-exams-success", eval:"11-eval-success", feedback:"18-feedback-success", create:"17-feedback-failure", detail:"18-feedback-success"};
+const screen = document.querySelector("#screen");
+const services = document.querySelector("#service");
+const modal = document.querySelector("#modal");
+const query = {grade:{busy:false, hasData:true},exam:{busy:false, hasData:true},eval:{busy:false, hasData:true}};
+const course = "数据结构与算法设计";
+function nextResponse(){
+  const value=services.value;
+  if(value==="failure")services.value="normal";
+  return value;
+}
+let view = "grade", gradeMode = "列表", term = "2026-2027-1", evaluation = null, issue = null;
+let settledScore = "", formOpen = null, sendBusy = false, sendError = false, choice = "", category = "问题反馈";
+const draft = {summary:"", details:""};
+const escapeText = value => String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const button = (label,action,value="",style="plain",attrs="") =>
+  '<button type="button" class="'+style+'" data-action="'+action+'" data-value="'+value+'" '+attrs+'>'+label+'</button>';
+function navigate(page){
+  view = page;
+  render();
+  screen.scrollTop = 0;
+}
+function render(){
+  const feedback = ["feedback","create","detail"].includes(view);
+  document.querySelector("#header").innerHTML = '<div>'+ (["create","detail"].includes(view)?button("返回","view","feedback","plain",sendBusy?"disabled":""):"")+
+    "<h2>"+title[view]+"</h2></div>"+(view==="feedback"?button("新建","view","create"):"");
+  document.querySelector("#evidence").href = "issue-47-evidence/"+photos[view]+".png";
+  document.querySelectorAll("nav button").forEach(item=>item.setAttribute("aria-pressed",String((item.dataset.value==="feedback")===feedback)));
+  const top = feedback?"":'<div class="tabs" aria-label="教务页面">'+["grade","exam","eval"].map(key=>button(title[key],"view",key,"","aria-pressed="+(view===key))).join("")+"</div>";
+  screen.innerHTML = top + (feedback ? drawFeedback() : drawQuery());
+}
+function drawQuery(){
+  const state = query[view];
+  const scope = view==="exam"?'<label class="key">学期 <select id="term"><option value="2026-2027-1">2026–2027 学年第一学期</option><option value="2025-2026-2">2025–2026 学年第二学期</option></select></label>':
+    view==="eval"?'<p class="muted">2026 年秋季评教</p>':"";
+  queueMicrotask(()=>{const select = document.querySelector("#term"); if(select) select.value=term;});
+  const noResults = !state.hasData || (view==="exam" && term==="2025-2026-2");
+  const sync = '<div class="row sync"><span class="muted" role="status">'+
+    (state.busy?"同步中…":state.failed?"同步失败，保留上次结果":"上次同步 12-08 06:32")+
+    "</span>"+button(state.failed?"重试":"同步","sync","","plain",state.busy?"disabled":"")+"</div>";
+  if(state.busy || noResults){
+    const label = state.busy?"正在同步":{grade:"暂无成绩",exam:"该学期暂无考试安排",eval:"暂无评教"}[view];
+    return sync + scope + '<div class="state" role="status"><h3>'+label+'</h3></div>';
+  }
+  const error = state.failed?'<p class="notice error" role="status">教务服务暂不可用，请稍后重试。</p>':"";
+  if(view==="grade"){
+    const tabs = '<div class="tabs two">'+["列表","分析"].map(mode=>button(mode,"grade-mode",mode,"","aria-pressed="+(mode===gradeMode))).join("")+"</div>";
+    return sync + error + tabs + '<div class="card metrics"><div><b>1</b><small>课程</small></div><div><b>4</b><small>总学分</small></div><div><b>4.00</b><small>平均绩点</small></div></div>'+
+      (gradeMode==="列表"?'<h4>2026-2027-1</h4><article class="card row"><div><h3>'+course+'</h3><p class="muted">学分 4 · 绩点 4.0</p></div><div><b class="score">95</b><small>成绩</small></div></article>':'<h4>成绩概览</h4><div class="card row"><span>学分加权均分</span><b class="score">95</b></div>');
+  }
+  if(view==="exam") return sync + scope + error + '<article class="card"><h3>'+course+'</h3><dl class="fields"><div><dt>时间</dt><dd>12 月 10 日 09:00–11:00</dd></div><div><dt>考场</dt><dd>实验楼 B201</dd></div><div><dt>座位</dt><dd>12</dd></div><div><dt>准考证</dt><dd>QA-47</dd></div></dl></article>';
+  return sync + scope + error + (evaluation?'<h4>'+(evaluation==="pending"?"待评价":"已评价")+'</h4><div class="card"><h3>'+course+'</h3><p>'+(evaluation==="pending"?"评价中":"已评价 · "+settledScore+" 分")+"</p></div>":
+    '<h4>待评价 1 门</h4><div class="card"><p>一键提交满分和默认好评，也可逐门手动填写。</p>'+button("一键满评全部待评课程","batch","","primary wide")+'</div><div class="card"><h3>'+course+'</h3><p class="muted">示例教师 · 学生评教</p>'+button("手动填写","manual","","outline")+"</div>");
+}
+function drawFeedback(){
+  if(view==="feedback") return '<div class="card"><h3>一起把软协课表做得更好</h3><p class="muted">提交问题或建议，查看反馈处理进度。</p>'+
+    button("提交新反馈","view","create","primary wide")+"</div>"+
+    (issue?button('<span class="badge">开放</span><br>'+escapeText(issue.summary),"view","detail","card issue"):'<h4>0 条反馈</h4><div class="state">没有符合条件的反馈</div>');
+  if(view==="detail" && issue) return '<p class="notice" role="status">反馈已提交，可以在此查看处理进度。</p>'+
+    '<article class="card"><span class="badge">开放 · '+escapeText(issue.category)+'</span><h3>'+escapeText(issue.summary)+'</h3><p>'+escapeText(issue.details)+'</p></article><h4>讨论时间线 · 0 条回复</h4><div class="state">暂时还没有回复</div>';
+  return '<form id="feedback-form"><h4>第一步 · 选择问题类型</h4><div class="categories">'+
+    [["问题反馈","异常、闪退或显示错位"],["功能建议","新能力或流程优化"],["体验优化","排版、交互或可读性"],["其他","其它使用疑问"]].map(([label,desc])=>button(label+"<small>"+desc+"</small>","category",label,"","aria-pressed="+(label===category)+(sendBusy?" disabled":""))).join("")+
+    '</div><h4>第二步 · 填写说明</h4><label class="stacked">标题<input name="summary" minlength="4" maxlength="120" required '+(sendBusy?"disabled":"")+' value="'+escapeText(draft.summary)+'"></label><label class="stacked">详细描述<textarea name="details" minlength="10" maxlength="5000" required '+(sendBusy?"disabled":"")+'>'+escapeText(draft.details)+'</textarea></label>'+
+    (sendError?'<div class="notice error" role="status"><b>提交失败</b><p>反馈服务暂不可用。</p></div>':"")+
+    '<button class="primary wide" type="submit" '+(sendBusy?"disabled":"")+'>'+(sendBusy?"提交中…":sendError?"重新提交":"提交 Issue")+"</button></form>";
+}
+function drawEvaluation(){
+  const form = formOpen==="manual";
+  const result = formOpen==="result";
+  modal.innerHTML='<h2 id="modal-title">'+(result?"评价结果":form?"手动填写":"一键满评")+"</h2>"+
+    (result?'<p>'+course+'</p><p role="status">'+(evaluation==="pending"?"源站正在处理，请稍后同步确认":"评价成功 · "+settledScore+" 分")+"</p>":
+    '<h3>'+course+'</h3>'+(form?'<form id="eval-form"><fieldset '+(sendBusy?"disabled":"")+'><legend>课上讲解是否清晰？（必填）</legend>'+
+    [["95","讲解清晰（95 分）"],["100","非常清晰（100 分）"]].map(([value,label])=>'<label><input type="radio" name="score" value="'+value+'" required '+(choice===value?"checked":"")+'>'+label+"</label>").join("")+
+    '</fieldset></form>':'<p class="muted">将提交平台允许的评分。提交后通常无法修改。</p>'))+
+    (sendError?'<p class="notice error" role="status">提交失败，当前填写内容已保留。</p>':"")+
+    '<div class="row">'+(result?button("知道了","close"):button("取消","close","","plain",sendBusy?"disabled":"")+
+    (form?'<button class="primary" form="eval-form" type="submit" '+(sendBusy?"disabled":"")+'>'+(sendBusy?"提交中…":sendError?"重新提交":"提交评价")+"</button>":
+    button(sendBusy?"提交中…":sendError?"重新提交":"确认提交","eval-send","","primary",sendBusy?"disabled":"")))+"</div>";
+}
+function updateWithFocus(container, selector){
+  const hadFocus = container.contains(document.activeElement);
+  if(hadFocus) requestAnimationFrame(()=>container.querySelector(selector)?.focus());
+}
+function sendEvaluation(){
+  if(sendBusy)return;
+  const response=nextResponse();
+  sendBusy=true; sendError=false; drawEvaluation();
+  setTimeout(()=>{
+    sendBusy=false;
+    if(response==="failure"){sendError=true;}
+    else{settledScore=formOpen==="manual"?choice:"100";evaluation=response==="pending"?"pending":"success";formOpen="result";render();}
+    drawEvaluation();
+    modal.querySelector("button.primary,button[data-action=close]")?.focus();
+  },650);
+}
+document.addEventListener("click", event=>{
+  const control=event.target.closest("[data-action]");
+  if(!control || control.disabled)return;
+  const {action,value}=control.dataset;
+  if(action==="view"){if(!sendBusy){sendError=false;navigate(value);}}
+  if(action==="grade-mode"){gradeMode=value;updateWithFocus(screen,'[aria-pressed=true][data-action=grade-mode]');render();}
+  if(action==="sync"){
+    const page=view, state=query[page], outcome=nextResponse();
+    state.busy=true;state.failed=false;render();
+    setTimeout(()=>{state.busy=false;state.failed=outcome==="failure";if(!state.failed)state.hasData=outcome!=="empty";if(view===page)render();},650);
+  }
+  if(action==="category"){category=value;const position=screen.scrollTop;updateWithFocus(screen,'[aria-pressed=true][data-action=category]');render();screen.scrollTop=position;}
+  if(action==="manual" || action==="batch"){formOpen=action;choice="";sendError=false;drawEvaluation();modal.showModal();}
+  if(action==="close"){if(!sendBusy){sendError=false;modal.close();}}
+  if(action==="eval-send")sendEvaluation();
+});
+modal.addEventListener("cancel",event=>{if(sendBusy)event.preventDefault();else sendError=false;});
+document.addEventListener("change",event=>{
+  if(event.target.id==="term"){term=event.target.value;render();document.querySelector("#term")?.focus();}
+  if(event.target.name==="score")choice=event.target.value;
+});
+document.addEventListener("input",event=>{if(event.target.form?.id==="feedback-form")draft[event.target.name]=event.target.value;});
+document.addEventListener("submit",event=>{
+  event.preventDefault();
+  if(event.target.id==="eval-form"){sendEvaluation();return;}
+  if(event.target.id!=="feedback-form" || sendBusy)return;
+  const response=nextResponse();
+  sendBusy=true;sendError=false;render();
+  setTimeout(()=>{
+    sendBusy=false;
+    if(response==="failure"){sendError=true;render();screen.scrollTop=screen.scrollHeight;screen.querySelector('[type=submit]')?.focus();return;}
+    issue={...draft,category};draft.summary="";draft.details="";navigate("detail");
+  },650);
+});
+render();
+</script>
+</body>
+</html>
