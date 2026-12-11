@@ -27,26 +27,52 @@ public class GradeParser {
     /** 成绩页必须同时存在课程名称和成绩表头，避免把登录/空壳页误判为成功。 */
     public boolean supports(String html) {
         if (html == null || html.isBlank()) return false;
-        return findGradeTable(html) != null;
+        Element table = findGradeTable(html);
+        if (table == null) return false;
+        // 新版页面会先渲染空表头再异步加载成绩。只有明确的空结果可以覆盖旧成绩。
+        var header = findHeaderRow(table);
+        var columns = readHeader(table);
+        for (Element row : table.select("tr")) {
+            if (row == header) continue;
+            var cells = row.select("td");
+            if (cells.size() == 1 && cells.text().matches(".*(暂无数据|暂无成绩|无数据|未查询到|没有符合条件).*")) {
+                return true;
+            }
+            if (columns == null) {
+                if (cells.size() >= 13 && !cells.get(3).text().isBlank()) return true;
+            } else if (columns.courseName >= 0 && columns.score >= 0
+                    && cells.size() > Math.max(columns.courseName, columns.score)
+                    && !cells.get(columns.courseName).text().isBlank()) return true;
+        }
+        return false;
     }
 
-    /** 新版强智成绩接口返回 {code:0,data:[...],count:n} JSON，而不是 HTML 表格。 */
-    public boolean supportsJson(String body) {
-        if (body == null || body.isBlank()) return false;
+    /** 一页的原始行数用于检查分页完整性，课程合并去重发生在整批读取成功之后。 */
+    public record GradePage(int total, int rawSize, List<GradeVO> grades) {}
+
+    private JSONObject gradeResponse(String body) {
+        if (body == null || body.isBlank()) return null;
         try {
             JSONObject root = JSON.parseObject(body.trim());
-            Object rawData = root == null ? null : root.get("data");
             return root != null && Integer.valueOf(0).equals(root.getInteger("code"))
-                    && rawData instanceof JSONArray;
-        } catch (Exception ignored) {
-            return false;
+                    && root.get("data") instanceof JSONArray ? root : null;
+        } catch (RuntimeException ignored) {
+            return null;
         }
     }
 
-    /** 解析新版 cjcx_list JSON，字段名以当前教务页面实际返回为准。 */
+    public boolean supportsJson(String body) {
+        return gradeResponse(body) != null;
+    }
+
     public List<GradeVO> parseJson(String body) {
-        if (!supportsJson(body)) return List.of();
-        JSONObject root = JSON.parseObject(body.trim());
+        GradePage page = gradePage(body);
+        return page == null ? List.of() : page.grades();
+    }
+
+    public GradePage gradePage(String body) {
+        JSONObject root = gradeResponse(body);
+        if (root == null) return null;
         JSONArray data = root.getJSONArray("data");
         List<GradeVO> list = new ArrayList<>();
         for (Object item : data) {
@@ -69,14 +95,19 @@ public class GradeParser {
             g.setCourseNature(text(row, "kcxzmc", "courseNature"));
             list.add(g);
         }
-        return list;
+        return new GradePage(totalCount(root), data.size(), list);
     }
 
-    /** 新版接口分页总数；接口可能不返回 count，调用方按空页结束。 */
     public int jsonCount(String body) {
-        if (!supportsJson(body)) return -1;
-        Integer count = JSON.parseObject(body.trim()).getInteger("count");
-        return count == null ? -1 : Math.max(0, count);
+        JSONObject root = gradeResponse(body);
+        return root == null ? -1 : totalCount(root);
+    }
+
+    private static int totalCount(JSONObject root) {
+        if (root.get("count") == null) return -1;
+        int total = Integer.parseInt(root.getString("count"));
+        if (total < 0) throw new IllegalArgumentException("成绩总数无效");
+        return total;
     }
 
     private static String text(JSONObject row, String... keys) {
@@ -104,7 +135,9 @@ public class GradeParser {
 
     private List<GradeVO> parseMappedRows(Element table, Header header, String fallbackTerm) {
         List<GradeVO> list = new ArrayList<>();
+        Element headerRow = findHeaderRow(table);
         for (Element tr : table.select("tr")) {
+            if (tr == headerRow) continue;
             Elements tds = tr.select("td");
             if (tds.size() <= Math.max(header.courseName, header.score)) continue;
             List<String> row = new ArrayList<>(tds.size());

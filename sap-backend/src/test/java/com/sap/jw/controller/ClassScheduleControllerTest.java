@@ -84,4 +84,60 @@ class ClassScheduleControllerTest {
             verifyNoInteractions(scheduleService);
         }
     }
+
+    @Test
+    void publicLookupsCheckAccessAndForwardAllClassFilters() {
+        var terms = List.<Map<String, Object>>of(Map.of("value", "T"));
+        var classes = List.<Map<String, Object>>of(Map.of("className", "A"));
+        var schedule = Map.<String, Object>of("term", "T");
+        when(scheduleService.terms()).thenReturn(terms);
+        when(scheduleService.classes("T", "C", "M", "G")).thenReturn(classes);
+        when(scheduleService.schedule("T", "C", "M", "G", "A")).thenReturn(schedule);
+        try (var auth = mockStatic(StpUtil.class)) {
+            auth.when(StpUtil::getLoginIdAsLong).thenReturn(10L);
+            assertSame(terms, controller.terms().getData());
+            assertSame(classes, controller.classes("T", "C", "M", "G").getData());
+            assertSame(schedule, controller.schedule("T", "C", "M", "G", "A").getData());
+            verify(accessService, times(3)).requireBasicAccess(10L);
+        }
+    }
+
+    @Test
+    void adminReadsCurrentBatchHistoryAndProgress() {
+        when(tasks.activeBatchId()).thenReturn("batch");
+        when(scheduleService.terms()).thenReturn(List.of());
+        try (var auth = mockStatic(StpUtil.class)) {
+            auth.when(StpUtil::getLoginIdAsLong).thenReturn(10L);
+            assertEquals(Map.of("terms", List.of(), "activeBatchId", "batch"), controller.admin().getData());
+            controller.logs(15);
+            controller.pullProgress("batch");
+            controller.batches(1, 10, "SUCCESS", "term");
+            controller.history("batch", 2, 5);
+            verify(scheduleService).logs(15);
+            verify(tasks).progress("batch", 10L);
+            verify(scheduleService).batches(1, 10, "SUCCESS", "term");
+            verify(scheduleService).history("batch", 2, 5);
+        }
+    }
+
+    @Test
+    void defaultSelectionAndFollowupsUseTheOperator() {
+        try (var auth = mockStatic(StpUtil.class)) {
+            auth.when(StpUtil::getLoginIdAsLong).thenReturn(10L);
+            auth.when(StpUtil::getRoleList).thenReturn(List.of("2"));
+            when(scheduleService.scheduleConfig()).thenReturn(Map.of("ownerUserId", 20L));
+            controller.pull(null);
+            verify(tasks).start(20L, 10L, null, null, null, null);
+            assertThrows(BusinessException.class, () -> controller.pull(Map.of("password", "fixture")));
+            controller.pull(Map.of("ownerUserId", "invalid", "account", " demo ", "password", "fixture", "term", "T"));
+            verify(tasks).start(10L, 10L, "demo", "fixture", "T", null);
+            var dto = new com.sap.jw.dto.JwCaptchaDTO();
+            dto.setChallengeId("fixture-id");
+            dto.setCode("fixture-code");
+            controller.pullMfa(dto);
+            controller.resendPullMfa(dto);
+            verify(tasks).resume(10L, "fixture-id", "fixture-code");
+            verify(tasks).resend(10L, "fixture-id");
+        }
+    }
 }

@@ -215,6 +215,143 @@ class JwEvaluationServiceTest {
         verify(session, times(1)).postJson(anyString(), any());
     }
 
+    @Test
+    void mixedFormUsesOptionScoresAndKeepsAnswerOrder() {
+        var single = choice(266L, "单选题");
+        var multi = choice(267L, "多选题");
+        var blank = baseQuestion(268L, 3, "填空题", "否", "否");
+        useQuestions(single, multi, blank);
+        var form = service.getForm(1L, "20250001", 9L, 7224880L);
+        assertEquals(10.0, form.getQuestions().getFirst().getMaxScore());
+        assertEquals(3, form.getQuestions().getFirst().getOptions().size());
+        var dto = submitDto("", BigDecimal.TEN);
+        dto.setAnswers(dto.getAnswers().subList(0, 3));
+        dto.getAnswers().getFirst().setOptionId(2L);
+        dto.getAnswers().get(1).setOptionIds(List.of(3L, 1L, 3L));
+        dto.getAnswers().getLast().setValues(List.of(" 课堂 ", "习题"));
+        when(session.postJson(anyString(), any())).thenReturn(success("保存成功"));
+        assertEquals("8", service.submit(1L, "20250001", dto).getScore());
+        var body = ArgumentCaptor.forClass(Object.class);
+        verify(session).postJson(anyString(), body.capture());
+        var answers = firstSubmission(body.getValue()).getJSONArray("evaluateResult");
+        assertEquals(2L, answers.getJSONObject(0).getLong("option_id"));
+        assertEquals("一般*满意", answers.getJSONObject(1).getString("index_title"));
+        assertEquals("课堂*习题", answers.getJSONObject(2).getString("index_title"));
+    }
+
+    @Test
+    void invalidChoiceMissingRequiredValueOrDuplicateIndexDoesNotSubmit() {
+        var dto = submitDto("", BigDecimal.ONE);
+        dto.setAnswers(dto.getAnswers().subList(0, 2));
+        var first = dto.getAnswers().getFirst();
+        var second = dto.getAnswers().getLast();
+        useQuestions(choice(266L,"单选题"), baseQuestion(267L, 2, "填空题", "否", "否"));
+        assertRejected(dto, "必填");
+        first.setOptionId(99L);
+        assertRejected(dto, "无效");
+        first.setOptionId(2L);
+        second.setValues(List.of("已填", " "));
+        assertRejected(dto, "必填");
+        second.setIndexId(266L);
+        assertRejected(dto, "重复");
+    }
+
+    @Test
+    void numericBoundariesAndLowestScoreRestrictionAreCheckedBeforeSubmission() {
+        var dto = submitDto("", BigDecimal.ZERO);
+        assertRejected(dto, "最低分");
+        var first = dto.getAnswers().getFirst();
+        for (var score : List.of("-0.01", "10.01", "1.001")) {
+            first.setScore(new BigDecimal(score));
+            assertRejected(dto, "第1题");
+        }
+        var question = baseQuestion(266L,1,"打分题","否","是");
+        question.put("score",10);
+        question.put("weight",1);
+        question.put("scoring_type",1);
+        useQuestions(question);
+        first.setScore(BigDecimal.ZERO);
+        assertRejected(dto, "正整数");
+        first.setScore(new BigDecimal("1.5"));
+        assertRejected(dto, "整数");
+        first.setScore(null);
+        assertRejected(dto, "必填");
+    }
+
+    @Test
+    void requiredNonScoringQuestionsNeedManualAnswers() {
+        useQuestions(choice(266L, "多选题"));
+        var result = service.autoEvaluate(1L,"20250001",9L,null,null).getFirst();
+        assertFalse(result.isSuccess());
+        assertFalse(result.isRetryable());
+        assertTrue(result.getMessage().contains("手动评价"));
+        verify(session, never()).postJson(anyString(),any());
+    }
+
+    @Test
+    void rankedChoicesRespectTheRestrictionOnHighestScore() {
+        useQuestions(choice(266L,"单选题"));
+        when(session.postJson(anyString(), any())).thenReturn(success("保存成功"));
+        var result = service.autoEvaluate(1L,"20250001",null,"6",null).getFirst();
+        assertEquals("8", result.getScore());
+        var body = ArgumentCaptor.forClass(Object.class);
+        verify(session).postJson(anyString(), body.capture());
+        assertEquals(2L, firstSubmission(body.getValue()).getJSONArray("evaluateResult")
+                .getJSONObject(0).getLong("option_id"));
+    }
+
+    @Test
+    void busyOrFinishedCoursesCannotBeResubmitted() {
+        for (int state : List.of(1, 2)) {
+            doAnswer(i -> courseResponse(state)).when(session)
+                    .post(org.mockito.ArgumentMatchers.endsWith("getXspjStudentCourses"), anyMap());
+            assertThrows(BusinessException.class, () -> service.getForm(1L,"20250001",9L,7224880L));
+            assertRejected(submitDto("", BigDecimal.ONE), state == 1 ? "重复" : "正在");
+            assertTrue(service.autoEvaluate(1L,"20250001",9L,null,null).isEmpty());
+        }
+    }
+
+    @Test
+    void overviewRetriesOnceAndKeepsEmptyRoundsDistinctFromUnavailableSource() {
+        org.mockito.Mockito.doThrow(new com.sap.jw.client.JwQualitySessionExpiredException("expired"))
+                .doReturn(success("暂无任务")).doReturn(null).when(session).post(anyString(),anyMap());
+        assertTrue(service.getOverview(1L,"20250001",null).getTasks().isEmpty());
+        verify(sessionManager).invalidate(1L,"20250001");
+        assertThrows(BusinessException.class, () -> service.getOverview(1L,"20250001",null));
+    }
+
+    @Test
+    void missingRoundCourseOrFormNeverResultsInAWrite() {
+        assertThrows(BusinessException.class, () -> service.getForm(1L,"20250001",null,1L));
+        assertThrows(BusinessException.class, () -> service.getForm(1L,"20250001",10L,1L));
+        assertThrows(BusinessException.class, () -> service.getForm(1L,"20250001",9L,1L));
+        assertThrows(BusinessException.class, () -> service.submit(1L,"20250001",null));
+        useQuestions();
+        assertThrows(BusinessException.class, () -> service.getForm(1L,"20250001",9L,7224880L));
+        verify(session, never()).postJson(anyString(),any());
+    }
+
+    private void assertRejected(EvalSubmitDTO dto, String detail) {
+        var error = assertThrows(BusinessException.class, () -> service.submit(1L,"20250001",dto));
+        assertTrue(error.getMessage().contains(detail), error::getMessage);
+        verify(session, never()).postJson(anyString(),any());
+    }
+
+    private JSONObject choice(long id, String type) {
+        var q = baseQuestion(id, (int)id - 265, type, "否", "单选题".equals(type) ? "是" : "否");
+        q.put("optionarr", List.of(
+                JSONObject.of("id", 3, "title", "一般", "score", 4),
+                JSONObject.of("id", 1, "title", "满意", "score", 10),
+                JSONObject.of("id", 2, "title", "良好", "score", 8)));
+        return q;
+    }
+
+    private void useQuestions(JSONObject... questions) {
+        var data = JSONObject.of("pageData", List.of(questions));
+        doAnswer(i -> ok(data, "查询成功")).when(session)
+                .post(org.mockito.ArgumentMatchers.endsWith("getXspjTindexSystem"), anyMap());
+    }
+
     private EvalSubmitDTO submitDto(String comment, BigDecimal score) {
         EvalSubmitDTO dto = new EvalSubmitDTO();
         dto.setTaskId(9L);
