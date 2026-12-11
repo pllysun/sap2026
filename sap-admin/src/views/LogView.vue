@@ -49,7 +49,7 @@ import { createActivityScale } from '../../../shared/activityIntensity.mjs'
 import { ref, onMounted, nextTick, onBeforeUnmount } from 'vue'
 import { getLogStats } from '../api'
 import request from '../utils/request'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/charts'
 import LogExplorer from './LogExplorer.vue'
 import LogExclusions from '../components/LogExclusions.vue'
 const filterRevision=ref(0)

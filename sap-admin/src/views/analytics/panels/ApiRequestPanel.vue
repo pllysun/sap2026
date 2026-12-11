@@ -42,7 +42,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/charts'
 import { getApiTop, getApiTrend, getApiDetail } from '../../../api'
 
 const props = defineProps({ days: { type: Number, default: 7 } })
