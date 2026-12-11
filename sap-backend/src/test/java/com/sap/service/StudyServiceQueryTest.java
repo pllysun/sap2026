@@ -25,7 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.util.ArrayList;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -132,7 +132,8 @@ class StudyServiceQueryTest extends BaseUnitTest {
                 activity(1, "2026", 2, 3, 1),
                 activity(2, "2026", 1, 1, 0)
         ));
-        when(studyMemberMapper.selectCount(any())).thenReturn(5L).thenReturn(2L);
+        when(studyMemberMapper.countCurrentMembers()).thenReturn(List.of(
+                new StudyMemberMapper.ActivityCount(1L, 5), new StudyMemberMapper.ActivityCount(2L, 2)));
 
         List<Map<String, Object>> result = service.listAllActivitiesWithStats();
 
@@ -157,19 +158,16 @@ class StudyServiceQueryTest extends BaseUnitTest {
         when(studyActivityMapper.selectById(1L)).thenReturn(a);
         // listLeaders 内部
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of());
-        // 各 selectCount：totalMembers + 每周期 memberCount
-        when(studyMemberMapper.selectCount(any())).thenReturn(4L, 4L, 3L);
-        // 每周期评分
-        when(studyScoreMapper.selectList(any()))
-                .thenReturn(List.of(score(1, 1, 50, 9, 8), score(1, 1, 51, 9, 6))) // week1 avg 7.0
-                .thenReturn(List.of()); // week2 无评分
+        when(studyMemberMapper.countByWeek(1L)).thenReturn(List.of(
+                new StudyMemberMapper.WeekCount(1, 3), new StudyMemberMapper.WeekCount(2, 4)));
+        when(studyScoreMapper.statsByWeek(1L)).thenReturn(List.of(new StudyScoreMapper.WeekStats(1, 2, 7.0)));
         // 每周期作业题目
         StudyMaterial hw = new StudyMaterial();
         hw.setTitle("作业一");
         hw.setFileUrl("u");
         hw.setFileName("f");
-        // 调用顺序：先 lastHw(取最大周, hw.week=null→按 currentWeek) → week1 → week2
-        when(studyMaterialMapper.selectOne(any())).thenReturn(hw, hw, null);
+        hw.setWeek(1);
+        when(studyMaterialMapper.selectList(any())).thenReturn(List.of(hw));
 
         Map<String, Object> detail = service.getActivityDetail(1L);
 
@@ -389,15 +387,9 @@ class StudyServiceQueryTest extends BaseUnitTest {
 
         // 用户自己的成绩：两周共 15 分
         List<StudyScore> myScores = List.of(score(1, 1, 50, 9, 8), score(1, 2, 50, 9, 7));
-        // 全活动成绩：用户50=15，用户51=20(排名更高)，用户52=10
-        List<StudyScore> allActivityScores = new ArrayList<>(myScores);
-        allActivityScores.add(score(1, 1, 51, 9, 10));
-        allActivityScores.add(score(1, 2, 51, 9, 10));
-        allActivityScores.add(score(1, 1, 52, 9, 10));
-
-        when(studyScoreMapper.selectList(any()))
-                .thenReturn(myScores)            // 用户在已加入活动中的成绩
-                .thenReturn(allActivityScores);  // 计算排名时查该活动全部成绩
+        when(studyScoreMapper.selectList(any())).thenReturn(myScores);
+        when(studyScoreMapper.personalRanks(Set.of(1L), 50L))
+                .thenReturn(List.of(new StudyScoreMapper.PersonalRank(1L, 2, 3)));
         when(cacheService.getUserName(9L)).thenReturn("负责人");
 
         Map<String, Object> result = service.getMyScores(50L);
@@ -415,13 +407,9 @@ class StudyServiceQueryTest extends BaseUnitTest {
 
     @Test
     void getRanking_sortsByTotalDescAndPaginates() {
-        // 三个用户：50=15, 51=20, 52=10
-        List<StudyScore> all = List.of(
-                score(1, 1, 50, 9, 8), score(1, 2, 50, 9, 7),
-                score(1, 1, 51, 9, 10), score(1, 2, 51, 9, 10),
-                score(1, 1, 52, 9, 10)
-        );
-        when(studyScoreMapper.selectList(any())).thenReturn(all);
+        when(studyScoreMapper.rankingPage(1L, 0, 2)).thenReturn(List.of(
+                new StudyScoreMapper.Standing(1L, 51L, 20, 1, 3),
+                new StudyScoreMapper.Standing(1L, 50L, 15, 2, 3)));
         when(cacheService.getUserName(anyLong())).thenReturn("U");
         when(cacheService.getStudentId(anyLong())).thenReturn("S");
 
@@ -439,12 +427,8 @@ class StudyServiceQueryTest extends BaseUnitTest {
 
     @Test
     void getRanking_secondPage_returnsRemainder() {
-        List<StudyScore> all = List.of(
-                score(1, 1, 50, 9, 8),
-                score(1, 1, 51, 9, 10),
-                score(1, 1, 52, 9, 5)
-        );
-        when(studyScoreMapper.selectList(any())).thenReturn(all);
+        when(studyScoreMapper.rankingPage(1L, 2, 2)).thenReturn(List.of(
+                new StudyScoreMapper.Standing(1L, 52L, 5, 3, 3)));
         when(cacheService.getUserName(anyLong())).thenReturn("U");
         when(cacheService.getStudentId(anyLong())).thenReturn("S");
 
@@ -458,7 +442,7 @@ class StudyServiceQueryTest extends BaseUnitTest {
 
     @Test
     void getRanking_empty_returnsZeroTotal() {
-        when(studyScoreMapper.selectList(any())).thenReturn(List.of());
+        when(studyScoreMapper.rankingPage(1L, 0, 20)).thenReturn(List.of());
         Map<String, Object> result = service.getRanking(1L, 1, 20);
         assertEquals(0, result.get("total"));
         @SuppressWarnings("unchecked")

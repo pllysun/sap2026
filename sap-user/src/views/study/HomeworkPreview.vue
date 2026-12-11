@@ -58,7 +58,8 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import UiIcon from '@/components/UiIcon.vue'
-import MarkdownViewer from '@/components/MarkdownViewer.vue'
+import { defineAsyncComponent } from 'vue'
+const MarkdownViewer = defineAsyncComponent(() => import('@/components/MarkdownViewer.vue'))
 import request from '@/utils/request'
 import { openStoredFile } from '@/utils/downloadFile'
 
