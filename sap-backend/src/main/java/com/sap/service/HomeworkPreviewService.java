@@ -65,7 +65,8 @@ public class HomeworkPreviewService {
             Long joined = studyMemberMapper.selectCount(
                     new LambdaQueryWrapper<StudyMember>()
                             .eq(StudyMember::getActivityId, activityId)
-                            .eq(StudyMember::getUserId, userId));
+                            .eq(StudyMember::getUserId, userId)
+                        .eq(StudyMember::getWeek, week));
             if (joined == null || joined == 0) {
                 throw new BusinessException(403, "请先加入学习小组");
             }
@@ -90,6 +91,11 @@ public class HomeworkPreviewService {
         }
 
         Map<String, Object> result = baseInfo(homework, activityId, week);
+        if (homework.getOjSetId() != null && (homework.getFileUrl() == null || homework.getFileUrl().isBlank())) {
+            result.put("previewable", false);
+            result.put("reason", "本周作业仅含 OJ 练习，请从学习小组进入题单");
+            return result;
+        }
         String format = detectFormat(homework.getFileName(), homework.getFileUrl());
         if (format == null) {
             result.put("previewable", false);

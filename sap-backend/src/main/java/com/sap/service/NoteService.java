@@ -47,13 +47,7 @@ public class NoteService {
         // 批量查作者名
         Set<Long> authorIds = page.getRecords().stream()
                 .map(Note::getAuthorId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, String> authorNameMap = new HashMap<>();
-        if (!authorIds.isEmpty()) {
-            for (Long aid : authorIds) {
-                User u = userMapper.selectById(aid);
-                authorNameMap.put(aid, u != null ? u.getName() : "未知");
-            }
-        }
+        Map<Long, User> authors = usersById(authorIds);
 
         Page<Map<String, Object>> result = new Page<>(current, size, page.getTotal());
         List<Map<String, Object>> records = new ArrayList<>();
@@ -61,7 +55,8 @@ public class NoteService {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", note.getId());
             item.put("title", note.getTitle());
-            item.put("authorName", authorNameMap.getOrDefault(note.getAuthorId(), "未知"));
+            User author = authors.get(note.getAuthorId());
+            item.put("authorName", author == null ? "未知" : author.getName());
             item.put("viewCount", note.getViewCount() != null ? note.getViewCount() : 0);
             item.put("downloadCount", note.getDownloadCount() != null ? note.getDownloadCount() : 0);
             item.put("createdAt", note.getCreatedAt());
@@ -269,10 +264,23 @@ public class NoteService {
                         .eq(NoteView::getNoteId, noteId)
                         .orderByDesc(NoteView::getLastViewAt)
         );
+        // 下载明细
+        List<NoteDownload> downloads = noteDownloadMapper.selectList(
+                new LambdaQueryWrapper<NoteDownload>()
+                        .eq(NoteDownload::getNoteId, noteId)
+                        .orderByDesc(NoteDownload::getLastDownloadAt)
+        );
+        // 浏览和下载可能来自同一成员，合并取用户信息后按原来的时间顺序组装。
+        Set<Long> ids = new HashSet<>();
+        views.forEach(view -> ids.add(view.getUserId()));
+        downloads.forEach(download -> ids.add(download.getUserId()));
+        ids.remove(null);
+        Map<Long, User> users = usersById(ids);
+
         List<Map<String, Object>> viewList = new ArrayList<>();
         for (NoteView v : views) {
             Map<String, Object> vm = new LinkedHashMap<>();
-            User u = userMapper.selectById(v.getUserId());
+            User u = users.get(v.getUserId());
             vm.put("userName", u != null ? u.getName() : "未知");
             vm.put("studentId", u != null ? u.getStudentId() : "");
             vm.put("viewCount", v.getViewCount());
@@ -281,16 +289,10 @@ public class NoteService {
         }
         result.put("views", viewList);
 
-        // 下载明细
-        List<NoteDownload> downloads = noteDownloadMapper.selectList(
-                new LambdaQueryWrapper<NoteDownload>()
-                        .eq(NoteDownload::getNoteId, noteId)
-                        .orderByDesc(NoteDownload::getLastDownloadAt)
-        );
         List<Map<String, Object>> downloadList = new ArrayList<>();
         for (NoteDownload d : downloads) {
             Map<String, Object> dm = new LinkedHashMap<>();
-            User u = userMapper.selectById(d.getUserId());
+            User u = users.get(d.getUserId());
             dm.put("userName", u != null ? u.getName() : "未知");
             dm.put("studentId", u != null ? u.getStudentId() : "");
             dm.put("downloadCount", d.getDownloadCount());
@@ -324,6 +326,14 @@ public class NoteService {
                 .findFirst()
                 .orElse("无标题");
         return firstLine.length() > 20 ? firstLine.substring(0, 20) : firstLine;
+    }
+
+    private Map<Long, User> usersById(Set<Long> ids) {
+        Map<Long, User> result = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (User user : userMapper.selectBatchIds(ids)) result.put(user.getId(), user);
+        }
+        return result;
     }
 
     /**

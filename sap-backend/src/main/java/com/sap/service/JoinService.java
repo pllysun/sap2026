@@ -57,7 +57,7 @@ public class JoinService {
         String grade = currentGrade();
         List<JoinManager> managers = joinManagerMapper.selectList(
                 new LambdaQueryWrapper<JoinManager>().eq(JoinManager::getGrade, grade));
-        long available = managers.stream().filter(this::isAvailableManager).count();
+        long available = availableManagers(managers).size();
         List<String> issues = new ArrayList<>();
         if (available == 0) issues.add("请先设置有效负责人，并上传至少一种收款码、完善联系 QQ");
         BigDecimal fee = null;
@@ -88,6 +88,7 @@ public class JoinService {
                 new LambdaQueryWrapper<JoinManager>().eq(JoinManager::getGrade, grade)
         );
 
+        Map<Long, User> users = usersById(managers.stream().map(JoinManager::getUserId).toList());
         return managers.stream().map(m -> {
             Map<String, Object> map = new HashMap<>();
             map.put("id", m.getId());
@@ -96,7 +97,7 @@ public class JoinService {
             map.put("wechatQr", m.getWechatQr());
             map.put("createdAt", m.getCreatedAt());
             // 查用户信息
-            User user = userMapper.selectById(m.getUserId());
+            User user = users.get(m.getUserId());
             if (user != null) {
                 map.put("name", user.getName());
                 map.put("qq", user.getQq());
@@ -127,24 +128,14 @@ public class JoinService {
                         .in(Term::getPositionId, adminPosIds)
         );
 
-        // 3. 去重后添加为负责人
-        Set<Long> addedUsers = new HashSet<>();
-        for (Term term : terms) {
-            if (addedUsers.contains(term.getUserId())) continue;
-            // 检查是否已是负责人
-            JoinManager existing = joinManagerMapper.selectOne(
-                    new LambdaQueryWrapper<JoinManager>()
-                            .eq(JoinManager::getUserId, term.getUserId())
-                            .eq(JoinManager::getGrade, grade)
-            );
-            if (existing == null) {
-                JoinManager jm = new JoinManager();
-                jm.setUserId(term.getUserId());
-                jm.setGrade(grade);
-                joinManagerMapper.insert(jm);
-            }
-            addedUsers.add(term.getUserId());
-        }
+        Set<Long> newUserIds = terms.stream().map(Term::getUserId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (newUserIds.isEmpty()) return;
+        joinManagerMapper.selectList(new LambdaQueryWrapper<JoinManager>()
+                        .select(JoinManager::getUserId)
+                        .eq(JoinManager::getGrade, grade))
+                .forEach(m -> newUserIds.remove(m.getUserId()));
+        if (!newUserIds.isEmpty()) joinManagerMapper.insertManagers(newUserIds, grade);
     }
 
     public void addManager(Long userId) {
@@ -242,24 +233,17 @@ public class JoinService {
                                 .or()
                                 .isNotNull(JoinManager::getWechatQr).ne(JoinManager::getWechatQr, ""))
         );
-        managers = managers.stream().filter(this::isAvailableManager).collect(Collectors.toList());
+        managers = availableManagers(managers);
         if (managers.isEmpty()) throw new BusinessException("暂无可用负责人，请稍后再试");
 
-        // 统计每个负责人被分配的次数，选最少的
-        Map<Long, Long> assignCounts = new HashMap<>();
-        for (JoinManager m : managers) {
-            Long count = joinApplicationMapper.selectCount(
-                    new LambdaQueryWrapper<JoinApplication>()
-                            .eq(JoinApplication::getManagerId, m.getUserId())
-                            .ne(JoinApplication::getStatus, 2)
-            );
-            assignCounts.put(m.getUserId(), count);
-        }
-        // 找到分配最少的
-        Long minCount = Collections.min(assignCounts.values());
+        // 一次聚合未办结申请。没有记录的负责人负载为零，同负载时仍随机分配。
+        List<Long> managerIds = managers.stream().map(JoinManager::getUserId).toList();
+        Map<Long, Long> assignCounts = joinApplicationMapper.pendingCounts(managerIds).stream()
+                .collect(Collectors.toMap(JoinApplicationMapper.ManagerCount::managerId,
+                        JoinApplicationMapper.ManagerCount::pendingCount));
+        long minCount = managerIds.stream().mapToLong(id -> assignCounts.getOrDefault(id, 0L)).min().orElse(0L);
         List<JoinManager> candidates = managers.stream()
-                .filter(m -> assignCounts.get(m.getUserId()).equals(minCount))
-                .collect(Collectors.toList());
+                .filter(m -> assignCounts.getOrDefault(m.getUserId(), 0L) == minCount).toList();
         // 随机选一个
         JoinManager selected = candidates.get(new Random().nextInt(candidates.size()));
 
@@ -306,7 +290,7 @@ public class JoinService {
                                 .or()
                                 .isNotNull(JoinManager::getWechatQr).ne(JoinManager::getWechatQr, ""))
         );
-        managers = managers.stream().filter(this::isAvailableManager).collect(Collectors.toList());
+        managers = availableManagers(managers);
         if (managers.isEmpty()) throw new BusinessException("暂无其他可用负责人");
 
         JoinManager selected = managers.get(new Random().nextInt(managers.size()));
@@ -373,7 +357,37 @@ public class JoinService {
         wrapper.orderByDesc(JoinApplication::getCreatedAt);
 
         List<JoinApplication> list = joinApplicationMapper.selectList(wrapper);
-        return list.stream().map(this::getApplicationDetailWithUser).collect(Collectors.toList());
+        if (list.isEmpty()) return List.of();
+
+        // 仅旧申请需要读取当前配置，正常读取时保留申请当年的届别与会费。
+        String fallbackGrade = list.stream().anyMatch(a -> !hasText(a.getGrade())) ? currentGrade() : null;
+        BigDecimal fallbackFee = list.stream().anyMatch(a -> a.getMembershipFee() == null) ? membershipFee() : null;
+        Set<Long> managerIds = list.stream().map(JoinApplication::getManagerId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> ids = new HashSet<>(managerIds);
+        list.forEach(a -> ids.add(a.getUserId()));
+        Map<Long, User> users = usersById(ids);
+        record ManagerKey(Long userId, String grade) {}
+        Map<ManagerKey, JoinManager> managers = new HashMap<>();
+        if (!managerIds.isEmpty()) {
+            Set<String> grades = list.stream().map(a -> hasText(a.getGrade()) ? a.getGrade() : fallbackGrade)
+                    .collect(Collectors.toSet());
+            joinManagerMapper.selectList(new LambdaQueryWrapper<JoinManager>()
+                            .in(JoinManager::getUserId, managerIds).in(JoinManager::getGrade, grades))
+                    .forEach(m -> managers.put(new ManagerKey(m.getUserId(), m.getGrade()), m));
+        }
+        return list.stream().map(app -> {
+            String grade = hasText(app.getGrade()) ? app.getGrade() : fallbackGrade;
+            BigDecimal fee = app.getMembershipFee() == null ? fallbackFee : app.getMembershipFee();
+            Map<String, Object> detail = applicationDetail(app, grade, fee, users.get(app.getManagerId()),
+                    managers.get(new ManagerKey(app.getManagerId(), grade)));
+            User applicant = users.get(app.getUserId());
+            if (applicant != null) {
+                detail.put("userName", applicant.getName());
+                detail.put("studentId", applicant.getStudentId());
+                detail.put("userQq", applicant.getQq());
+            }
+            return detail;
+        }).toList();
     }
 
     /**
@@ -525,36 +539,38 @@ public class JoinService {
     }
 
     private Map<String, Object> getApplicationDetail(JoinApplication app) {
+        String grade = applicationGrade(app);
+        Long managerId = app.getManagerId();
+        User manager = managerId == null ? null : userMapper.selectById(managerId);
+        JoinManager jm = managerId == null ? null : joinManagerMapper.selectOne(
+                new LambdaQueryWrapper<JoinManager>()
+                        .eq(JoinManager::getUserId, managerId)
+                        .eq(JoinManager::getGrade, grade)
+                        .last("LIMIT 1"));
+        return applicationDetail(app, grade, applicationFee(app), manager, jm);
+    }
+
+    private Map<String, Object> applicationDetail(JoinApplication app, String grade, BigDecimal fee,
+                                                   User manager, JoinManager jm) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", app.getId());
         map.put("status", app.getStatus());
         map.put("paymentCode", app.getPaymentCode());
-        map.put("grade", applicationGrade(app));
-        map.put("membershipFee", applicationFee(app));
+        map.put("grade", grade);
+        map.put("membershipFee", fee);
         map.put("reviewNote", app.getReviewNote());
         map.put("assignedAt", app.getAssignedAt());
         map.put("submittedAt", app.getSubmittedAt());
         map.put("approvedAt", app.getApprovedAt());
         map.put("createdAt", app.getCreatedAt());
 
-        // 负责人信息
-        if (app.getManagerId() != null) {
-            User manager = userMapper.selectById(app.getManagerId());
-            String grade = applicationGrade(app);
-            JoinManager jm = joinManagerMapper.selectOne(
-                    new LambdaQueryWrapper<JoinManager>()
-                            .eq(JoinManager::getUserId, app.getManagerId())
-                            .eq(JoinManager::getGrade, grade)
-                            .last("LIMIT 1")
-            );
-            if (manager != null) {
-                map.put("managerName", manager.getName());
-                map.put("managerQq", manager.getQq());
-            }
-            if (jm != null) {
-                map.put("alipayQr", jm.getAlipayQr());
-                map.put("wechatQr", jm.getWechatQr());
-            }
+        if (manager != null) {
+            map.put("managerName", manager.getName());
+            map.put("managerQq", manager.getQq());
+        }
+        if (jm != null) {
+            map.put("alipayQr", jm.getAlipayQr());
+            map.put("wechatQr", jm.getWechatQr());
         }
 
         // 是否可刷新（超过24h且状态为0）
@@ -563,18 +579,6 @@ public class JoinService {
         map.put("canRefresh", canRefresh);
         map.put("managerId", app.getManagerId());
 
-        return map;
-    }
-
-    private Map<String, Object> getApplicationDetailWithUser(JoinApplication app) {
-        Map<String, Object> map = getApplicationDetail(app);
-        // 申请人信息
-        User applicant = userMapper.selectById(app.getUserId());
-        if (applicant != null) {
-            map.put("userName", applicant.getName());
-            map.put("studentId", applicant.getStudentId());
-            map.put("userQq", applicant.getQq());
-        }
         return map;
     }
 
@@ -606,11 +610,28 @@ public class JoinService {
                 .in(UserRole::getRoleCode, 1, 2)) > 0;
     }
 
-    private boolean isAvailableManager(JoinManager manager) {
-        if (!hasText(manager.getAlipayQr()) && !hasText(manager.getWechatQr())) return false;
-        User user = userMapper.selectById(manager.getUserId());
-        return user != null && Integer.valueOf(1).equals(user.getStatus()) && hasText(user.getQq())
-                && user.getQq().matches("[1-9][0-9]{4,14}") && isManagementUser(manager.getUserId());
+    private Map<Long, User> usersById(Collection<Long> ids) {
+        if (ids.isEmpty()) return Collections.emptyMap();
+        return userMapper.selectList(new LambdaQueryWrapper<User>()
+                        .select(User::getId, User::getName, User::getStudentId, User::getQq, User::getStatus)
+                        .in(User::getId, ids))
+                .stream().collect(Collectors.toMap(User::getId, u -> u));
+    }
+
+    private List<JoinManager> availableManagers(List<JoinManager> managers) {
+        List<JoinManager> candidates = managers.stream()
+                .filter(m -> hasText(m.getAlipayQr()) || hasText(m.getWechatQr())).toList();
+        if (candidates.isEmpty()) return List.of();
+        List<Long> ids = candidates.stream().map(JoinManager::getUserId).toList();
+        Map<Long, User> users = usersById(ids);
+        Set<Long> management = userRoleMapper.selectList(new LambdaQueryWrapper<UserRole>()
+                        .select(UserRole::getUserId).in(UserRole::getRoleCode, 1, 2).in(UserRole::getUserId, ids))
+                .stream().map(UserRole::getUserId).collect(Collectors.toSet());
+        return candidates.stream().filter(m -> {
+            User user = users.get(m.getUserId());
+            return user != null && Integer.valueOf(1).equals(user.getStatus()) && hasText(user.getQq())
+                    && user.getQq().matches("[1-9][0-9]{4,14}") && management.contains(m.getUserId());
+        }).toList();
     }
 
     private boolean hasText(String value) { return value != null && !value.isBlank(); }

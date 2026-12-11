@@ -30,7 +30,9 @@ final class OjSolutionContent {
         for(String mode:pack.getModes()){
             var codes=d.getCodes().get(mode);if(codes==null||!codes.keySet().equals(LANGUAGES))fail("每种做题模式必须包含五语言代码");
             for(String language:LANGUAGES){
-                String code=codes.get(language),reference=pack.getReferences().get(language).get(mode);
+                var references=pack.getReferences().get(language);
+                if(references==null)fail("题目缺少已验证的参考实现："+language);
+                String code=codes.get(language),reference=references.get(mode);
                 if(!text(code,60000))fail("题解代码缺失或过长："+language);
                 if(!equivalent(reference,code,language))fail("题解代码须保持已验证参考实现的逻辑："+language+" / "+mode);
                 if(!code.contains("python".equals(language)?"#":"//")&&!code.contains("/*"))fail("题解代码必须包含说明注释："+language);

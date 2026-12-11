@@ -69,4 +69,14 @@ class OjProblemSetPrivacyTest {
         assertFalse(service.detail(1L,10L,false).toString().contains("PRIVATE_TITLE"));assertTrue(service.detail(1L,10L,true).toString().contains("PRIVATE_TITLE"));
         assertEquals(403,assertThrows(BusinessException.class,()->service.problem(1L,9L,10L)).getCode());verify(items,never()).selectById(any());
     }
+
+    @Test
+    void inactiveProfilesCannotReadPublicProblemSets() {
+        var disabled = new User();
+        disabled.setId(10L);
+        disabled.setStatus(0);
+        when(users.selectById(10L)).thenReturn(disabled);
+        assertEquals(403,assertThrows(BusinessException.class,() -> service.detail(1L,10L,false)).getCode());
+        verifyNoInteractions(participants,items,submissions);
+    }
 }

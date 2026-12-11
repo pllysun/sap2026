@@ -98,4 +98,70 @@ class OjSolutionTest {
         for(String fragment:List.of("<script>alert(1)</script>","<image href=\"https://example.com/x\"/>","<foreignObject/>","<rect onclick=\"alert(1)\"/>","<rect style=\"background:url(https://example.com)\"/>","<rect fill=\"url(https://example.com)\"/>"))assertThrows(BusinessException.class,()->OjSolutionContent.validateSvg("<svg viewBox=\"0 0 10 10\">"+fragment+"</svg>"));
         assertThrows(BusinessException.class,()->OjSolutionContent.validateSvg("<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><svg viewBox=\"0 0 10 10\">&x;</svg>"));
     }
+
+    @Test
+    void batchUpdatesExistingEditorialAndReportsMissingProblems() {
+        var stored = new OjSolution();
+        stored.setId(5L);
+        when(solutions.selectOne(any())).thenReturn(stored);
+        var diagram = new ProblemSolutionDocument.Diagram();
+        diagram.setCaption("解释过程");
+        diagram.setSvg("<svg viewBox=\"0 0 20 20\"><rect width=\"10\" height=\"10\"/></svg>");
+        doc.getSections().getFirst().setDiagram(diagram);
+        assertEquals(1,service.importDocuments(List.of(doc)).get("count"));
+        verify(solutions).updateById(stored);
+        assertTrue(stored.getDocumentJson().contains("解释过程"));
+        when(problems.selectOne(any())).thenReturn(null);
+        assertEquals(404,assertThrows(BusinessException.class,() -> service.importDocuments(List.of(doc))).getCode());
+        assertEquals(404,assertThrows(BusinessException.class,() -> service.save(1L,doc)).getCode());
+    }
+
+    @Test
+    void missingEditorialAndOverlappingContestWindowsHaveDistinctStates() {
+        assertEquals("MISSING",service.library(1L,7L).get("state"));
+        var other = new OjProblemSet();
+        other.setId(5L);
+        other.setStatus("PUBLISHED");
+        other.setMode("CONTEST");
+        other.setEndsAt(5000L);
+        var link = new OjProblemSetItem();
+        link.setProblemSetId(5L);
+        when(items.selectList(any())).thenReturn(List.of(item,link));
+        when(sets.selectBatchIds(any())).thenReturn(List.of(contest,other));
+        assertEquals(5000L,service.library(1L,7L).get("unlocksAt"));
+        other.setEndsAt(null);
+        assertEquals(0L,service.library(1L,7L).get("unlocksAt"));
+    }
+
+    @Test
+    void annotatedLiteralsAndDiagramsMustRemainWellFormed() {
+        var rust = "let x='\\n';";
+        assertTrue(OjSolutionContent.equivalent(rust,"// 换行\n"+rust,"rust"));
+        assertFalse(OjSolutionContent.equivalent(rust,"let x='\\t';","rust"));
+        var multiline = "s = \"\"\"line\n# text\"\"\"";
+        assertTrue(OjSolutionContent.equivalent(multiline,"# 文本\n"+multiline,"python"));
+        assertFalse(OjSolutionContent.equivalent("x=1;","x=1; /*","java"));
+        assertThrows(BusinessException.class,() -> OjSolutionContent.validateSvg("<svg><text></svg>"));
+        var section = doc.getSections().getFirst();
+        section.setDiagram(new ProblemSolutionDocument.Diagram());
+        assertThrows(BusinessException.class,() -> service.save(1L,doc));
+        section.setDiagram(null);
+        doc.getCodes().get("STDIO").put("java",program("java"));
+        assertThrows(BusinessException.class,() -> service.save(1L,doc));
+        doc.getCodes().get("STDIO").put("java","// 另一个答案\n"+program("java").replace("0","1"));
+        assertThrows(BusinessException.class,() -> service.save(1L,doc));
+    }
+
+    @Test
+    void invalidSectionsOrMissingReferenceLanguageFailAsBusinessErrors() {
+        var first = doc.getSections().getFirst();
+        first.setTitle("不匹配");
+        assertThrows(BusinessException.class,() -> OjSolutionContent.validate(doc,pack));
+        first.setTitle(OjSolutionContent.TITLES.getFirst());
+        first.setMarkdown(" ");
+        assertThrows(BusinessException.class,() -> OjSolutionContent.validate(doc,pack));
+        first.setMarkdown("说明");
+        pack.getReferences().remove("rust");
+        assertEquals(400,assertThrows(BusinessException.class,() -> OjSolutionContent.validate(doc,pack)).getCode());
+    }
 }

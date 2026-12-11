@@ -36,6 +36,7 @@ class JoinWorkflowPersistenceTest {
     private JdbcTemplate db;
     private JoinService service;
     private BillService bills;
+    private CacheService cache;
     private EmailBusinessHooks mail;
 
     @BeforeEach void prepare() throws Exception {
@@ -81,7 +82,7 @@ class JoinWorkflowPersistenceTest {
         ReflectionTestUtils.setField(target, "positionMapper", sql.getMapper(PositionMapper.class));
         ReflectionTestUtils.setField(target, "settingService", settings);
         ReflectionTestUtils.setField(target, "billService", bills);
-        var cache = mock(CacheService.class);
+        cache = mock(CacheService.class);
         when(cache.getAdminPositions()).thenReturn(List.of());
         ReflectionTestUtils.setField(target, "cacheService", cache);
         mail = mock(EmailBusinessHooks.class);
@@ -222,5 +223,38 @@ class JoinWorkflowPersistenceTest {
             var a = pool.submit(call); var b = pool.submit(call); start.countDown();
             return List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS));
         } finally { pool.shutdownNow(); }
+    }
+
+    @Test void applicationListRetainsYearSpecificPaymentCodesAndAssignmentUsesActualLoads() {
+        db.update("INSERT INTO join_manager(user_id,grade,wechat_qr) VALUES(11,'2026','second'),(10,'2025','last-year')");
+        db.update("""
+                INSERT INTO join_application (user_id,manager_id,grade,membership_fee,status)
+                VALUES (9,10,'2025',20.00,1),(9,11,'2026',30.00,2)
+                """);
+        start();
+        var current = service.getMyApplication(1L);
+        assertEquals(11L, current.get("managerId"));
+        assertEquals("second", current.get("wechatQr"));
+        var older = service.listApplications(1, true, 10L);
+        assertEquals(1, older.size());
+        assertEquals("last-year", older.getFirst().get("wechatQr"));
+        assertEquals("测试9", older.getFirst().get("userName"));
+        assertEquals("测试10", older.getFirst().get("managerName"));
+        assertEquals(new BigDecimal("20.00"), older.getFirst().get("membershipFee"));
+        assertEquals(2, service.listManagers().size());
+    }
+
+    @Test void initialManagersAreInsertedOnceAndOnlyForTheCurrentGrade() {
+        Position position = new Position();
+        position.setId(2);
+        when(cache.getAdminPositions()).thenReturn(List.of(position));
+        db.update("""
+                INSERT INTO sys_term(user_id, grade, position_id) VALUES
+                (10,'2026',2),(11,'2026',2),(11,'2026',2),(9,'2025',2),(1,'2026',3)
+                """);
+        service.initManagers();
+        service.initManagers();
+        assertEquals(List.of(10L, 11L), db.queryForList("SELECT user_id FROM join_manager ORDER BY user_id", Long.class));
+        assertEquals(1L, service.getReadiness().get("readyManagerCount"));
     }
 }

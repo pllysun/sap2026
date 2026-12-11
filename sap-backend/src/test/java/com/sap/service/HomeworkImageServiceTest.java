@@ -146,4 +146,85 @@ class HomeworkImageServiceTest extends BaseUnitTest {
         row.setFileName("homework.md");
         return row;
     }
+
+    @Test
+    void invalidRequestsAndNonMarkdownInputsDoNotReadStorage() {
+        assertThrows(com.sap.common.BusinessException.class,() -> service.localizeExisting(null,1));
+        assertThrows(com.sap.common.BusinessException.class,() -> service.localizeExisting(15L,0));
+        for (String url : List.of("bad url","urn:document","https://example.test/a.pdf")) {
+            assertNull(service.localizeAdminHomework(15L,2,url,null).fileUrl());
+        }
+        assertNull(service.localizeAdminHomework(15L,-1,DOCUMENT,"a.md").fileUrl());
+        verifyNoInteractions(fetcher,cosService,materialMapper,studyService);
+    }
+
+    @Test
+    void inputEncodingsAreRewrittenToUtf8AndOriginalTextIsPreserved() throws Exception {
+        String source = "作业\r\n![图](https://old.example:443/a.png)";
+        var encodings = List.of(StandardCharsets.UTF_8,StandardCharsets.UTF_16LE,StandardCharsets.UTF_16BE,
+                java.nio.charset.Charset.forName("GB18030"));
+        when(fetcher.fetch(anyString(),anyLong())).thenReturn(new HomeworkImageFetcher.ImageData(new byte[]{1},"png","image/png"));
+        when(cosService.putObject(any(),startsWith("homework-images/"),anyString(),anyString())).thenReturn("https://cdn.test/a.png");
+        when(cosService.putObject(any(),startsWith("uploads/"),anyString(),isNull())).thenReturn("https://cdn.test/a.md");
+        for (var charset : encodings) {
+            String text = charset.name().startsWith("UTF") ? "\ufeff"+source : source;
+            when(cosService.readUploadObject(eq(DOCUMENT),anyLong())).thenReturn(text.getBytes(charset));
+            var result = service.localizeAdminHomework(15L,1,DOCUMENT,null);
+            assertEquals("https://cdn.test/a.md",result.fileUrl());
+        }
+        var contents = ArgumentCaptor.forClass(byte[].class);
+        verify(cosService,times(4)).putObject(contents.capture(),startsWith("uploads/"),anyString(),isNull());
+        for (var body : contents.getAllValues()) {
+            assertEquals("作业\n![图](https://cdn.test/a.png)",new String(body,StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void uniqueImageLimitAndDocumentStorageFailureLeaveOriginalInPlace() throws Exception {
+        var text = new StringBuilder();
+        for (int i=1; i<=31; i++) text.append("![x](https://old.example/").append(i).append(".png)\n");
+        when(cosService.readUploadObject(eq(DOCUMENT),anyLong())).thenReturn(text.toString().getBytes(StandardCharsets.UTF_8));
+        when(fetcher.fetch(anyString(),anyLong())).thenReturn(new HomeworkImageFetcher.ImageData(new byte[]{1},"png","image/png"));
+        when(cosService.putObject(any(),startsWith("homework-images/"),anyString(),anyString())).thenReturn("https://cdn.test/a.png");
+        when(cosService.putObject(any(),startsWith("uploads/"),anyString(),isNull())).thenThrow(new IllegalStateException("full"));
+        var result = service.localizeAdminHomework(15L,1,DOCUMENT,"a.markdown");
+        assertNull(result.fileUrl());
+        assertEquals(1,result.imagesCopied());
+        assertEquals(1,result.imagesFailed());
+        verify(fetcher,times(30)).fetch(anyString(),anyLong());
+        verify(fetcher,never()).fetch(eq("https://old.example/31.png"),anyLong());
+    }
+
+    @Test
+    void migrationReportsStaleAndUnchangedWithoutReplacingNewerData() throws Exception {
+        var stale = row(1L,1,DOCUMENT);
+        var unchanged = row(2L,1,"https://dl.csuftsap.top/uploads/plain.md");
+        var pdf = row(3L,1,"https://dl.csuftsap.top/uploads/plain.pdf");
+        pdf.setFileName("plain.pdf");
+        when(materialMapper.selectList(any())).thenReturn(List.of(stale,unchanged,pdf));
+        when(cosService.readUploadObject(eq(DOCUMENT),anyLong())).thenReturn("![x](https://old.example/a.png)".getBytes(StandardCharsets.UTF_8));
+        when(cosService.readUploadObject(eq(unchanged.getFileUrl()),anyLong())).thenReturn(new byte[0]);
+        when(fetcher.fetch(anyString(),anyLong())).thenReturn(new HomeworkImageFetcher.ImageData(new byte[]{1},"png","image/png"));
+        when(cosService.putObject(any(),anyString(),anyString(),nullable(String.class)))
+                .thenAnswer(call -> "https://cdn.test/" + call.getArgument(1));
+        var response = service.localizeExisting(15L,null);
+        assertEquals(0,response.get("changed"));
+        assertEquals(2,response.get("processed"));
+        var rows = (List<?>)response.get("details");
+        assertEquals("stale",((Map<?,?>)rows.getFirst()).get("status"));
+        assertEquals("unchanged",((Map<?,?>)rows.getLast()).get("status"));
+        verify(studyService).replaceAdminHomeworkFileUrl(eq(stale),anyString());
+        verifyNoMoreInteractions(studyService);
+    }
+
+    @Test
+    void expandedLinksCannotPushStoredMarkdownPastTheSizeLimit() throws Exception {
+        String text = "![x](https://old.example/a.png) ".repeat(1024);
+        when(cosService.readUploadObject(eq(DOCUMENT),anyLong())).thenReturn(text.getBytes(StandardCharsets.UTF_8));
+        when(fetcher.fetch(anyString(),anyLong())).thenReturn(new HomeworkImageFetcher.ImageData(new byte[]{1},"png","image/png"));
+        when(cosService.putObject(any(),startsWith("homework-images/"),anyString(),anyString()))
+                .thenReturn("https://cdn.test/"+"a".repeat(4096));
+        assertNull(service.localizeAdminHomework(15L,1,DOCUMENT,"doc.md").fileUrl());
+        verify(cosService,never()).putObject(any(),startsWith("uploads/"),anyString(),isNull());
+    }
 }
