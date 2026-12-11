@@ -1,0 +1,55 @@
+name: Backend and web checks
+
+on:
+  pull_request:
+    paths:
+      - 'sap-backend/**'
+      - 'standalone-oj/examples/original-sum/**'
+      - 'ops/judger/solutions/documents/**'
+      - 'sap-admin/**'
+      - 'sap-user/**'
+      - 'shared/**'
+      - 'docker/Dockerfile'
+      - '.github/workflows/verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: sap-backend/pom.xml
+      - name: Verify tests and both JaCoCo minimums
+        working-directory: sap-backend
+        run: mvn --batch-mode --no-transfer-progress verify
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            sap-user/package-lock.json
+            sap-admin/package-lock.json
+      - run: npm ci --no-fund --no-audit && npm run build
+        working-directory: sap-user
+      - run: npm ci --no-fund --no-audit && npm run build
+        working-directory: sap-admin
+      - run: node --test sap-user/src/utils/*.test.js sap-user/src/utils/*.test.mjs sap-user/src/utils/ojAssist/*.test.js sap-admin/scripts/*.test.mjs shared/*.test.mjs
