@@ -32,7 +32,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 覆盖成员管理：autoJoinLatest / memberJoin / batchMemberJoin / reassignMember
- * 以及私有 assignToLeastLoadedLeader 的均分分支。
+ * 以及负责人负载均分。
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -74,20 +74,27 @@ class StudyServiceMemberTest extends BaseUnitTest {
         return l;
     }
 
+    private StudyMember existing(long userId, Long leaderId) {
+        StudyMember m = new StudyMember();
+        m.setUserId(userId);
+        m.setLeaderId(leaderId);
+        return m;
+    }
+
     // ===================== memberJoin =====================
 
     @Test
     void memberJoin_activityNotFound_throws() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(null);
+        when(studyActivityMapper.lock(1L)).thenReturn(null);
         BusinessException ex = assertThrows(BusinessException.class, () -> service.memberJoin(1L, 50L));
         assertEquals("学习活动不存在", ex.getMessage());
     }
 
     @Test
     void memberJoin_alreadyJoined_throws() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(1, 2));
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 2));
         // 当前周期已加入
-        when(studyMemberMapper.selectCount(any())).thenReturn(1L);
+        when(studyMemberMapper.selectList(any())).thenReturn(List.of(existing(50L, null)));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.memberJoin(1L, 50L));
         assertEquals("已加入该活动当前周期", ex.getMessage());
@@ -96,12 +103,9 @@ class StudyServiceMemberTest extends BaseUnitTest {
 
     @Test
     void memberJoin_success_insertsAndAssignsLeastLoadedLeader() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(1, 2));
-        // 第一次 selectCount = 重复检查(0)；后续为各负责人负载查询
-        when(studyMemberMapper.selectCount(any()))
-                .thenReturn(0L)   // 重复检查
-                .thenReturn(3L)   // leader 1 负载
-                .thenReturn(1L);  // leader 2 负载（最少）
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 2));
+        when(studyMemberMapper.selectList(any())).thenReturn(List.of(
+                existing(2L, 1L), existing(3L, 1L), existing(4L, 1L), existing(5L, 2L)));
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of(leader(1L), leader(2L)));
 
         service.memberJoin(1L, 50L);
@@ -113,16 +117,13 @@ class StudyServiceMemberTest extends BaseUnitTest {
         assertEquals(50L, inserted.getUserId());
         assertEquals(2, inserted.getWeek());
 
-        // 分配给负载最少的负责人(id=2)，通过 updateById 落库
-        ArgumentCaptor<StudyMember> updateCaptor = ArgumentCaptor.forClass(StudyMember.class);
-        verify(studyMemberMapper).updateById(updateCaptor.capture());
-        assertEquals(2L, updateCaptor.getValue().getLeaderId());
+        assertEquals(2L, inserted.getLeaderId());
+        verify(studyMemberMapper, never()).updateById(any(StudyMember.class));
     }
 
     @Test
     void memberJoin_noLeaders_insertsButDoesNotAssign() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(1, 1));
-        when(studyMemberMapper.selectCount(any())).thenReturn(0L);
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 1));
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of()); // 无负责人
 
         service.memberJoin(1L, 50L);
@@ -148,8 +149,7 @@ class StudyServiceMemberTest extends BaseUnitTest {
         StudyActivity latest = activity(7, 1);
         when(studyActivityMapper.selectOne(any())).thenReturn(latest);
         // memberJoin 内部
-        when(studyActivityMapper.selectById(7L)).thenReturn(latest);
-        when(studyMemberMapper.selectCount(any())).thenReturn(0L);
+        when(studyActivityMapper.lock(7L)).thenReturn(latest);
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of());
 
         service.autoJoinLatest(50L);
@@ -160,20 +160,20 @@ class StudyServiceMemberTest extends BaseUnitTest {
     // ===================== batchMemberJoin =====================
 
     @Test
-    void batchMemberJoin_countsSuccess_swallowsBusinessException() {
+    void batchMemberJoin_countsNewUsersAndSkipsDuplicates() {
         StudyActivity a = activity(1, 1);
-        when(studyActivityMapper.selectById(1L)).thenReturn(a);
+        when(studyActivityMapper.lock(1L)).thenReturn(a);
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of());
-        // user 60 重复(selectCount=1 抛被吞)，user 61/62 正常(0)
-        when(studyMemberMapper.selectCount(any()))
-                .thenReturn(1L)   // uid 60 重复 -> 抛 -> 吞
-                .thenReturn(0L)   // uid 61 正常
-                .thenReturn(0L);  // uid 62 正常
+        when(studyMemberMapper.selectList(any())).thenReturn(List.of(existing(60L, null)));
 
-        int success = service.batchMemberJoin(1L, List.of(60L, 61L, 62L));
+        int success = service.batchMemberJoin(1L, List.of(60L, 61L, 62L, 61L));
 
         assertEquals(2, success);
-        verify(studyMemberMapper, times(2)).insert(any(StudyMember.class));
+        verify(studyMemberMapper).insertMembers(argThat(ms ->
+                ms.stream().map(StudyMember::getUserId).toList().equals(List.of(61L, 62L))));
+        verify(studyMemberMapper).selectList(any());
+        verify(studyLeaderMapper).selectList(any());
+        verify(studyMemberMapper, never()).selectCount(any());
     }
 
     @Test

@@ -44,6 +44,7 @@
 
           <div v-if="joinError" class="error-text mb-3">{{ joinError }}</div>
 
+          <StudyLeaderProgress v-if="status.isLeader" :key="status.activity.id" :activity="status.activity" />
           <template v-if="status.joined">
             <div class="card anim-in" style="animation-delay:0.05s;">
               <h3 class="t-heading mb-3">学习任务与作业管理</h3>
@@ -51,7 +52,7 @@
                 <!-- 左栏：本周学习任务 -->
                 <div class="hw-col">
                   <div class="split__title"><UiIcon name="file-plus" :size="18" /> 本周学习任务</div>
-                  <div v-if="status.homework" class="card card--gradient hw-file-card">
+                  <div v-if="status.homework?.fileUrl" class="card card--gradient hw-file-card">
                     <div class="flex gap-2" style="align-items:center;">
                       <div class="hw-icon" style="background:rgba(59,130,246,0.1);"><UiIcon name="book-open" :size="18" /></div>
                       <div style="flex:1; min-width:0;">
@@ -59,7 +60,7 @@
                         <div class="t-caption" v-if="status.homework.createdAt">{{ formatTime(status.homework.createdAt) }}</div>
                       </div>
                     </div>
-                    <div v-if="status.homework.fileUrl" class="hw-actions mt-3">
+                    <div class="hw-actions mt-3">
                       <router-link
                         v-if="canPreviewHomework(status.homework)"
                         :to="{ name: 'HomeworkPreview', params: { activityId: status.activity.id, week: status.homework.week } }"
@@ -74,12 +75,36 @@
                       ><UiIcon name="file-save" :size="16" /> 下载文件</a>
                     </div>
                   </div>
-                  <p v-else class="t-caption" style="color:var(--ink-400); padding: var(--s6) 0; text-align: center;">本周暂无学习任务</p>
+                  <section v-if="status.ojProgress" class="card card--gradient hw-file-card oj-task" aria-label="OJ 练习题单">
+                    <template v-if="status.ojProgress.available">
+                      <span class="t-caption">OJ 练习题单</span>
+                      <h4 class="t-heading">{{ status.ojProgress.setName }}</h4>
+                      <p v-if="!status.homework?.fileUrl && status.homework?.title" class="t-caption">{{ status.homework.title }}</p>
+                      <div class="oj-task__counts">
+                        <strong>已通过 {{ status.ojProgress.solved }} / {{ status.ojProgress.total }} 题</strong>
+                        <span>正式提交 {{ status.ojProgress.submissions }} 次</span>
+                      </div>
+                      <progress v-if="status.ojProgress.total" aria-label="通过题数" :value="status.ojProgress.solved" :max="status.ojProgress.total"></progress>
+                      <p v-else class="t-caption">题单中暂时没有有效题目</p>
+                      <div class="hw-actions">
+                        <router-link :to="{ name: 'OjProblemSet', params: { setId: status.ojProgress.setId } }"
+                          class="btn btn--primary btn--sm btn--pill">进入题单</router-link>
+                        <button class="btn btn--secondary btn--sm btn--pill" @click="loadStatus" :disabled="submitting || deleting">刷新进度</button>
+                      </div>
+                    </template>
+                    <p v-else role="status">题单暂不可用，请联系负责人。</p>
+                  </section>
+                  <p v-else-if="!status.homework?.fileUrl" class="t-caption" style="color:var(--ink-400); padding: var(--s6) 0; text-align: center;">本周暂无学习任务</p>
                 </div>
 
                 <!-- 右栏：我的作业 -->
                 <div class="hw-col">
                   <div class="split__title"><UiIcon name="file-plus" /> 我的作业</div>
+                  <p v-if="status.ojProgress" class="t-caption mb-3">
+                    {{ status.homework?.fileUrl ? '请另行提交作业附件，题单进度单独统计。' : '本周无需上传附件，题单进度由 OJ 自动记录。' }}
+                    最终成绩由负责人评分。
+                  </p>
+                  <p v-else-if="!status.homework?.fileUrl && !status.submitted" class="t-caption">本周暂无待交附件</p>
                   <!-- 已提交：文件卡 + 下载/替换/删除 -->
                   <div v-if="status.submitted && status.submissions && status.submissions.length">
                     <div v-for="s in status.submissions" :key="s.id" class="card card--gradient hw-file-card">
@@ -98,7 +123,7 @@
                           rel="noopener noreferrer"
                           class="btn btn--primary btn--sm btn--pill"
                         ><UiIcon name="file-save" :size="16" /> 下载</a>
-                        <template v-if="!status.weekScore">
+                        <template v-if="status.homework?.fileUrl && !status.weekScore">
                           <label class="btn btn--secondary btn--sm btn--pill" style="cursor:pointer;">
                             <UiIcon name="refresh" :size="18" /> 替换
                             <input type="file" @change="replaceHomework($event, s)" style="display:none;" />
@@ -110,23 +135,11 @@
                       </div>
                     </div>
 
-                    <!-- 评分结果 -->
-                    <div v-if="status.weekScore" class="card mt-3" style="padding: var(--s4); border-left: 4px solid var(--success);">
-                      <div class="flex-between mb-2">
-                        <span class="t-heading" style="font-size: 0.9rem;"><UiIcon name="chart" :size="18" /> 本周评分</span>
-                        <span class="badge" :class="status.weekScore.score >= 7 ? 'badge--success' : status.weekScore.score >= 4 ? 'badge--warning' : 'badge--error'">
-                          {{ status.weekScore.score }} 分
-                        </span>
-                      </div>
-                      <p class="t-body" v-if="status.weekScore.comment" style="font-size: 0.85rem; color: var(--ink-600);">{{ status.weekScore.comment }}</p>
-                      <p class="t-caption mt-1">评分人：{{ status.weekScore.leaderName }}</p>
-                    </div>
-
                     <div v-if="submitError" class="error-text mt-1">{{ submitError }}</div>
                     <div v-if="submitSuccess" class="success-text mt-1">{{ submitSuccess }}</div>
                   </div>
                   <!-- 未提交：上传区域 -->
-                  <div v-else>
+                  <div v-else-if="status.homework?.fileUrl && !status.weekScore">
                     <div class="upload-zone" :class="{ 'upload-zone--active': isDragOver }"
                       @dragover.prevent="isDragOver = true" @dragleave="isDragOver = false"
                       @drop.prevent="handleDrop($event)">
@@ -152,6 +165,18 @@
                     <div v-if="submitError" class="error-text mt-1">{{ submitError }}</div>
                     <div v-if="submitSuccess" class="success-text mt-1">{{ submitSuccess }}</div>
                   </div>
+                  <!-- 评分结果 -->
+                  <div v-if="status.weekScore" class="card mt-3" style="padding: var(--s4); border-left: 4px solid var(--success);">
+                    <div class="flex-between mb-2">
+                      <span class="t-heading" style="font-size: 0.9rem;"><UiIcon name="chart" :size="18" /> 本周评分</span>
+                      <span class="badge" :class="status.weekScore.score >= 7 ? 'badge--success' : status.weekScore.score >= 4 ? 'badge--warning' : 'badge--error'">
+                        {{ status.weekScore.score }} 分
+                      </span>
+                    </div>
+                    <p class="t-body" v-if="status.weekScore.comment" style="font-size: 0.85rem; color: var(--ink-600);">{{ status.weekScore.comment }}</p>
+                    <p v-if="status.weekScore.leaderName" class="t-caption mt-1">评分人：{{ status.weekScore.leaderName }}</p>
+                  </div>
+
                 </div>
               </div>
             </div>
@@ -184,8 +209,8 @@
                 </button>
               </div>
               <div v-if="lateSubmitError" class="error-text mt-2" role="alert">{{ lateSubmitError }}</div>
-              <div v-if="lateSubmitSuccess" class="success-text mt-2" role="status">{{ lateSubmitSuccess }}</div>
             </div>
+            <div v-if="lateSubmitSuccess" class="success-text mt-2" role="status">{{ lateSubmitSuccess }}</div>
           </template>
         </template>
       </template>
@@ -347,6 +372,7 @@
 
 <script setup>
 import PageHeader from '@/components/PageHeader.vue'
+import StudyLeaderProgress from '@/components/StudyLeaderProgress.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import request from '@/utils/request'
@@ -414,6 +440,7 @@ const lateSubmitting = ref(false)
 const lateSubmitError = ref('')
 const lateSubmitSuccess = ref('')
 const lateWeeks = computed(() => {
+  if (Array.isArray(status.value.lateSubmissionWeeks)) return status.value.lateSubmissionWeeks
   const currentWeek = Number(status.value.activity?.currentWeek || 1)
   return Array.from({ length: Math.max(0, currentWeek - 1) }, (_, index) => currentWeek - index - 1)
 })
@@ -428,7 +455,7 @@ function clearLateFile() {
   if (lateFileInput.value) lateFileInput.value.value = ''
 }
 async function lateSubmitHomework() {
-  if (!lateWeek.value || !lateFile.value) return
+  if (lateSubmitting.value || !lateFile.value || !lateWeeks.value.includes(Number(lateWeek.value))) return
   lateSubmitting.value = true
   lateSubmitError.value = ''
   lateSubmitSuccess.value = ''
@@ -447,6 +474,7 @@ async function lateSubmitHomework() {
       fileName
     })
     lateSubmitSuccess.value = `第 ${week} 周作业补交成功`
+    status.value.lateSubmissionWeeks = lateWeeks.value.filter(item => item !== Number(week))
     lateWeek.value = null
     clearLateFile()
   } catch (e) {
@@ -503,15 +531,25 @@ async function openRankingDetail(act) {
   await loadRankingDetail()
 }
 
+let rankingRequest = 0
 async function loadRankingDetail() {
   if (!rankDetailAct.value) return
-  detailLoading.value = true; detailError.value = ''
+  const requestId = ++rankingRequest
+  const activityId = rankDetailAct.value.id
+  const current = currentPage.value
+  const isCurrent = () => requestId === rankingRequest && rankDetailAct.value?.id === activityId && currentPage.value === current
+  detailLoading.value = true
+  detailError.value = ''
   try {
-    const r = await request.get('/api/study/ranking', { params: { activityId: rankDetailAct.value.id, current: currentPage.value, size: pageSize } })
+    const r = await request.get('/api/study/ranking', { params: { activityId, current, size: pageSize } })
+    if (!isCurrent()) return
     records.value = r.data.records || []
     total.value = r.data.total || 0
-  } catch (e) { detailError.value = e.message || '排名加载失败，请重试。' }
-  finally { detailLoading.value = false }
+  } catch (e) {
+    if (isCurrent()) detailError.value = e.message || '排名加载失败，请重试。'
+  } finally {
+    if (isCurrent()) detailLoading.value = false
+  }
 }
 
 // ===== 工具函数 =====
@@ -856,6 +894,11 @@ watch(isGuest, guest => { if (!guest) loadStatus() }, { immediate: true })
 .hw-grid { gap: 2rem; }
 .hw-col + .hw-col { border-left: 1px solid #e0e5ee; padding-left: 2rem; }
 .hw-file-card { background: #f6f7fb; border-color: #dee3ef; }
+.oj-task { display: grid; gap: .6rem; overflow-wrap: anywhere; }
+.hw-file-card + .oj-task { margin-top: 1rem; }
+.oj-task__counts { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; font-size: .875rem; color: var(--ink-600); }
+.oj-task__counts strong { color: var(--primary); }
+.oj-task progress { display: block; width: 100%; height: .65rem; accent-color: var(--primary); }
 .hw-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .hw-actions > .btn { flex: 1 1 auto; justify-content: center; }
 .split__title { display: flex; align-items: center; gap: .5rem; font-size: 1rem; }

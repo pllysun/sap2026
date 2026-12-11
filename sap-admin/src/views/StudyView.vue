@@ -52,7 +52,7 @@
       </div>
 
       <!-- 操作栏 -->
-      <div class="ops-toolbar" v-if="isEditable">
+      <div class="ops-toolbar" v-if="isEditable && canManage">
         <!-- 左侧：当前周期 + 开启下一周期 + 上传作业 -->
         <div class="ops-left">
           <el-tooltip content="成员端操作的周期，点击可切换" placement="top">
@@ -75,24 +75,16 @@
           </el-tooltip>
           <template v-if="currentHomework">
             <el-tag effect="plain" size="small">📄 {{ currentHomework.fileName || currentHomework.title }}</el-tag>
-            <el-button v-if="isMarkdownFileName(currentHomework.fileName, currentHomework.fileUrl)" text size="small" type="primary" @click="openCurrentHomeworkPreview">预览</el-button>
-            <el-button text size="small" type="primary" @click="downloadHomework">下载</el-button>
-            <el-upload action="/api/file/upload" :headers="uploadHeaders" :show-file-list="false"
-              :on-success="handleHomeworkReplace" accept=".md,.txt,.pdf,.doc,.docx,.zip">
-              <el-button text size="small">替换</el-button>
-            </el-upload>
+            <el-button v-if="currentHomework.fileUrl && isMarkdownFileName(currentHomework.fileName, currentHomework.fileUrl)" text size="small" type="primary" @click="openCurrentHomeworkPreview">预览</el-button>
+            <el-button v-if="currentHomework.fileUrl" text size="small" type="primary" @click="downloadHomework">下载</el-button>
+            <el-button text size="small" @click="openHomeworkSchedule(true)">编辑作业</el-button>
             <el-button text size="small" type="danger" @click="handleDeleteHomework" :loading="loading.deleteHomework">删除</el-button>
           </template>
-          <template v-else>
-            <el-upload action="/api/file/upload" :headers="uploadHeaders" :show-file-list="false"
-              :on-success="handleHomeworkUpload" accept=".md,.txt,.pdf,.doc,.docx,.zip">
-              <el-button size="small" plain>📝 上传周期{{ selectedActivity.activeWeek || selectedActivity.currentWeek }}作业</el-button>
-            </el-upload>
-          </template>
+          <el-button v-else size="small" plain @click="openHomeworkSchedule(true)">布置作业</el-button>
         </div>
         <!-- 右侧：作业排期 + 开启下一周期 -->
         <div class="ops-right">
-          <el-button size="small" plain @click="openHomeworkSchedule">📅 作业排期</el-button>
+          <el-button size="small" plain @click="openHomeworkSchedule()">📅 作业排期</el-button>
           <el-tooltip v-if="leaders.length === 0" content="请先添加负责人后再开启下一周期" placement="top">
             <span>
               <el-button type="warning" size="small" disabled>
@@ -169,6 +161,7 @@
 
         <!-- 周期模式：纵向排列负责人 + 我的成员 + 成员列表 -->
         <template v-else>
+          <StudyOjProgress v-if="canManage || myLeader" :key="progressRevision" :activity-id="selectedActivity.id" :week="unifiedWeek" />
           <!-- 负责人管理 -->
           <div class="section-block">
             <div class="section-title" @click="showLeaderPanel = !showLeaderPanel">
@@ -224,19 +217,19 @@
                   <el-table :data="myMembersPage" stripe size="small" :row-class-name="({row}) => row.score !== null ? 'scored-row' : ''">
                     <el-table-column prop="studentId" label="学号" width="120" />
                     <el-table-column prop="userName" label="姓名" width="90" />
-                    <el-table-column label="作业" width="55">
+                    <el-table-column v-if="showAttachments" label="附件" width="55">
                       <template #default="{ row }">
                         <el-tag v-if="row.submitted" type="success" size="small" effect="plain">已交</el-tag>
                         <span v-else style="color: var(--zen-text-muted); font-size: 12px">未交</span>
                       </template>
                     </el-table-column>
-                    <el-table-column label="文件" min-width="70" show-overflow-tooltip>
+                    <el-table-column v-if="showAttachments" label="文件" min-width="70" show-overflow-tooltip>
                       <template #default="{ row }">
                         <span v-if="row.submitted && row.materials && row.materials.length > 0" style="font-size: 12px">{{ row.materials[0].fileName || '-' }}</span>
                         <span v-else style="color: var(--zen-text-muted); font-size: 12px">-</span>
                       </template>
                     </el-table-column>
-                    <el-table-column label="下载" width="55">
+                    <el-table-column v-if="showAttachments" label="下载" width="55">
                       <template #default="{ row }">
                         <el-button v-if="row.submitted && row.materials && row.materials.length > 0" text size="small" type="primary" @click="downloadFile(row.materials[0])">下载</el-button>
                         <span v-else style="color: var(--zen-text-muted); font-size: 12px">-</span>
@@ -289,7 +282,7 @@
                   <el-table-column prop="studentId" label="学号" width="100" />
                   <el-table-column prop="userName" label="姓名" min-width="50" />
                   <el-table-column prop="leaderName" label="负责人" width="75" />
-                  <el-table-column label="作业" width="80">
+                  <el-table-column v-if="showAttachments" label="附件" width="80">
                     <template #default="{ row }">
                       <el-tag v-if="row.submitted" type="success" size="small" effect="plain">已交</el-tag>
                       <span v-else style="color: var(--zen-text-muted); font-size: 12px">未交</span>
@@ -305,13 +298,13 @@
                     </template>
                   </el-table-column>
                   <el-table-column prop="comment" label="评语" min-width="50" show-overflow-tooltip />
-                  <el-table-column label="文件名" min-width="50" show-overflow-tooltip>
+                  <el-table-column v-if="showAttachments" label="文件名" min-width="50" show-overflow-tooltip>
                     <template #default="{ row }">
                       <span v-if="row.submitted && row.materials && row.materials.length > 0" style="font-size: 12px">{{ row.materials[0].fileName || '-' }}</span>
                       <span v-else style="color: var(--zen-text-muted); font-size: 12px">-</span>
                     </template>
                   </el-table-column>
-                  <el-table-column label="下载" width="60">
+                  <el-table-column v-if="showAttachments" label="下载" width="60">
                     <template #default="{ row }">
                       <el-button v-if="row.submitted && row.materials && row.materials.length > 0" text size="small" type="primary" @click="downloadFile(row.materials[0])">下载</el-button>
                       <span v-else style="color: var(--zen-text-muted); font-size: 12px">-</span>
@@ -348,7 +341,7 @@
     </el-dialog>
 
     <!-- 作业排期弹窗 -->
-    <el-dialog v-model="showHomeworkSchedule" title="作业排期" width="760px" append-to-body
+    <el-dialog v-model="showHomeworkSchedule" title="作业排期" width="min(960px, 96vw)" append-to-body
       @closed="resetHomeworkForm">
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
         <template #title>
@@ -372,15 +365,24 @@
             <span v-else style="color: var(--zen-text-muted)">-</span>
           </template>
         </el-table-column>
+        <el-table-column label="OJ 题单" min-width="126" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.ojUnavailable">题单暂不可用</span>
+            <span v-else>{{ row.ojSetName || '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="发布时间" width="160">
           <template #default="{ row }">
             <span v-if="row.publishTime">{{ row.publishTime }}</span>
-            <span v-else style="color: var(--zen-text-muted)">立即</span>
+            <span v-else style="color: var(--zen-text-muted)">{{ row.week > selectedActivity.currentWeek ? '未指定' : '立即' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="120">
           <template #default="{ row }">
-            <el-tag v-if="row.published" type="success" size="small" effect="plain">已发布</el-tag>
+            <el-tag v-if="row.published && row.week > selectedActivity.currentWeek" type="warning" size="small" effect="plain">
+              {{ row.publishTime ? '待推进周期' : '待手动换周' }}
+            </el-tag>
+            <el-tag v-else-if="row.published" type="success" size="small" effect="plain">已发布</el-tag>
             <el-tag v-else type="warning" size="small" effect="plain">
               定时 · {{ scheduleCountdown(row.publishTime) }}
             </el-tag>
@@ -396,21 +398,28 @@
         </el-table-column>
       </el-table>
 
+      <el-alert v-if="scheduleError" title="作业排期加载失败，请重新打开。" type="error" :closable="false" />
       <!-- 新增/编辑表单 -->
       <div class="hw-form-block">
         <div class="hw-form-title">{{ hwForm.editing ? `编辑 · 第${hwForm.week}周作业` : '新增 / 排期作业' }}</div>
-        <el-form :model="hwForm" label-width="80px" size="small">
+        <el-form :model="hwForm" label-width="80px" size="small" :disabled="loading.schedule || loading.scheduleSubmit" @submit.prevent>
           <el-form-item label="周次">
             <el-input-number v-model="hwForm.week" :min="1" :max="hwWeekMax" :step="1"
-              :disabled="hwForm.editing" controls-position="right" style="width: 140px" />
-            <span class="hw-hint">可选当前周到未来周（{{ 1 }} ~ {{ hwWeekMax }}），当前周期 {{ selectedActivity?.currentWeek }}</span>
+              step-strictly :disabled="hwForm.editing" controls-position="right" style="width: 140px" />
+            <span class="hw-hint">当前周期 {{ selectedActivity?.currentWeek }}，已有作业请点击列表中的“编辑”</span>
+          </el-form-item>
+          <el-form-item label="OJ 题单">
+            <StudyOjSelector v-model="hwForm.ojSet" />
           </el-form-item>
           <el-form-item label="作业文件">
-            <el-upload action="/api/file/upload" :headers="uploadHeaders" :show-file-list="false"
+            <el-upload :key="formVersion" action="/api/file/upload" :headers="uploadHeaders" :show-file-list="false"
+              :before-upload="startScheduleUpload" :disabled="uploading" :on-error="handleUploadError"
               :on-success="handleScheduleFileUpload" accept=".md,.txt,.pdf,.doc,.docx,.zip">
-              <el-button size="small" plain>选择文件</el-button>
+              <el-button size="small" plain :loading="uploading">{{ hwForm.fileUrl ? '替换文件' : '选择文件' }}</el-button>
             </el-upload>
-            <el-tag v-if="hwForm.fileName" size="small" effect="plain" style="margin-left: 10px">📄 {{ hwForm.fileName }}</el-tag>
+            <el-tag v-if="hwForm.fileUrl" size="small" effect="plain" style="margin-left: 10px"
+              closable @close="clearAttachment">📄 {{ hwForm.fileName || '作业文件' }}</el-tag>
+            <span class="hw-hint">题单和附件至少保留一项</span>
           </el-form-item>
           <el-form-item label="标题">
             <el-input v-model="hwForm.title" placeholder="选填" style="width: 280px" />
@@ -418,12 +427,15 @@
           <el-form-item label="发布时间">
             <el-date-picker v-model="hwForm.publishTime" type="datetime"
               value-format="YYYY-MM-DD HH:mm:ss" placeholder="留空表示立即发布" style="width: 220px" />
-            <span class="hw-hint">留空 = 立即发布；未来时间 = 定时发布</span>
+            <span v-if="hwForm.week > selectedActivity?.currentWeek" class="hw-hint">
+              留空时，系统将在前一周开始后的下一次检查中自动换周。提前排期请指定时间。
+            </span>
+            <span v-else class="hw-hint">留空立即发布，指定未来时间可定时发布。</span>
           </el-form-item>
         </el-form>
         <div class="hw-form-actions">
           <el-button v-if="hwForm.editing" size="small" @click="resetHomeworkForm">取消编辑</el-button>
-          <el-button type="primary" size="small" :loading="loading.scheduleSubmit"
+          <el-button type="primary" size="small" :loading="loading.scheduleSubmit" :disabled="loading.schedule || uploading || scheduleError"
             @click="handleScheduleSubmit">{{ hwForm.editing ? '保存覆盖' : '提交排期' }}</el-button>
         </div>
       </div>
@@ -487,6 +499,8 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import StudyOjSelector from '../components/StudyOjSelector.vue'
+import StudyOjProgress from '../components/StudyOjProgress.vue'
 import { Plus, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -535,6 +549,11 @@ const loading = reactive({
 // 作业排期
 const showHomeworkSchedule = ref(false)
 const homeworkSchedule = ref([])
+const scheduleError = ref(false)
+const progressRevision = ref(0)
+const formVersion = ref(0)
+const uploading = ref(false)
+const canManage = ref(false)
 
 // 作业在线预览
 const showHomeworkPreview = ref(false)
@@ -549,6 +568,7 @@ const previewMarkdown = new Marked({
 let previewRequestId = 0
 const hwForm = reactive({
   editing: false,
+  ojSet: null,
   week: 1,
   title: '',
   fileUrl: '',
@@ -623,11 +643,16 @@ const unscoredWithScoreCount = computed(() =>
   leaderMembers.value.filter(m => m.score === null && scoreForm[m.userId] !== undefined && scoreForm[m.userId] !== null).length
 )
 
+const showAttachments = computed(() =>
+  !!weekSummaries.value.find(s => s.week === unifiedWeek.value)?.homeworkFileUrl ||
+  cycleMembers.value.some(member => member.submitted)
+)
+
 const currentHomework = computed(() => {
   const w = selectedActivity.value?.activeWeek || selectedActivity.value?.currentWeek
   if (!w || !weekSummaries.value.length) return null
   const ws = weekSummaries.value.find(s => s.week === w)
-  if (ws && ws.homeworkFileUrl) {
+  if (ws?.homeworkFileUrl || ws?.homeworkTitle) {
     return { title: ws.homeworkTitle, fileUrl: ws.homeworkFileUrl, fileName: ws.homeworkFileName, week: w }
   }
   return null
@@ -771,6 +796,7 @@ onMounted(async () => {
   try {
     const userRes = await getUserInfo()
     currentUserId.value = userRes.data?.user?.id || null
+    canManage.value = (userRes.data?.roles || []).some(role => [0, 1, 2].includes(Number(role)))
   } catch (e) {}
   try {
     const res = await getSettingValue('current_grade')
@@ -802,6 +828,9 @@ const loadStudyActivities = async () => {
 
 const selectActivity = async (act) => {
   selectedActivity.value = act
+  weekSummaries.value = []
+  cycleMembers.value = []
+  leaders.value = []
   unifiedWeek.value = act.currentWeek
   leaderMembers.value = []
   await loadActivityDetail(act.id)
@@ -812,6 +841,8 @@ const handleSwitchActivity = (act) => selectActivity(act)
 const loadActivityDetail = async (id) => {
   try {
     const res = await getStudyActivityDetail(id)
+    if (selectedActivity.value?.id !== id) return
+    progressRevision.value++
     const d = res.data
     activityDetail.value = d
     leaders.value = d.leaders || []
@@ -821,7 +852,7 @@ const loadActivityDetail = async (id) => {
       selectedActivity.value.currentWeek = d.activity.currentWeek
     }
     await enrichLeadersWithMembers(id)
-    loadUnifiedData(id, unifiedWeek.value)
+    if (selectedActivity.value?.id === id) loadUnifiedData(id, unifiedWeek.value)
   } catch (e) {}
 }
 
@@ -829,6 +860,7 @@ const enrichLeadersWithMembers = async (activityId) => {
   const week = selectedActivity.value?.currentWeek || 1
   try {
     const res = await getStudyCycleDetail({ activityId, week })
+    if (selectedActivity.value?.id !== activityId) return
     const allMembers = res.data || []
     for (const l of leaders.value) {
       const myMembers = allMembers.filter(m => m.leaderId === l.id)
@@ -846,10 +878,13 @@ const enrichLeadersWithMembers = async (activityId) => {
   } catch (e) {}
 }
 
+let cycleRequest = 0
 const loadUnifiedData = async (activityId, week) => {
   if (week === 0) return
+  const requestId = ++cycleRequest
   try {
     const res = await getStudyCycleDetail({ activityId, week })
+    if (requestId !== cycleRequest || selectedActivity.value?.id !== activityId || unifiedWeek.value !== week) return
     const allMembers = res.data || []
     // 排序：先按分数降序，未打分的按是否提交作业降序
     allMembers.sort((a, b) => {
@@ -871,6 +906,8 @@ const loadUnifiedData = async (activityId, week) => {
 
 const switchUnifiedWeek = (week) => {
   unifiedWeek.value = week
+  cycleMembers.value = []
+  leaderMembers.value = []
   if (week > 0 && selectedActivity.value) {
     loadUnifiedData(selectedActivity.value.id, week)
   }
@@ -918,45 +955,10 @@ const handleDeleteLeader = async (id) => {
   } catch (e) { ElMessage.closeAll() } finally { loading.deleteLeader = null }
 }
 
-const handleHomeworkUpload = async (res) => {
-  if (res.code === 200 && res.data) {
-    try {
-      await uploadHomework({
-        activityId: selectedActivity.value.id,
-        week: selectedActivity.value.activeWeek || selectedActivity.value.currentWeek,
-        fileUrl: res.data.url,
-        fileName: res.data.name || res.data.url.split('/').pop()
-      })
-      ElMessage.success('作业上传成功')
-      loadActivityDetail(selectedActivity.value.id)
-    } catch (e) {}
-  } else {
-    // 原生上传返回 HTTP200+{code!=200}，需手动提示后端原因（如 COS 未配置）
-    ElMessage.error(res.message || '文件上传失败')
-  }
-}
-
-const handleHomeworkReplace = async (res) => {
-  if (res.code === 200 && res.data) {
-    try {
-      await uploadHomework({
-        activityId: selectedActivity.value.id,
-        week: selectedActivity.value.activeWeek || selectedActivity.value.currentWeek,
-        fileUrl: res.data.url,
-        fileName: res.data.name || res.data.url.split('/').pop()
-      })
-      ElMessage.success('作业已替换')
-      loadActivityDetail(selectedActivity.value.id)
-    } catch (e) {}
-  } else {
-    ElMessage.error(res.message || '文件上传失败')
-  }
-}
-
 const handleDeleteHomework = async () => {
   if (loading.deleteHomework) return
   try {
-    await ElMessageBox.confirm('确认删除当前周期作业文件？', '提示')
+    await ElMessageBox.confirm('确认删除当前周期作业及题单关联？已提交的练习记录会保留。', '提示')
     loading.deleteHomework = true
     ElMessage({ message: '删除中...', type: 'info', duration: 0, grouping: true })
     await deleteHomework({
@@ -976,44 +978,71 @@ const downloadHomework = () => {
 }
 
 // ---- 作业排期 ----
-const openHomeworkSchedule = async () => {
+const openHomeworkSchedule = async (editActive = false) => {
   resetHomeworkForm()
-  hwForm.week = selectedActivity.value?.currentWeek || 1
+  homeworkSchedule.value = []
   showHomeworkSchedule.value = true
   await loadHomeworkSchedule()
+  if (!editActive || !showHomeworkSchedule.value) return
+  hwForm.week = selectedActivity.value.activeWeek || selectedActivity.value.currentWeek
+  const existing = homeworkSchedule.value.find(row => row.week === hwForm.week)
+  if (existing) editHomeworkRow(existing)
 }
 
+let scheduleRequest = 0
 const loadHomeworkSchedule = async () => {
   if (!selectedActivity.value) return
+  const id = ++scheduleRequest
   loading.schedule = true
+  scheduleError.value = false
   try {
     const res = await getHomeworkSchedule(selectedActivity.value.id)
-    homeworkSchedule.value = (res.data || []).slice().sort((a, b) => a.week - b.week)
-  } catch (e) {} finally { loading.schedule = false }
+    if (id === scheduleRequest) homeworkSchedule.value = (res.data || []).slice().sort((a, b) => a.week - b.week)
+  } catch {
+    if (id === scheduleRequest) scheduleError.value = true
+  } finally {
+    if (id === scheduleRequest) loading.schedule = false
+  }
 }
 
 const resetHomeworkForm = () => {
+  formVersion.value++
+  uploading.value = false
   hwForm.editing = false
   hwForm.week = selectedActivity.value?.currentWeek || 1
   hwForm.title = ''
-  hwForm.fileUrl = ''
-  hwForm.fileName = ''
+  hwForm.ojSet = null
+  clearAttachment()
   hwForm.publishTime = ''
 }
 
 const editHomeworkRow = (row) => {
+  resetHomeworkForm()
   hwForm.editing = true
   hwForm.week = row.week
   hwForm.title = row.title || ''
   hwForm.fileUrl = row.fileUrl || ''
   hwForm.fileName = row.fileName || ''
   hwForm.publishTime = row.publishTime || ''
+  if (row.ojUnavailable) hwForm.ojSet = { unavailable: true }
+  else if (row.ojSetId) hwForm.ojSet = { id: row.ojSetId, name: row.ojSetName }
 }
 
+const clearAttachment = () => {
+  hwForm.fileUrl = ''
+  hwForm.fileName = ''
+}
+
+const startScheduleUpload = () => { uploading.value = true }
+const handleUploadError = () => {
+  uploading.value = false
+  ElMessage.error('文件上传失败，请重试')
+}
 const handleScheduleFileUpload = (res) => {
-  if (res.code === 200 && res.data) {
+  uploading.value = false
+  if (res.code === 200 && res.data?.url) {
     hwForm.fileUrl = res.data.url
-    hwForm.fileName = res.data.name || res.data.url.split('/').pop()
+    hwForm.fileName = res.data.originalName || res.data.name || res.data.url.split('/').pop()
     ElMessage.success('文件已上传')
   } else {
     ElMessage.error(res.message || '文件上传失败')
@@ -1021,13 +1050,21 @@ const handleScheduleFileUpload = (res) => {
 }
 
 const handleScheduleSubmit = async () => {
-  if (loading.scheduleSubmit) return
-  if (!hwForm.week || hwForm.week < 1) {
+  if (loading.scheduleSubmit || loading.schedule || uploading.value || scheduleError.value) return
+  if (!Number.isInteger(hwForm.week) || hwForm.week < 1) {
     ElMessage.warning('请填写有效的周次')
     return
   }
-  if (!hwForm.fileUrl) {
-    ElMessage.warning('请先上传作业文件')
+  if (!hwForm.editing && homeworkSchedule.value.some(row => row.week === hwForm.week)) {
+    ElMessage.warning('本周已有作业，请从列表中编辑')
+    return
+  }
+  if (hwForm.ojSet?.unavailable) {
+    ElMessage.warning('原题单暂不可用，请更换或解绑')
+    return
+  }
+  if (!hwForm.fileUrl && !hwForm.ojSet?.id) {
+    ElMessage.warning('请上传附件或选择 OJ 题单')
     return
   }
   loading.scheduleSubmit = true
@@ -1035,7 +1072,8 @@ const handleScheduleSubmit = async () => {
     await uploadHomework({
       activityId: selectedActivity.value.id,
       week: hwForm.week,
-      title: hwForm.title || undefined,
+      title: hwForm.title.trim() || undefined,
+      ojSetId: hwForm.ojSet?.id ?? null,
       fileUrl: hwForm.fileUrl,
       fileName: hwForm.fileName,
       publishTime: hwForm.publishTime || undefined

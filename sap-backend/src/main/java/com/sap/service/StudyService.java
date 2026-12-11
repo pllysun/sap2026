@@ -1,6 +1,7 @@
 package com.sap.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.sap.common.BusinessException;
 import com.sap.entity.*;
 import com.sap.mapper.*;
@@ -30,6 +31,7 @@ public class StudyService {
     @Autowired private PositionMapper positionMapper;
     @Autowired private CacheService cacheService;
     @Autowired private HomeworkPreviewService homeworkPreviewService;
+    @Autowired private StudyOjService studyOjService;
 
     // ============= 学习活动 =============
 
@@ -64,15 +66,9 @@ public class StudyService {
         if (allActs.isEmpty()) return Collections.emptyList();
 
         // 2. 批量查询每个活动最新周期的成员数
-        Map<Long, Long> memberCountMap = new HashMap<>();
-        for (StudyActivity act : allActs) {
-            Long count = studyMemberMapper.selectCount(
-                    new LambdaQueryWrapper<StudyMember>()
-                            .eq(StudyMember::getActivityId, act.getId())
-                            .eq(StudyMember::getWeek, act.getCurrentWeek())
-            );
-            memberCountMap.put(act.getId(), count);
-        }
+        Map<Long, Long> memberCountMap = studyMemberMapper.countCurrentMembers().stream()
+                .collect(Collectors.toMap(StudyMemberMapper.ActivityCount::activityId,
+                        StudyMemberMapper.ActivityCount::memberCount));
 
         // 3. 组装结果
         List<Map<String, Object>> result = new ArrayList<>();
@@ -113,15 +109,10 @@ public class StudyService {
         activity.setStatus(1);
 
         // 归档同年级所有进行中的活动
-        List<StudyActivity> activeOnes = studyActivityMapper.selectList(
-                new LambdaQueryWrapper<StudyActivity>()
-                        .eq(StudyActivity::getGrade, currentGrade)
-                        .eq(StudyActivity::getStatus, 1)
-        );
-        for (StudyActivity a : activeOnes) {
-            a.setStatus(0);
-            studyActivityMapper.updateById(a);
-        }
+        studyActivityMapper.update(null, new LambdaUpdateWrapper<StudyActivity>()
+                .eq(StudyActivity::getGrade, currentGrade)
+                .eq(StudyActivity::getStatus, 1)
+                .set(StudyActivity::getStatus, 0));
 
         studyActivityMapper.insert(activity);
 
@@ -149,6 +140,7 @@ public class StudyService {
 
         // 3. 去重后添加为负责人（从缓存获取用户信息）
         Set<Long> addedUsers = new HashSet<>();
+        List<StudyLeader> newLeaders = new ArrayList<>();
         for (Term term : terms) {
             if (addedUsers.contains(term.getUserId())) continue;
             User user = cacheService.getUserById(term.getUserId());
@@ -157,10 +149,11 @@ public class StudyService {
                 leader.setActivityId(activity.getId());
                 leader.setUserId(user.getId());
                 leader.setStudentId(user.getStudentId());
-                studyLeaderMapper.insert(leader);
+                newLeaders.add(leader);
                 addedUsers.add(term.getUserId());
             }
         }
+        if (!newLeaders.isEmpty()) studyLeaderMapper.insertLeaders(newLeaders);
     }
 
     /**
@@ -174,54 +167,36 @@ public class StudyService {
         detail.put("activity", activity);
 
         // 负责人列表
-        detail.put("leaders", listLeaders(activityId));
+        detail.put("leaders", listLeaders(activityId, activity.getCurrentWeek()));
 
-        // 当前周期总成员数
-        long totalMembers = studyMemberMapper.selectCount(
-                new LambdaQueryWrapper<StudyMember>()
-                        .eq(StudyMember::getActivityId, activityId)
-                        .eq(StudyMember::getWeek, activity.getCurrentWeek())
-        );
-        detail.put("totalMembers", totalMembers);
-
-        // 每周期汇总（含未来已排期作业的周）
-        StudyMaterial lastHw = studyMaterialMapper.selectOne(
+        Map<Integer, Long> memberCounts = studyMemberMapper.countByWeek(activityId).stream()
+                .collect(Collectors.toMap(StudyMemberMapper.WeekCount::week, StudyMemberMapper.WeekCount::memberCount));
+        detail.put("totalMembers", memberCounts.getOrDefault(activity.getCurrentWeek(), 0L));
+        Map<Integer, StudyScoreMapper.WeekStats> scoreStats = studyScoreMapper.statsByWeek(activityId).stream()
+                .collect(Collectors.toMap(StudyScoreMapper.WeekStats::week, row -> row));
+        List<StudyMaterial> homeworkRows = studyMaterialMapper.selectList(
                 new LambdaQueryWrapper<StudyMaterial>()
                         .eq(StudyMaterial::getActivityId, activityId)
                         .eq(StudyMaterial::getFileType, 1)
-                        .orderByDesc(StudyMaterial::getWeek)
-                        .last("LIMIT 1"));
-        int maxWeek = Math.max(activity.getCurrentWeek(),
-                (lastHw != null && lastHw.getWeek() != null) ? lastHw.getWeek() : 0);
+                        .orderByAsc(StudyMaterial::getId));
+        Map<Integer, StudyMaterial> homeworks = new HashMap<>();
+        int maxWeek = activity.getCurrentWeek();
+        for (StudyMaterial homework : homeworkRows) {
+            homeworks.put(homework.getWeek(), homework);
+            maxWeek = Math.max(maxWeek, homework.getWeek());
+        }
+
         LocalDateTime detailNow = LocalDateTime.now();
         List<Map<String, Object>> weekSummaries = new ArrayList<>();
         for (int w = 1; w <= maxWeek; w++) {
             Map<String, Object> ws = new HashMap<>();
             ws.put("week", w);
+            ws.put("memberCount", memberCounts.getOrDefault(w, 0L));
+            StudyScoreMapper.WeekStats stats = scoreStats.get(w);
+            ws.put("scoredCount", stats == null ? 0 : stats.scoredCount());
+            ws.put("avgScore", stats == null ? 0.0 : Math.round(stats.averageScore() * 10) / 10.0);
 
-            long memberCount = studyMemberMapper.selectCount(
-                    new LambdaQueryWrapper<StudyMember>()
-                            .eq(StudyMember::getActivityId, activityId)
-                            .eq(StudyMember::getWeek, w)
-            );
-            ws.put("memberCount", memberCount);
-
-            List<StudyScore> weekScores = studyScoreMapper.selectList(
-                    new LambdaQueryWrapper<StudyScore>()
-                            .eq(StudyScore::getActivityId, activityId)
-                            .eq(StudyScore::getWeek, w)
-            );
-            ws.put("scoredCount", weekScores.size());
-            double avgScore = weekScores.stream().mapToInt(StudyScore::getScore).average().orElse(0);
-            ws.put("avgScore", Math.round(avgScore * 10) / 10.0);
-
-            // 作业题目
-            StudyMaterial homework = studyMaterialMapper.selectOne(
-                    new LambdaQueryWrapper<StudyMaterial>()
-                            .eq(StudyMaterial::getActivityId, activityId)
-                            .eq(StudyMaterial::getWeek, w)
-                            .eq(StudyMaterial::getFileType, 1)
-            );
+            StudyMaterial homework = homeworks.get(w);
             ws.put("homeworkTitle", homework != null ? homework.getTitle() : null);
             ws.put("homeworkFileUrl", homework != null ? homework.getFileUrl() : null);
             ws.put("homeworkFileName", homework != null ? homework.getFileName() : null);
@@ -313,7 +288,10 @@ public class StudyService {
 
     public List<Map<String, Object>> listLeaders(Long activityId) {
         StudyActivity activity = studyActivityMapper.selectById(activityId);
-        int currentWeek = activity != null ? activity.getCurrentWeek() : 1;
+        return listLeaders(activityId, activity == null ? 1 : activity.getCurrentWeek());
+    }
+
+    private List<Map<String, Object>> listLeaders(Long activityId, int currentWeek) {
 
         List<StudyLeader> leaders = studyLeaderMapper.selectList(
                 new LambdaQueryWrapper<StudyLeader>().eq(StudyLeader::getActivityId, activityId)
@@ -343,48 +321,51 @@ public class StudyService {
         }).collect(Collectors.toList());
     }
 
+    @Transactional
     public void addLeader(StudyLeader leader) {
         User user = cacheService.getUserByStudentId(leader.getStudentId());
         if (user == null) throw new BusinessException("该学号用户不存在");
-        // 检查是否已存在
-        Long exist = studyLeaderMapper.selectCount(
-                new LambdaQueryWrapper<StudyLeader>()
-                        .eq(StudyLeader::getActivityId, leader.getActivityId())
-                        .eq(StudyLeader::getUserId, user.getId())
-        );
-        if (exist > 0) throw new BusinessException("该用户已是负责人");
+        StudyActivity activity = lockActivity(leader.getActivityId());
+        checkLeaderAvailable(leader.getActivityId(), user.getId());
         leader.setUserId(user.getId());
         studyLeaderMapper.insert(leader);
+        redistributeMembers(activity, null);
+    }
+
+    private void checkLeaderAvailable(Long activityId, Long userId) {
+        StudyLeader existing = studyLeaderMapper.selectOne(new LambdaQueryWrapper<StudyLeader>()
+                .eq(StudyLeader::getActivityId, activityId)
+                .eq(StudyLeader::getUserId, userId)
+                .last("LIMIT 1 FOR UPDATE"));
+        if (existing != null) throw new BusinessException("该用户已是负责人");
     }
 
     @Transactional
     public void deleteLeader(Long id) {
         StudyLeader leader = studyLeaderMapper.selectById(id);
         if (leader == null) throw new BusinessException("负责人不存在");
+        StudyActivity activity = studyActivityMapper.lock(leader.getActivityId());
         studyLeaderMapper.deleteById(id);
-
-        // 将该负责人的成员重新均分
-        StudyActivity activity = studyActivityMapper.selectById(leader.getActivityId());
-        if (activity != null) {
-            List<StudyMember> orphaned = studyMemberMapper.selectList(
-                    new LambdaQueryWrapper<StudyMember>()
-                            .eq(StudyMember::getLeaderId, id)
-                            .eq(StudyMember::getActivityId, leader.getActivityId())
-                            .eq(StudyMember::getWeek, activity.getCurrentWeek())
-            );
-            for (StudyMember m : orphaned) {
-                m.setLeaderId(null);
-                studyMemberMapper.updateById(m);
-                assignToLeastLoadedLeader(m);
-            }
-        }
+        if (activity != null) redistributeMembers(activity, id);
     }
 
+    @Transactional
     public void restoreLeader(Long id) {
-        StudyLeader leader = new StudyLeader();
-        leader.setId(id);
-        leader.setDeleted(0);
-        studyLeaderMapper.updateById(leader);
+        // @TableLogic 的 updateById 会过滤掉已删除记录。
+        StudyLeader leader = studyLeaderMapper.findDeleted(id);
+        if (leader == null) throw new BusinessException("未找到已移除的负责人");
+        StudyActivity activity = lockActivity(leader.getActivityId());
+        checkLeaderAvailable(leader.getActivityId(), leader.getUserId());
+        if (studyLeaderMapper.restore(id) == 1) redistributeMembers(activity, null);
+    }
+
+    private void redistributeMembers(StudyActivity activity, Long previousLeaderId) {
+        List<StudyMember> members = currentMembers(activity);
+        List<StudyMember> unassigned = members.stream()
+                .filter(m -> Objects.equals(m.getLeaderId(), previousLeaderId)).toList();
+        if (unassigned.isEmpty()) return;
+        assignLeaders(activity.getId(), members, unassigned);
+        forEachBatch(unassigned, studyMemberMapper::updateLeaders);
     }
 
     // ============= 成员管理 =============
@@ -413,66 +394,81 @@ public class StudyService {
 
     @Transactional
     public void memberJoin(Long activityId, Long userId) {
-        StudyActivity activity = studyActivityMapper.selectById(activityId);
-        if (activity == null) throw new BusinessException("学习活动不存在");
-
-        LambdaQueryWrapper<StudyMember> check = new LambdaQueryWrapper<>();
-        check.eq(StudyMember::getActivityId, activityId)
-                .eq(StudyMember::getUserId, userId)
-                .eq(StudyMember::getWeek, activity.getCurrentWeek());
-        if (studyMemberMapper.selectCount(check) > 0) {
+        if (batchMemberJoin(activityId, List.of(userId)) == 0) {
             throw new BusinessException("已加入该活动当前周期");
         }
-
-        StudyMember member = new StudyMember();
-        member.setActivityId(activityId);
-        member.setUserId(userId);
-        member.setWeek(activity.getCurrentWeek());
-        studyMemberMapper.insert(member);
-        assignToLeastLoadedLeader(member);
     }
 
-    /**
-     * 批量添加成员
-     */
     @Transactional
     public int batchMemberJoin(Long activityId, List<Long> userIds) {
-        int success = 0;
-        for (Long uid : userIds) {
-            try {
-                memberJoin(activityId, uid);
-                success++;
-            } catch (BusinessException e) {
-                // 已加入跳过
-            }
+        if (userIds.isEmpty()) return 0;
+        StudyActivity activity = lockActivity(activityId);
+        List<StudyMember> members = currentMembers(activity);
+        Set<Long> pending = new LinkedHashSet<>(userIds);
+        members.forEach(m -> pending.remove(m.getUserId()));
+        if (pending.isEmpty()) return 0;
+
+        List<StudyMember> additions = new ArrayList<>();
+        for (Long userId : pending) {
+            additions.add(newMember(activityId, activity.getCurrentWeek(), userId));
         }
-        return success;
+        assignLeaders(activityId, members, additions);
+        insertMembers(additions);
+        return additions.size();
     }
 
-    private void assignToLeastLoadedLeader(StudyMember member) {
-        List<StudyLeader> leaders = studyLeaderMapper.selectList(
-                new LambdaQueryWrapper<StudyLeader>()
-                        .eq(StudyLeader::getActivityId, member.getActivityId())
-        );
-        if (leaders.isEmpty()) return;
+    private StudyActivity lockActivity(Long activityId) {
+        StudyActivity activity = studyActivityMapper.lock(activityId);
+        if (activity == null) throw new BusinessException("学习活动不存在");
+        return activity;
+    }
 
-        long minCount = Long.MAX_VALUE;
-        Long bestLeaderId = null;
-        for (StudyLeader leader : leaders) {
-            long count = studyMemberMapper.selectCount(
-                    new LambdaQueryWrapper<StudyMember>()
-                            .eq(StudyMember::getLeaderId, leader.getId())
-                            .eq(StudyMember::getActivityId, member.getActivityId())
-                            .eq(StudyMember::getWeek, member.getWeek())
-            );
-            if (count < minCount) {
-                minCount = count;
-                bestLeaderId = leader.getId();
-            }
+    private List<StudyMember> currentMembers(StudyActivity activity) {
+        return studyMemberMapper.selectList(new LambdaQueryWrapper<StudyMember>()
+                .select(StudyMember::getId, StudyMember::getUserId, StudyMember::getLeaderId)
+                .eq(StudyMember::getActivityId, activity.getId())
+                .eq(StudyMember::getWeek, activity.getCurrentWeek())
+                .orderByAsc(StudyMember::getId).last("FOR UPDATE"));
+    }
+
+    private StudyMember newMember(Long activityId, int week, Long userId) {
+        StudyMember member = new StudyMember();
+        member.setActivityId(activityId);
+        member.setWeek(week);
+        member.setUserId(userId);
+        return member;
+    }
+
+    private void insertMembers(List<StudyMember> members) {
+        if (members.size() == 1) studyMemberMapper.insert(members.getFirst());
+        else forEachBatch(members, studyMemberMapper::insertMembers);
+    }
+
+    private void forEachBatch(List<StudyMember> members, java.util.function.Consumer<List<StudyMember>> write) {
+        int batchSize = 500;
+        for (int from = 0; from < members.size(); from += batchSize) {
+            write.accept(members.subList(from, Math.min(from + batchSize, members.size())));
         }
-        if (bestLeaderId != null) {
-            member.setLeaderId(bestLeaderId);
-            studyMemberMapper.updateById(member);
+    }
+
+    private record LeaderLoad(long id, int count) {}
+
+    private void assignLeaders(Long activityId, List<StudyMember> members, List<StudyMember> unassigned) {
+        List<StudyLeader> leaders = studyLeaderMapper.selectList(new LambdaQueryWrapper<StudyLeader>()
+                .eq(StudyLeader::getActivityId, activityId).last("FOR UPDATE"));
+        Map<Long, Integer> counts = new HashMap<>();
+        for (StudyMember m : members) {
+            if (m.getLeaderId() != null) counts.merge(m.getLeaderId(), 1, Integer::sum);
+        }
+        PriorityQueue<LeaderLoad> queue = new PriorityQueue<>(
+                Comparator.comparingInt(LeaderLoad::count).thenComparingLong(LeaderLoad::id));
+        for (StudyLeader leader : leaders) {
+            queue.add(new LeaderLoad(leader.getId(), counts.getOrDefault(leader.getId(), 0)));
+        }
+        for (StudyMember member : unassigned) {
+            LeaderLoad least = queue.poll();
+            member.setLeaderId(least == null ? null : least.id());
+            if (least != null) queue.add(new LeaderLoad(least.id(), least.count() + 1));
         }
     }
 
@@ -490,85 +486,61 @@ public class StudyService {
      */
     @Transactional
     public void nextWeek(Long activityId) {
-        StudyActivity activity = studyActivityMapper.selectById(activityId);
+        StudyActivity activity = studyActivityMapper.lock(activityId);
         if (activity == null) throw new BusinessException("活动不存在");
-        advanceToNextWeek(activity);
+        List<StudyLeader> leaders = studyLeaderMapper.selectList(new LambdaQueryWrapper<StudyLeader>()
+                .eq(StudyLeader::getActivityId, activityId));
+        advanceWeeks(activity, activity.getCurrentWeek() + 1, currentMembers(activity), leaders);
     }
 
-    /**
-     * 将活动推进一个周期：currentWeek+1、activeWeek 同步，并把上一周成员
-     * 随机重新均分到负责人（自动匹配负责人）。
-     */
-    private void advanceToNextWeek(StudyActivity activity) {
-        int newWeek = activity.getCurrentWeek() + 1;
-        activity.setCurrentWeek(newWeek);
-        activity.setActiveWeek(newWeek);
-        studyActivityMapper.updateById(activity);
-
-        List<StudyMember> prevMembers = studyMemberMapper.selectList(
-                new LambdaQueryWrapper<StudyMember>()
-                        .eq(StudyMember::getActivityId, activity.getId())
-                        .eq(StudyMember::getWeek, newWeek - 1)
-        );
-        List<StudyLeader> leaders = studyLeaderMapper.selectList(
-                new LambdaQueryWrapper<StudyLeader>()
-                        .eq(StudyLeader::getActivityId, activity.getId())
-        );
-
-        List<Long> userIds = prevMembers.stream().map(StudyMember::getUserId)
-                .distinct().collect(Collectors.toList());
-        Collections.shuffle(userIds);
-
-        int leaderCount = leaders.size();
-        if (leaderCount == 0) return;
-
-        for (int i = 0; i < userIds.size(); i++) {
-            StudyMember newMember = new StudyMember();
-            newMember.setActivityId(activity.getId());
-            newMember.setUserId(userIds.get(i));
-            newMember.setWeek(newWeek);
-            newMember.setLeaderId(leaders.get(i % leaderCount).getId());
-            studyMemberMapper.insert(newMember);
+    /** 每周独立打乱同一份名单，无负责人时保留成员并将 leader_id 留空。 */
+    private void advanceWeeks(StudyActivity activity, int targetWeek, List<StudyMember> members, List<StudyLeader> leaders) {
+        List<Long> users = members.stream().map(StudyMember::getUserId).distinct().collect(Collectors.toList());
+        for (int week = activity.getCurrentWeek() + 1; week <= targetWeek; week++) {
+            Collections.shuffle(users);
+            List<StudyMember> additions = new ArrayList<>();
+            for (int i = 0; i < users.size(); i++) {
+                StudyMember member = newMember(activity.getId(), week, users.get(i));
+                if (!leaders.isEmpty()) member.setLeaderId(leaders.get(i % leaders.size()).getId());
+                additions.add(member);
+            }
+            insertMembers(additions);
         }
+        activity.setCurrentWeek(targetWeek);
+        activity.setActiveWeek(targetWeek);
+        studyActivityMapper.updateById(activity);
     }
 
-    /**
-     * 定时发布处理：扫描所有进行中的活动，当「下一周」存在已到发布时间(publishTime ≤ now)
-     * 的作业题目时，自动推进周期并重新匹配负责人（逐周推进），实现到点自动进入该周、
-     * 该周作业对学生可见。只在下一周确有到期作业时推进，不会凭空创建不存在周数的成员。
-     *
-     * @return 本次自动推进的周期次数（供监控/测试）
-     */
+    /** 只处理下一周已到期的活动。连续到期可逐周补齐，遇到空档或未来排期即停。 */
     @Transactional
     public int processScheduledPublish() {
         LocalDateTime now = LocalDateTime.now();
-        List<StudyActivity> running = studyActivityMapper.selectList(
-                new LambdaQueryWrapper<StudyActivity>().eq(StudyActivity::getStatus, 1));
+        List<StudyActivity> activities = studyActivityMapper.lockDueActivities(now);
+        if (activities.isEmpty()) return 0;
+        List<Long> ids = activities.stream().map(StudyActivity::getId).toList();
+        Map<Long, Set<Integer>> dueWeeks = studyMaterialMapper.selectList(new LambdaQueryWrapper<StudyMaterial>()
+                        .select(StudyMaterial::getActivityId, StudyMaterial::getWeek)
+                        .in(StudyMaterial::getActivityId, ids).eq(StudyMaterial::getFileType, 1)
+                        .le(StudyMaterial::getPublishTime, now)).stream()
+                .collect(Collectors.groupingBy(StudyMaterial::getActivityId,
+                        Collectors.mapping(StudyMaterial::getWeek, Collectors.toSet())));
+        Map<Long, List<StudyMember>> members = studyMemberMapper.currentRosters(ids).stream()
+                .collect(Collectors.groupingBy(StudyMember::getActivityId));
+        Map<Long, List<StudyLeader>> leaders = studyLeaderMapper.selectList(new LambdaQueryWrapper<StudyLeader>()
+                        .in(StudyLeader::getActivityId, ids)).stream()
+                .collect(Collectors.groupingBy(StudyLeader::getActivityId));
         int advanced = 0;
-        for (StudyActivity activity : running) {
-            advanced += advanceForDueHomework(activity, now);
+        for (StudyActivity activity : activities) {
+            Long id = activity.getId();
+            Set<Integer> weeks = dueWeeks.getOrDefault(id, Set.of());
+            int target = activity.getCurrentWeek();
+            while (weeks.contains(target + 1)) target++;
+            if (target == activity.getCurrentWeek()) continue;
+            advanced += target - activity.getCurrentWeek();
+            advanceWeeks(activity, target, members.getOrDefault(id, List.of()), leaders.getOrDefault(id, List.of()));
+            log.info("[StudySchedule] 活动 {} 自动进入第 {} 周（作业到达发布时间）", id, target);
         }
         return advanced;
-    }
-
-    private int advanceForDueHomework(StudyActivity activity, LocalDateTime now) {
-        int count = 0;
-        while (true) {
-            int nextW = activity.getCurrentWeek() + 1;
-            Long due = studyMaterialMapper.selectCount(
-                    new LambdaQueryWrapper<StudyMaterial>()
-                            .eq(StudyMaterial::getActivityId, activity.getId())
-                            .eq(StudyMaterial::getWeek, nextW)
-                            .eq(StudyMaterial::getFileType, 1)
-                            .isNotNull(StudyMaterial::getPublishTime)
-                            .le(StudyMaterial::getPublishTime, now));
-            if (due == null || due == 0) break;
-            advanceToNextWeek(activity);
-            count++;
-            log.info("[StudySchedule] 活动 {} 自动进入第 {} 周（作业到达发布时间）",
-                    activity.getId(), activity.getCurrentWeek());
-        }
-        return count;
     }
 
     /**
@@ -582,6 +554,9 @@ public class StudyService {
                         .eq(StudyMaterial::getFileType, 1)
                         .orderByAsc(StudyMaterial::getWeek));
         LocalDateTime now = LocalDateTime.now();
+        Set<Long> ids = homeworks.stream().map(StudyMaterial::getOjSetId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> names = ids.isEmpty() ? Map.of() : studyOjService.names(ids);
         return homeworks.stream().map(h -> {
             Map<String, Object> m = new HashMap<>();
             m.put("week", h.getWeek());
@@ -589,6 +564,14 @@ public class StudyService {
             m.put("fileUrl", h.getFileUrl());
             m.put("fileName", h.getFileName());
             m.put("publishTime", h.getPublishTime());
+            if (h.getOjSetId() != null) {
+                String name = names.get(h.getOjSetId());
+                m.put("ojUnavailable", name == null);
+                if (name != null) {
+                    m.put("ojSetId", h.getOjSetId());
+                    m.put("ojSetName", name);
+                }
+            }
             m.put("published", h.getPublishTime() == null || !h.getPublishTime().isAfter(now));
             return m;
         }).collect(Collectors.toList());
@@ -607,10 +590,23 @@ public class StudyService {
     @Transactional
     public void uploadHomework(Long activityId, Integer week, String title, String fileUrl,
                                String fileName, LocalDateTime publishTime) {
+        uploadHomework(activityId, week, title, fileUrl, fileName, publishTime, null);
+    }
+
+    @Transactional
+    public void uploadHomework(Long activityId, Integer week, String title, String fileUrl,
+                               String fileName, LocalDateTime publishTime, Long ojSetId) {
+        boolean attached = fileUrl != null && !fileUrl.isBlank();
+        if (!attached && ojSetId == null) throw new BusinessException("请上传附件或选择练习题单");
         validateFileUrl(fileUrl);
         if (week == null || week < 1) throw new BusinessException("周期不合法");
-        StudyActivity activity = studyActivityMapper.selectById(activityId);
+        StudyActivity activity = studyActivityMapper.lock(activityId);
         if (activity == null) throw new BusinessException("活动不存在");
+        // 未来周的“立即发布”由下一次调度处理，不能在保存时跳过中间周，也不能遗漏空时间。
+        if (week > activity.getCurrentWeek() && publishTime == null) {
+            publishTime = LocalDateTime.now().withNano(0);
+        }
+        if (ojSetId != null) studyOjService.requireBindable(ojSetId);
 
         // 先删除该周已有的作业题目（upsert，便于随时修改）
         studyMaterialMapper.delete(
@@ -626,9 +622,12 @@ public class StudyService {
         material.setActivityId(activityId);
         material.setWeek(week);
         material.setFileType(1);
-        material.setTitle(title != null ? title : fileName);
-        material.setFileUrl(fileUrl);
-        material.setFileName(fileName);
+        String fallback = attached ? fileName : "OJ 练习";
+        material.setTitle(title == null || title.isBlank() ? fallback : title);
+        // 兼容旧库中 file_url/file_name 的非空约束。
+        material.setFileUrl(attached ? fileUrl : "");
+        material.setFileName(attached && fileName != null ? fileName : "");
+        material.setOjSetId(ojSetId);
         material.setPublishTime(publishTime);
         material.setUserId(Long.parseLong(cn.dev33.satoken.stp.StpUtil.getLoginId().toString()));
         studyMaterialMapper.insert(material);
@@ -639,6 +638,7 @@ public class StudyService {
      */
     @Transactional
     public void deleteHomework(Long activityId, Integer week) {
+        if (studyActivityMapper.lock(activityId) == null) throw new BusinessException("活动不存在");
         studyMaterialMapper.delete(
                 new LambdaQueryWrapper<StudyMaterial>()
                         .eq(StudyMaterial::getActivityId, activityId)
@@ -666,30 +666,43 @@ public class StudyService {
     /**
      * 学生删除自己提交的作业
      */
+    @Transactional
     public void deleteMySubmission(Long activityId, Integer week, Long userId) {
-        studyMaterialMapper.delete(
-                new LambdaQueryWrapper<StudyMaterial>()
-                        .eq(StudyMaterial::getActivityId, activityId)
-                        .eq(StudyMaterial::getWeek, week)
-                        .eq(StudyMaterial::getFileType, 2)
-                        .eq(StudyMaterial::getUserId, userId)
-        );
+        checkSubmission(activityId, week, userId, false);
+        studyMaterialMapper.delete(submissionQuery(activityId, week, userId));
     }
 
-    /**
-     * 学生提交作业（fileType=2），先删除旧提交再新增
-     */
     @Transactional
     public void submitStudentHomework(Long activityId, Integer week, Long userId, String title, String fileUrl, String fileName) {
+        saveSubmission(activityId, week, userId, title, fileUrl, fileName, false);
+    }
+
+    /** 历史周只允许补交一次，不能替换已提交或已评分的作业。 */
+    @Transactional
+    public void lateSubmitStudentHomework(Long activityId, Integer week, Long userId, String title, String fileUrl, String fileName) {
+        saveSubmission(activityId, week, userId, title, fileUrl, fileName, true);
+    }
+
+    private LambdaQueryWrapper<StudyMaterial> submissionQuery(Long activityId, Integer week, Long userId) {
+        return new LambdaQueryWrapper<StudyMaterial>()
+                .eq(StudyMaterial::getActivityId, activityId)
+                .eq(StudyMaterial::getWeek, week)
+                .eq(StudyMaterial::getFileType, 2)
+                .eq(StudyMaterial::getUserId, userId);
+    }
+
+    private void saveSubmission(Long activityId, Integer week, Long userId, String title,
+                                String fileUrl, String fileName, boolean late) {
+        if (fileUrl == null || fileUrl.isBlank()) throw new BusinessException("请上传作业附件");
         validateFileUrl(fileUrl);
-        // 先删除旧提交
-        studyMaterialMapper.delete(
-                new LambdaQueryWrapper<StudyMaterial>()
-                        .eq(StudyMaterial::getActivityId, activityId)
-                        .eq(StudyMaterial::getWeek, week)
-                        .eq(StudyMaterial::getFileType, 2)
-                        .eq(StudyMaterial::getUserId, userId)
-        );
+        checkSubmission(activityId, week, userId, late);
+        if (late) {
+            if (studyMaterialMapper.selectCount(submissionQuery(activityId, week, userId)) > 0) {
+                throw new BusinessException("该周期作业已提交过，不能重复补交");
+            }
+        } else {
+            studyMaterialMapper.delete(submissionQuery(activityId, week, userId));
+        }
         StudyMaterial material = new StudyMaterial();
         material.setActivityId(activityId);
         material.setWeek(week);
@@ -711,83 +724,49 @@ public class StudyService {
         } catch (IllegalArgumentException e) { throw new BusinessException(400, "作业附件链接必须是有效的 HTTPS 地址"); }
     }
 
-    /**
-     * 学生补交作业。
-     * <p>补交范围：只能补交「加入学习小组之后、当前周期之前、从未提交过、且尚未评分」的作业；
-     * 当前周期请走正常提交 {@link #submitStudentHomework}。</p>
-     * <p>活动关闭（status != 1）后不允许补交。注意：新建同学期活动时上一期会被自动归档为 0，
-     * 所以"关闭"既包含手动关闭，也包含被新活动自动归档。</p>
-     * <p>评分不在这里做：补交的那一周在 {@code study_member} 上有当时的 leader，
-     * 由该负责人走 {@link #score} / {@link #rescore} 正常评分。</p>
-     */
-    @Transactional
-    public void lateSubmitStudentHomework(Long activityId, Integer week, Long userId, String title, String fileUrl, String fileName) {
-        validateFileUrl(fileUrl);
+    private void checkSubmission(Long activityId, Integer week, Long userId, boolean late) {
         if (activityId == null) throw new BusinessException("学习活动不能为空");
         if (week == null || week < 1) throw new BusinessException("周期不合法");
-
-        StudyActivity activity = studyActivityMapper.selectById(activityId);
-        if (activity == null) throw new BusinessException("学习活动不存在");
-        // 活动关闭后不允许补交（新建活动会把上一期自动置 0，属于"已归档"）
+        StudyActivity activity = lockActivity(activityId);
         if (!Integer.valueOf(1).equals(activity.getStatus())) {
-            throw new BusinessException("学习活动已关闭，不能补交作业");
+            throw new BusinessException("学习活动已关闭，不能修改作业");
         }
-        // 只能补交当前周期之前的历史周期
-        if (week >= activity.getCurrentWeek()) {
-            throw new BusinessException("当前周期请使用正常提交，只能补交历史周期");
-        }
-        // 必须是"进组之后"的周期：该周存在自己的成员行
-        if (studyMemberMapper.selectCount(
-                new LambdaQueryWrapper<StudyMember>()
-                        .eq(StudyMember::getActivityId, activityId)
-                        .eq(StudyMember::getUserId, userId)
-                        .eq(StudyMember::getWeek, week)) == 0) {
-            throw new BusinessException("该周期你尚未加入学习小组，不能补交");
-        }
-        // 该周期确实布置过作业（fileType=1）
-        if (studyMaterialMapper.selectCount(
-                new LambdaQueryWrapper<StudyMaterial>()
-                        .eq(StudyMaterial::getActivityId, activityId)
-                        .eq(StudyMaterial::getWeek, week)
-                        .eq(StudyMaterial::getFileType, 1)) == 0) {
-            throw new BusinessException("该周期没有布置作业，无需补交");
-        }
-        // 只能补交从未提交过的作业（只统计学生提交 fileType=2）
-        if (studyMaterialMapper.selectCount(
-                new LambdaQueryWrapper<StudyMaterial>()
-                        .eq(StudyMaterial::getActivityId, activityId)
-                        .eq(StudyMaterial::getWeek, week)
-                        .eq(StudyMaterial::getUserId, userId)
-                        .eq(StudyMaterial::getFileType, 2)) > 0) {
-            throw new BusinessException("该周期作业已提交过，不能重复补交");
-        }
-        // 已经评过分的周期不允许再补交（避免"换了文件、分数还是旧的"）。
-        // 注意：score() 不要求有提交即可评分，所以这条能挡住"负责人先评分、学生后补交"的情况。
-        if (studyScoreMapper.selectCount(
-                new LambdaQueryWrapper<StudyScore>()
-                        .eq(StudyScore::getActivityId, activityId)
-                        .eq(StudyScore::getWeek, week)
-                        .eq(StudyScore::getMemberUserId, userId)) > 0) {
-            throw new BusinessException("该周期已评分，不能补交，如需调整请联系负责人");
+        if (late) {
+            if (week >= activity.getCurrentWeek()) throw new BusinessException("当前周期请使用正常提交，只能补交历史周期");
+        } else if (!week.equals(activity.getActiveWeek())) {
+            throw new BusinessException("仅可修改活动周期的作业");
         }
 
-        StudyMaterial material = new StudyMaterial();
-        material.setActivityId(activityId);
-        material.setWeek(week);
-        material.setFileType(2);
-        material.setTitle(title != null ? title : fileName);
-        material.setFileUrl(fileUrl);
-        material.setFileName(fileName);
-        material.setUserId(userId);
-        studyMaterialMapper.insert(material);
-        emailHooks.studySubmission(activityId, week, userId);
+        if (studyMemberMapper.selectCount(new LambdaQueryWrapper<StudyMember>()
+                .eq(StudyMember::getActivityId, activityId)
+                .eq(StudyMember::getUserId, userId)
+                .eq(StudyMember::getWeek, week)) == 0) {
+            throw new BusinessException("该周期你尚未加入学习小组");
+        }
+        if (studyScoreMapper.selectCount(new LambdaQueryWrapper<StudyScore>()
+                .eq(StudyScore::getActivityId, activityId)
+                .eq(StudyScore::getWeek, week)
+                .eq(StudyScore::getMemberUserId, userId)) > 0) {
+            throw new BusinessException("该周期已评分，不能修改作业，如需调整请联系负责人");
+        }
+        StudyMaterial homework = studyMaterialMapper.selectOne(new LambdaQueryWrapper<StudyMaterial>()
+                .eq(StudyMaterial::getActivityId, activityId)
+                .eq(StudyMaterial::getWeek, week)
+                .eq(StudyMaterial::getFileType, 1));
+        if (homework == null || (homework.getPublishTime() != null && homework.getPublishTime().isAfter(LocalDateTime.now()))) {
+            throw new BusinessException("该周期尚未发布作业");
+        }
+        if (homework.getOjSetId() != null && (homework.getFileUrl() == null || homework.getFileUrl().isBlank())) {
+            throw new BusinessException("该周期请在 OJ 题单中作答");
+        }
     }
 
     /**
      * 设置活动周期
      */
+    @Transactional
     public void setActiveWeek(Long activityId, Integer week) {
-        StudyActivity activity = studyActivityMapper.selectById(activityId);
+        StudyActivity activity = studyActivityMapper.lock(activityId);
         if (activity == null) throw new BusinessException("活动不存在");
         if (week < 1 || week > activity.getCurrentWeek()) {
             throw new BusinessException("周期范围无效，当前最大周期为 " + activity.getCurrentWeek());
@@ -798,14 +777,16 @@ public class StudyService {
 
     // ============= 评分 =============
 
-    public void score(StudyScore studyScore) {
-        if (studyScore.getScore() < 1 || studyScore.getScore() > 10) {
+    private LambdaQueryWrapper<StudyScore> checkScoring(StudyScore studyScore) {
+        if (studyScore.getScore() == null || studyScore.getScore() < 1 || studyScore.getScore() > 10) {
             throw new BusinessException("分数范围为1-10");
         }
         if (studyScore.getComment() == null || studyScore.getComment().length() < 10) {
             throw new BusinessException("评语不得少于10个字");
         }
 
+        // 和普通提交、补交、删除共用同一把活动行锁，防止评分检查与替换文件交错。
+        lockActivity(studyScore.getActivityId());
         // 权限校验：评分人必须是该活动的负责人，且只能给分配给自己的成员评分
         StudyLeader leader = studyLeaderMapper.selectOne(
                 new LambdaQueryWrapper<StudyLeader>()
@@ -832,6 +813,12 @@ public class StudyService {
         check.eq(StudyScore::getActivityId, studyScore.getActivityId())
                 .eq(StudyScore::getWeek, studyScore.getWeek())
                 .eq(StudyScore::getMemberUserId, studyScore.getMemberUserId());
+        return check;
+    }
+
+    @Transactional
+    public void score(StudyScore studyScore) {
+        LambdaQueryWrapper<StudyScore> check = checkScoring(studyScore);
         if (studyScoreMapper.selectCount(check) > 0) {
             throw new BusinessException("该成员本周期已评分");
         }
@@ -844,40 +831,9 @@ public class StudyService {
         }
     }
 
-    //                 修改评分--------------下面这个修改评分方法基本照搬上面,和上面那个差不多
-
+    @Transactional
     public void rescore(StudyScore studyScore) {
-        if (studyScore.getScore() < 1 || studyScore.getScore() > 10) {
-            throw new BusinessException("分数范围为1-10");
-        }
-        if (studyScore.getComment() == null || studyScore.getComment().length() < 10) {
-            throw new BusinessException("评语不得少于10个字");
-        }
-        // 权限校验：评分人必须是该活动的负责人，且只能给分配给自己的成员评分
-        StudyLeader leader = studyLeaderMapper.selectOne(
-                new LambdaQueryWrapper<StudyLeader>()
-                        .eq(StudyLeader::getActivityId, studyScore.getActivityId())
-                        .eq(StudyLeader::getUserId, studyScore.getLeaderUserId())
-                        .last("LIMIT 1"));
-        if (leader == null) {
-            throw new BusinessException("无权评分：您不是该学习活动的负责人");
-        }
-        StudyMember member = studyMemberMapper.selectOne(
-                new LambdaQueryWrapper<StudyMember>()
-                        .eq(StudyMember::getActivityId, studyScore.getActivityId())
-                        .eq(StudyMember::getUserId, studyScore.getMemberUserId())
-                        .eq(StudyMember::getWeek, studyScore.getWeek())
-                        .last("LIMIT 1"));
-        if (member == null) {
-            throw new BusinessException("该成员本周期不在学习名单中");
-        }
-        if (member.getLeaderId() != null && !member.getLeaderId().equals(leader.getId())) {
-            throw new BusinessException("无权评分：该成员未分配给您");
-        }
-        LambdaQueryWrapper<StudyScore> check = new LambdaQueryWrapper<>();
-        check.eq(StudyScore::getActivityId, studyScore.getActivityId())
-                .eq(StudyScore::getWeek, studyScore.getWeek())
-                .eq(StudyScore::getMemberUserId, studyScore.getMemberUserId());
+        LambdaQueryWrapper<StudyScore> check = checkScoring(studyScore);
         StudyScore oldStudyScore = studyScoreMapper.selectOne(check);
         if (oldStudyScore == null) {
             throw new BusinessException("该成员本周期尚未评分，无法修改");
@@ -930,8 +886,9 @@ public class StudyService {
     /**
      * 关闭活动
      */
+    @Transactional
     public void closeActivity(Long activityId) {
-        StudyActivity activity = studyActivityMapper.selectById(activityId);
+        StudyActivity activity = studyActivityMapper.lock(activityId);
         if (activity == null) throw new BusinessException("活动不存在");
         activity.setStatus(0);
         studyActivityMapper.updateById(activity);
@@ -942,6 +899,7 @@ public class StudyService {
     /**
      * 查询用户在当前年级最新活动中的学习状态
      */
+    @Transactional(readOnly = true)
     public Map<String, Object> getMyStatus(Long userId) {
         Setting gradeSetting = settingMapper.selectOne(
                 new LambdaQueryWrapper<Setting>().eq(Setting::getSettingKey, "current_grade")
@@ -965,6 +923,8 @@ public class StudyService {
 
         result.put("hasActivity", true);
         result.put("activity", latest);
+        result.put("isLeader", studyLeaderMapper.selectCount(new LambdaQueryWrapper<StudyLeader>()
+                .eq(StudyLeader::getActivityId, latest.getId()).eq(StudyLeader::getUserId, userId)) > 0);
 
         // 检查用户是否已加入该活动（不限周期，加入的是活动）
         Long memberCount = studyMemberMapper.selectCount(
@@ -984,7 +944,15 @@ public class StudyService {
                         .and(w -> w.isNull(StudyMaterial::getPublishTime)
                                 .or().le(StudyMaterial::getPublishTime, now))
         );
+        Map<String, Object> progress = null;
+        if (homework != null && homework.getOjSetId() != null) {
+            progress = studyOjService.mine(homework, userId);
+            if (progress == null) homework = null;
+        }
+        result.put("ojProgress", progress);
         result.put("homework", homework);
+        result.put("lateSubmissionWeeks", memberCount == 0 ? List.of()
+                : studyMaterialMapper.lateSubmissionWeeks(latest.getId(), userId, latest.getCurrentWeek(), now));
 
         // 用户本周期提交情况
         if (memberCount > 0) {
@@ -1021,6 +989,7 @@ public class StudyService {
     /**
      * 查询用户在所有活动中的成绩
      */
+    @Transactional(readOnly = true)
     public Map<String, Object> getMyScores(Long userId) {
         // 获取当前年级
         Setting gradeSetting = settingMapper.selectOne(
@@ -1074,6 +1043,9 @@ public class StudyService {
         Map<Long, List<StudyScore>> scoresByActivity = allScores.stream()
                 .collect(Collectors.groupingBy(StudyScore::getActivityId));
 
+        Map<Long, StudyScoreMapper.PersonalRank> ranks = studyScoreMapper.personalRanks(joinedActivityIds, userId)
+                .stream().collect(Collectors.toMap(StudyScoreMapper.PersonalRank::activityId, row -> row));
+
         List<Map<String, Object>> activityList = activities.stream().map(a -> {
             Map<String, Object> am = new HashMap<>();
             am.put("activityId", a.getId());
@@ -1097,18 +1069,9 @@ public class StudyService {
             int totalScore = scores.stream().mapToInt(StudyScore::getScore).sum();
             am.put("totalScore", totalScore);
 
-            // 计算排名：查该活动所有人的总分
-            List<StudyScore> allActivityScores = studyScoreMapper.selectList(
-                    new LambdaQueryWrapper<StudyScore>()
-                            .eq(StudyScore::getActivityId, a.getId())
-            );
-            Map<Long, Integer> userTotals = new HashMap<>();
-            for (StudyScore s : allActivityScores) {
-                userTotals.merge(s.getMemberUserId(), s.getScore(), Integer::sum);
-            }
-            long rank = userTotals.values().stream().filter(t -> t > totalScore).count() + 1;
-            am.put("rank", rank);
-            am.put("totalParticipants", userTotals.size());
+            StudyScoreMapper.PersonalRank rank = ranks.get(a.getId());
+            am.put("rank", rank == null ? 1L : rank.placing());
+            am.put("totalParticipants", rank == null ? 0 : rank.participants());
 
             return am;
         }).collect(Collectors.toList());
@@ -1120,36 +1083,21 @@ public class StudyService {
     /**
      * 成绩排名（分页，按总分倒序）
      */
+    @Transactional(readOnly = true)
     public Map<String, Object> getRanking(Long activityId, int current, int size) {
-        List<StudyScore> allScores = studyScoreMapper.selectList(
-                new LambdaQueryWrapper<StudyScore>()
-                        .eq(StudyScore::getActivityId, activityId)
-        );
-
-        // 按用户汇总总分
-        Map<Long, Integer> userTotals = new HashMap<>();
-        for (StudyScore s : allScores) {
-            userTotals.merge(s.getMemberUserId(), s.getScore(), Integer::sum);
-        }
-
-        // 按总分倒序排序
-        List<Map.Entry<Long, Integer>> sorted = userTotals.entrySet().stream()
-                .sorted((a, b) -> b.getValue() - a.getValue())
-                .collect(Collectors.toList());
-
-        int total = sorted.size();
-        int from = (current - 1) * size;
-        int to = Math.min(from + size, total);
-
+        if (current < 1 || size < 1 || size > 100) throw new BusinessException("页码须为正数，每页条数为 1 至 100");
+        long offset = (current - 1L) * size;
+        List<StudyScoreMapper.Standing> page = studyScoreMapper.rankingPage(activityId, offset, size);
+        int total = page.isEmpty() ? (offset == 0 ? 0 : studyScoreMapper.countParticipants(activityId))
+                : page.getFirst().participants();
         List<Map<String, Object>> records = new ArrayList<>();
-        for (int i = from; i < to; i++) {
-            Map.Entry<Long, Integer> entry = sorted.get(i);
+        for (StudyScoreMapper.Standing entry : page) {
             Map<String, Object> map = new HashMap<>();
-            map.put("rank", i + 1);
-            map.put("userId", entry.getKey());
-            map.put("totalScore", entry.getValue());
-            map.put("userName", cacheService.getUserName(entry.getKey()));
-            map.put("studentId", cacheService.getStudentId(entry.getKey()));
+            map.put("rank", entry.placing());
+            map.put("userId", entry.userId());
+            map.put("totalScore", entry.totalScore());
+            map.put("userName", cacheService.getUserName(entry.userId()));
+            map.put("studentId", cacheService.getStudentId(entry.userId()));
             records.add(map);
         }
 

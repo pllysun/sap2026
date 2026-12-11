@@ -92,9 +92,6 @@ class StudyServiceCreateTest extends BaseUnitTest {
         when(settingMapper.selectOne(any())).thenReturn(grade("2026"));
         // 该年级最大序号活动
         when(studyActivityMapper.selectOne(any())).thenReturn(activity(9, "2026", 5, 3, 1));
-        // 同年级进行中活动需归档
-        StudyActivity activeOne = activity(7, "2026", 4, 2, 1);
-        when(studyActivityMapper.selectList(any())).thenReturn(List.of(activeOne));
         // 自动添加负责人：无管理层身份则直接 return
         when(cacheService.getAdminPositions()).thenReturn(List.of());
 
@@ -109,9 +106,9 @@ class StudyServiceCreateTest extends BaseUnitTest {
         assertEquals(1, toCreate.getActiveWeek());
         assertEquals(1, toCreate.getStatus());
 
-        // 已存在的进行中活动被归档为 0
-        assertEquals(0, activeOne.getStatus());
-        verify(studyActivityMapper).updateById(activeOne);
+        // 一次更新归档同年级进行中的活动
+        verify(studyActivityMapper).update(isNull(), argThat(w -> w.getSqlSegment().contains("grade")
+                && w.getSqlSegment().contains("status") && w.getSqlSet().contains("status")));
         verify(studyActivityMapper).insert(toCreate);
     }
 
@@ -170,7 +167,8 @@ class StudyServiceCreateTest extends BaseUnitTest {
         service.createActivity(toCreate);
 
         // 去重后仅插入 2 个负责人
-        verify(studyLeaderMapper, times(2)).insert(any(StudyLeader.class));
+        verify(studyLeaderMapper).insertLeaders(argThat(leaders ->
+                leaders.stream().map(StudyLeader::getUserId).toList().equals(List.of(100L, 200L))));
     }
 
     @Test
@@ -188,7 +186,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
 
         service.createActivity(new StudyActivity());
 
-        verify(studyLeaderMapper, never()).insert(any(StudyLeader.class));
+        verify(studyLeaderMapper, never()).insertLeaders(any());
     }
 
     // ===================== closeActivity =====================
@@ -196,7 +194,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
     @Test
     void closeActivity_setsStatusZero() {
         StudyActivity a = activity(5, "2026", 1, 2, 1);
-        when(studyActivityMapper.selectById(5L)).thenReturn(a);
+        when(studyActivityMapper.lock(5L)).thenReturn(a);
 
         service.closeActivity(5L);
 
@@ -206,7 +204,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
 
     @Test
     void closeActivity_notFound_throws() {
-        when(studyActivityMapper.selectById(99L)).thenReturn(null);
+        when(studyActivityMapper.lock(99L)).thenReturn(null);
         BusinessException ex = assertThrows(BusinessException.class, () -> service.closeActivity(99L));
         assertEquals("活动不存在", ex.getMessage());
     }
@@ -216,7 +214,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
     @Test
     void setActiveWeek_validWeek_updates() {
         StudyActivity a = activity(5, "2026", 1, 4, 1);
-        when(studyActivityMapper.selectById(5L)).thenReturn(a);
+        when(studyActivityMapper.lock(5L)).thenReturn(a);
 
         service.setActiveWeek(5L, 3);
 
@@ -226,7 +224,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
 
     @Test
     void setActiveWeek_notFound_throws() {
-        when(studyActivityMapper.selectById(5L)).thenReturn(null);
+        when(studyActivityMapper.lock(5L)).thenReturn(null);
         BusinessException ex = assertThrows(BusinessException.class, () -> service.setActiveWeek(5L, 1));
         assertEquals("活动不存在", ex.getMessage());
     }
@@ -234,7 +232,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
     @Test
     void setActiveWeek_belowOne_throws() {
         StudyActivity a = activity(5, "2026", 1, 4, 1);
-        when(studyActivityMapper.selectById(5L)).thenReturn(a);
+        when(studyActivityMapper.lock(5L)).thenReturn(a);
         BusinessException ex = assertThrows(BusinessException.class, () -> service.setActiveWeek(5L, 0));
         assertEquals("周期范围无效，当前最大周期为 4", ex.getMessage());
         verify(studyActivityMapper, never()).updateById(any(com.sap.entity.StudyActivity.class));
@@ -243,7 +241,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
     @Test
     void setActiveWeek_aboveMax_throws() {
         StudyActivity a = activity(5, "2026", 1, 4, 1);
-        when(studyActivityMapper.selectById(5L)).thenReturn(a);
+        when(studyActivityMapper.lock(5L)).thenReturn(a);
         BusinessException ex = assertThrows(BusinessException.class, () -> service.setActiveWeek(5L, 5));
         assertEquals("周期范围无效，当前最大周期为 4", ex.getMessage());
     }
@@ -252,7 +250,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
 
     @Test
     void nextWeek_notFound_throws() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(null);
+        when(studyActivityMapper.lock(1L)).thenReturn(null);
         BusinessException ex = assertThrows(BusinessException.class, () -> service.nextWeek(1L));
         assertEquals("活动不存在", ex.getMessage());
     }
@@ -260,7 +258,7 @@ class StudyServiceCreateTest extends BaseUnitTest {
     @Test
     void nextWeek_distributesPrevMembersAcrossLeadersRoundRobin() {
         StudyActivity a = activity(1, "2026", 1, 2, 1);
-        when(studyActivityMapper.selectById(1L)).thenReturn(a);
+        when(studyActivityMapper.lock(1L)).thenReturn(a);
 
         // 上一周期 3 个去重成员
         StudyMember mem1 = member(10L);
@@ -280,9 +278,11 @@ class StudyServiceCreateTest extends BaseUnitTest {
         verify(studyActivityMapper).updateById(a);
 
         // 3 个成员被插入新周期
-        ArgumentCaptor<StudyMember> captor = ArgumentCaptor.forClass(StudyMember.class);
-        verify(studyMemberMapper, times(3)).insert(captor.capture());
-        for (StudyMember m : captor.getAllValues()) {
+        ArgumentCaptor<List<StudyMember>> captor = ArgumentCaptor.captor();
+        verify(studyMemberMapper).insertMembers(captor.capture());
+        assertEquals(3, captor.getValue().size());
+        assertEquals(List.of(1L, 2L, 1L), captor.getValue().stream().map(StudyMember::getLeaderId).toList());
+        for (StudyMember m : captor.getValue()) {
             assertEquals(3, m.getWeek());
             assertEquals(1L, m.getActivityId());
             assertNotNull(m.getLeaderId());
@@ -290,16 +290,20 @@ class StudyServiceCreateTest extends BaseUnitTest {
     }
 
     @Test
-    void nextWeek_noLeaders_advancesWeekButInsertsNoMembers() {
+    void nextWeek_noLeaders_retainsUnassignedMembers() {
         StudyActivity a = activity(1, "2026", 1, 1, 1);
-        when(studyActivityMapper.selectById(1L)).thenReturn(a);
+        when(studyActivityMapper.lock(1L)).thenReturn(a);
         when(studyMemberMapper.selectList(any())).thenReturn(List.of(member(10L)));
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of()); // 无负责人
 
         service.nextWeek(1L);
 
         assertEquals(2, a.getCurrentWeek());
-        verify(studyMemberMapper, never()).insert(any(com.sap.entity.StudyMember.class));
+        ArgumentCaptor<StudyMember> captor = ArgumentCaptor.forClass(StudyMember.class);
+        verify(studyMemberMapper).insert(captor.capture());
+        assertEquals(2, captor.getValue().getWeek());
+        assertEquals(10L, captor.getValue().getUserId());
+        assertNull(captor.getValue().getLeaderId());
     }
 
     private StudyMember member(long userId) {
