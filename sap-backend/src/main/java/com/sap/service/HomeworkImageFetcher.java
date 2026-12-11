@@ -3,6 +3,7 @@ package com.sap.service;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
+import org.apache.http.conn.DnsResolver;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.SystemDefaultDnsResolver;
@@ -26,13 +27,23 @@ class HomeworkImageFetcher {
     static final int MAX_BYTES = 8 * 1024 * 1024;
     record ImageData(byte[] bytes, String extension, String contentType) {}
 
+    private final DnsResolver resolver;
+
+    HomeworkImageFetcher() {
+        this(SystemDefaultDnsResolver.INSTANCE);
+    }
+
+    HomeworkImageFetcher(DnsResolver resolver) {
+        this.resolver = resolver;
+    }
+
     ImageData fetch(String url, long deadlineNanos) throws IOException {
         URI current = URI.create(url);
         for (int redirects = 0; redirects <= 3; redirects++) {
             AtomicReference<InetAddress[]> pinned = new AtomicReference<>();
             URI checked = validateUrl(current.toString(), host -> {
                 try {
-                    InetAddress[] addresses = SystemDefaultDnsResolver.INSTANCE.resolve(host);
+                    InetAddress[] addresses = resolver.resolve(host);
                     pinned.set(addresses);
                     return addresses;
                 }

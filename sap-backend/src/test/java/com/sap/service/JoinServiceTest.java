@@ -45,6 +45,8 @@ class JoinServiceTest extends BaseUnitTest {
         when(userMapper.lockActiveUserById(anyLong())).thenAnswer(call -> call.getArgument(0));
         when(userMapper.selectById(anyLong())).thenAnswer(call -> user(call.getArgument(0)));
         when(userRoleMapper.selectCount(any())).thenReturn(1L);
+        when(userRoleMapper.selectList(any())).thenReturn(List.of(role(10, 2), role(20, 1)));
+        when(userMapper.selectList(any())).thenReturn(List.of(user(10), user(20), user(50)));
         when(joinManagerMapper.selectCount(any())).thenReturn(1L);
         when(joinManagerMapper.selectList(any())).thenReturn(List.of(manager(1, 10, "2025")));
     }
@@ -120,7 +122,7 @@ class JoinServiceTest extends BaseUnitTest {
     void listManagers_nullGradeFallsBackToCurrentYear_userMissing() {
         when(settingService.getValue("current_grade")).thenReturn(null);
         when(joinManagerMapper.selectList(any())).thenReturn(List.of(manager(1, 10, "x")));
-        when(userMapper.selectById(10L)).thenReturn(null);
+        when(userMapper.selectList(any())).thenReturn(List.of());
 
         List<Map<String, Object>> result = service.listManagers();
         assertEquals(1, result.size());
@@ -214,8 +216,8 @@ class JoinServiceTest extends BaseUnitTest {
         when(joinManagerMapper.selectOne(any())).thenReturn(null);
 
         service.initManagers();
-        // 100 (once, dedup) + 200 = 2 inserts
-        verify(joinManagerMapper, times(2)).insert(any(JoinManager.class));
+        verify(joinManagerMapper).insertManagers(java.util.Set.of(100L, 200L), "2025");
+        verify(joinManagerMapper, never()).selectOne(any());
     }
 
     @Test
@@ -227,9 +229,10 @@ class JoinServiceTest extends BaseUnitTest {
         Term t = new Term();
         t.setUserId(100L);
         when(termMapper.selectList(any())).thenReturn(List.of(t));
-        when(joinManagerMapper.selectOne(any())).thenReturn(manager(1, 100, "2025"));
+        when(joinManagerMapper.selectList(any())).thenReturn(List.of(manager(1, 100, "2025")));
 
         service.initManagers();
+        verify(joinManagerMapper, never()).insertManagers(any(), any());
         verify(joinManagerMapper, never()).insert(any());
     }
 
@@ -283,8 +286,9 @@ class JoinServiceTest extends BaseUnitTest {
         when(settingService.getValue("join_enabled")).thenReturn("true");
         when(settingService.getValue("current_grade")).thenReturn("2025");
         JoinManager m1 = manager(1, 10, "2025");
-        when(joinManagerMapper.selectList(any())).thenReturn(List.of(m1));
-        when(joinApplicationMapper.selectCount(any())).thenReturn(0L);
+        when(joinManagerMapper.selectList(any())).thenReturn(List.of(m1, manager(2, 20, "2025")));
+        when(joinApplicationMapper.pendingCounts(List.of(10L, 20L)))
+                .thenReturn(List.of(new JoinApplicationMapper.ManagerCount(20L, 4)));
         when(userMapper.selectById(10L)).thenReturn(user(10));
         when(joinManagerMapper.selectOne(any())).thenReturn(null).thenReturn(m1);
 
@@ -292,6 +296,8 @@ class JoinServiceTest extends BaseUnitTest {
 
         ArgumentCaptor<JoinApplication> cap = ArgumentCaptor.forClass(JoinApplication.class);
         verify(joinApplicationMapper).insert(cap.capture());
+        verify(joinApplicationMapper).pendingCounts(List.of(10L, 20L));
+        verify(joinApplicationMapper, never()).selectCount(any());
         assertEquals(99L, cap.getValue().getUserId());
         assertEquals(10L, cap.getValue().getManagerId());
         assertEquals(0, cap.getValue().getStatus());
@@ -599,5 +605,87 @@ class JoinServiceTest extends BaseUnitTest {
         when(settingService.getValue("current_grade")).thenReturn(null);
         when(joinManagerMapper.selectCount(any())).thenReturn(0L);
         assertFalse(service.isCurrentManager(10L));
+    }
+
+    @Test
+    void publicInfoReportsInvalidFeesWithoutExposingManagerDetails() {
+        when(settingService.getValue("current_grade")).thenReturn("2026");
+        when(settingService.getValue("membership_fee")).thenReturn("12.345", "100000000", "-1", "20.00");
+        for (int invalid = 0; invalid < 3; invalid++) {
+            assertEquals(Map.of("grade", "2026", "ready", false, "enabled", false, "membershipFee", ""), service.getJoinInfo());
+        }
+        assertEquals(Map.of("grade", "2026", "ready", true, "enabled", false,
+                "membershipFee", new BigDecimal("20.00")), service.getJoinInfo());
+    }
+
+    @Test
+    void applicantAndManagerStatusAreCheckedBeforeAnyPaymentChanges() {
+        when(userMapper.lockActiveUserById(4L)).thenReturn(null);
+        assertThrows(BusinessException.class, () -> service.submitPaymentCode(4L, "order"));
+        User disabled = user(5);
+        disabled.setStatus(0);
+        when(userMapper.selectById(5L)).thenReturn(disabled);
+        assertThrows(BusinessException.class, () -> service.addManager(5L));
+        assertThrows(BusinessException.class, () -> service.submitPaymentCode(5L, "order"));
+        assertThrows(BusinessException.class, () -> service.submitPaymentCode(6L, "x".repeat(101)));
+        verify(joinApplicationMapper, never()).updateById(any(JoinApplication.class));
+        verify(joinManagerMapper, never()).insert(any(JoinManager.class));
+    }
+
+    @Test
+    void submittedPaymentKeepsItsRecipientAndCannotBeReturnedAfterApproval() {
+        var app = new JoinApplication();
+        app.setId(7L);
+        app.setUserId(8L);
+        app.setManagerId(10L);
+        app.setSubmittedAt(LocalDateTime.now().minusDays(3));
+        app.setAssignedAt(LocalDateTime.now().minusDays(4));
+        app.setStatus(0);
+        when(joinApplicationMapper.selectOne(any())).thenReturn(app);
+        when(joinApplicationMapper.selectById(7L)).thenReturn(app);
+        when(userRoleMapper.selectList(any())).thenReturn(List.of(role(10, 2)));
+        assertThrows(BusinessException.class, () -> service.refreshManager(8L));
+        assertEquals(10L, app.getManagerId());
+        assertThrows(BusinessException.class, () -> service.returnApplication(7L, 10L, null));
+        assertThrows(BusinessException.class, () -> service.returnApplication(7L, 10L, "x".repeat(501)));
+        assertThrows(BusinessException.class, () -> service.returnApplication(99L, 10L, "资料不完整"));
+        app.setStatus(2);
+        assertThrows(BusinessException.class, () -> service.returnApplication(7L, 10L, "补交单号"));
+        app.setStatus(99);
+        assertThrows(BusinessException.class, () -> service.approve(7L, 10L));
+        verify(joinApplicationMapper, never()).updateById(any(JoinApplication.class));
+        verifyNoInteractions(billService);
+    }
+
+    @Test
+    void listApplicationsLoadsUsersAndHistoricalPaymentDetailsOnce() {
+        JoinApplication old = new JoinApplication();
+        old.setManagerId(10L);
+        old.setUserId(50L);
+        old.setGrade("2025");
+        old.setMembershipFee(new BigDecimal("25.00"));
+        JoinApplication legacy = new JoinApplication();
+        legacy.setManagerId(10L);
+        legacy.setUserId(20L);
+        var manager = manager(1, 10, "2025");
+        manager.setAlipayQr("old");
+        when(joinApplicationMapper.selectList(any())).thenReturn(List.of(old, legacy));
+        when(joinManagerMapper.selectList(any())).thenReturn(List.of(manager, manager(2, 10, "2026")));
+        when(settingService.getValue("current_grade")).thenReturn("2026");
+        when(settingService.getValue("membership_fee")).thenReturn("32.00");
+
+        var applications = service.listApplications(null, false, 9L);
+        assertEquals(2, applications.size());
+        assertEquals("old", applications.getFirst().get("alipayQr"));
+        assertEquals("alipay-url", applications.getLast().get("alipayQr"));
+        assertEquals("用户50", applications.getFirst().get("userName"));
+        assertEquals("用户10", applications.getLast().get("managerName"));
+        assertEquals(new BigDecimal("25.00"), applications.getFirst().get("membershipFee"));
+        assertEquals(new BigDecimal("32.00"), applications.getLast().get("membershipFee"));
+        verify(userMapper).selectList(any());
+        verify(joinManagerMapper).selectList(any());
+        verify(userMapper, never()).selectById(anyLong());
+        verify(settingService).getValue("current_grade");
+        verify(settingService).getValue("membership_fee");
     }
 }

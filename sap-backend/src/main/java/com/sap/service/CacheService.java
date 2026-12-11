@@ -38,6 +38,16 @@ public class CacheService {
 
     // ============= 用户缓存 =============
 
+    /** 避免把还可能回滚的用户资料发布到进程缓存。 */
+    static void afterUserCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { action.run(); }
+                    });
+        } else action.run();
+    }
+
     public void refreshUsers() {
         List<User> all = userMapper.selectList(null);
         userById.clear();

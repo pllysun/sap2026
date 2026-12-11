@@ -187,7 +187,13 @@ public class EmailService {
         if (isBlank(html)) {
             Object id = request.get("templateId");
             if (id == null) throw new BusinessException(400, "请选择邮件模板或填写 HTML 内容");
-            EmailTemplate template = requireTemplate(Long.valueOf(String.valueOf(id)));
+            Long templateId;
+            try {
+                templateId = Long.valueOf(String.valueOf(id));
+            } catch (NumberFormatException invalid) {
+                throw new BusinessException(400, "邮件模板编号无效");
+            }
+            EmailTemplate template = requireTemplate(templateId);
             subject = template.getSubject();
             html = template.getHtmlContent();
         }

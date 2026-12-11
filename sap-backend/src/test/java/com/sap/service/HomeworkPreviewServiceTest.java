@@ -312,4 +312,70 @@ class HomeworkPreviewServiceTest extends BaseUnitTest {
 
         verify(studyHomeworkDocMapper).delete(any());
     }
+
+    @Test
+    void invalidOrClosedActivityAndMissingHomeworkHaveDistinctOutcomes() {
+        assertEquals(400,assertThrows(BusinessException.class,() -> service.preview(1L,0,1L,false)).getCode());
+        assertEquals(404,assertThrows(BusinessException.class,() -> service.preview(1L,2,1L,false)).getCode());
+        when(studyActivityMapper.selectById(1L)).thenReturn(activity(0));
+        assertEquals(403,assertThrows(BusinessException.class,() -> service.preview(1L,2,1L,false)).getCode());
+        assertEquals(404,assertThrows(BusinessException.class,() -> service.preview(1L,2,1L,true)).getCode());
+        service.evict(null,2);
+        service.evict(1L,null);
+        verifyNoInteractions(studyHomeworkDocMapper,cosService);
+    }
+
+    @Test
+    void previewUsesWeekMembershipAndDoesNotOfferDownloadForPracticeOnly() {
+        var task = homework("",null);
+        task.setFileUrl("");
+        task.setOjSetId(101L);
+        basicMocks(task);
+        var response = service.preview(1L,2,1L,false);
+        assertEquals(false,response.get("previewable"));
+        assertTrue(response.get("reason").toString().contains("OJ"));
+        assertFalse(response.containsKey("ojSetId"));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<com.sap.entity.StudyMember>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(studyMemberMapper).selectCount(query.capture());
+        assertTrue(query.getValue().getSqlSegment().contains("week"));
+        verifyNoInteractions(cosService);
+    }
+
+    @Test
+    void missingFilenameUsesUrlExtensionAndDecodesByteOrderMarks() {
+        var task = homework(null,null);
+        basicMocks(task);
+        var text = "# 周作业";
+        for (var charset : java.util.List.of(StandardCharsets.UTF_8, StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE)) {
+            when(cosService.readUploadObject(eq(task.getFileUrl()),anyLong()))
+                    .thenReturn(("\ufeff"+text).getBytes(charset));
+            var response = service.preview(1L,2,1L,false);
+            assertEquals(text,response.get("content"));
+            assertEquals("markdown",response.get("format"));
+        }
+        task.setFileUrl("bad url");
+        assertEquals(false,service.preview(1L,2,1L,false).get("previewable"));
+        task.setFileUrl("urn:homework");
+        assertEquals(false,service.preview(1L,2,1L,false).get("previewable"));
+        verify(cosService,times(3)).readUploadObject(anyString(),anyLong());
+    }
+
+    @Test
+    void emptyBodyAndLostCacheRaceOfferDownloadInsteadOfBrokenPreview() {
+        var task = homework("week.markdown",null);
+        task.setTitle(null);
+        basicMocks(task);
+        when(cosService.readUploadObject(anyString(),anyLong()))
+                .thenReturn("  ".getBytes(StandardCharsets.UTF_8),"# 标题".getBytes(StandardCharsets.UTF_8));
+        var blank = service.preview(1L,2,1L,false);
+        assertEquals(false,blank.get("previewable"));
+        assertEquals("week.markdown",blank.get("title"));
+        verify(studyHomeworkDocMapper,never()).insert(any(StudyHomeworkDoc.class));
+        when(studyHomeworkDocMapper.insert(any(StudyHomeworkDoc.class))).thenThrow(new DuplicateKeyException("race"));
+        var retry = service.preview(1L,2,1L,false);
+        assertEquals(false,retry.get("previewable"));
+        assertEquals(task.getFileUrl(),retry.get("fileUrl"));
+        assertFalse(retry.containsKey("content"));
+    }
 }
