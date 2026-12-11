@@ -383,10 +383,11 @@ public class ClassScheduleService {
                 unique.putIfAbsent(rowKey(term, path, obj), obj);
             }
             if (data == null) {
-                if (reportedCount > 0) {
+                // 只接受明确声明的空结果，避免异常响应被当成空课表覆盖本地快照。
+                if (reportedCount != 0 || fetchedCount != 0) {
                     throw new IllegalStateException("新版课表接口缺少数据字段: " + path);
                 }
-                if (reportedCount == 0) totalPages = 0;
+                totalPages = 0;
                 onPage.accept(new PageProgress(completedPages, totalPages, fetchedCount, unique.size(), reportedCount));
                 break;
             }
@@ -416,12 +417,6 @@ public class ClassScheduleService {
             // 没有总数时也继续请求下一页，直到收到明确空页。请求的 pageSize 可能被
             // 服务端静默压到 1000，若此处按“短于 50000”结束会把后续数据截掉；多请求
             // 一页的代价很小，而重复页保护会阻止 pageNum 被忽略时无限循环。
-            // 源站返回全量数据时，count 可能包含少量重复行；再请求一页确认没有更多。
-            // 如果下一页仍返回非空但完全重复，说明 pageNum 被忽略或排序不稳定，
-            // 宁可失败也不写入半套数据；空页才是明确的分页结束。
-            if (unique.size() == before) {
-                throw new IllegalStateException("新版课表接口分页参数未生效或结果重复: " + path);
-            }
             page++;
         }
         if (page > 1000) throw new IllegalStateException("新版课表接口分页超过安全上限: " + path);
@@ -550,7 +545,7 @@ public class ClassScheduleService {
     }
 
     public List<Map<String, Object>> terms() {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT term_value AS value, term_label AS label, " +
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT term_value AS `value`, term_label AS label, " +
                 "row_count AS rowCount, class_count AS classCount, teacher_count AS teacherCount, " +
                 "room_count AS roomCount, course_count AS courseCount, last_collected_at AS lastCollectedAt " +
                 "FROM jw_class_schedule_term ORDER BY term_value DESC");
@@ -751,7 +746,7 @@ public class ClassScheduleService {
     }
 
     public Map<String, Object> scheduleConfig() {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id,enabled,schedule_type AS scheduleType,hour_num AS hour,minute_num AS minute,day_of_week AS dayOfWeek,day_of_month AS dayOfMonth,run_at AS runAt,owner_user_id AS ownerUserId,jw_account AS jwAccount,CASE WHEN jw_password_enc IS NOT NULL AND jw_password_enc<>'' THEN 1 ELSE 0 END AS hasJwPassword,created_by AS createdBy,updated_by AS updatedBy,last_run_key AS lastRunKey,updated_at AS updatedAt FROM jw_class_schedule_pull_schedule WHERE id=1");
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id,enabled,schedule_type AS scheduleType,hour_num AS `hour`,minute_num AS `minute`,day_of_week AS dayOfWeek,day_of_month AS dayOfMonth,run_at AS runAt,owner_user_id AS ownerUserId,jw_account AS jwAccount,CASE WHEN jw_password_enc IS NOT NULL AND jw_password_enc<>'' THEN 1 ELSE 0 END AS hasJwPassword,created_by AS createdBy,updated_by AS updatedBy,last_run_key AS lastRunKey,updated_at AS updatedAt FROM jw_class_schedule_pull_schedule WHERE id=1");
         return rows.isEmpty() ? Map.of("id", 1, "enabled", false, "scheduleType", "DAILY", "hour", 0, "minute", 0) : rows.get(0);
     }
 

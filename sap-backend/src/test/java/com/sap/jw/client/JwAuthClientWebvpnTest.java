@@ -328,6 +328,53 @@ class JwAuthClientWebvpnTest {
         return properties;
     }
 
+    @Test
+    void emptyPersonalCatalogFallsBackToRecentlyUsedAcademicService() {
+        var catalogs = new ArrayList<String>();
+        jw.createContext("/portal-api/v2/service/getListByIdentify", exchange -> {
+            catalogs.add("personal");
+            sendJson(exchange, 200, """
+                    {"code":0,"data":{"groups":[{"label":"教学","items":[{"title":"尚未收藏"}]}]}}
+                    """);
+        });
+        jw.createContext("/portal-api/v1/service/lastUse/list", exchange -> {
+            catalogs.add("recent");
+            sendJson(exchange, 200, """
+                    {"code":0,"data":[{"serviceUrl":"%s/entry?from=recent"}]}
+                    """.formatted(jwBase));
+        });
+        jw.createContext("/entry", exchange -> send(exchange, 200, """
+                <meta http-equiv="refresh" content="0;url=/bridge">
+                """));
+        jw.createContext("/bridge", exchange -> send(exchange, 200, """
+                <script>window.location.href='/jsxsd/framework/xsMainV.htmlx?view=week&amp;tab=2'</script>
+                """));
+
+        var result = client("").login("student", "fixture");
+        assertEquals(jwBase, result.getJwglBase());
+        assertEquals(List.of("personal","recent"), catalogs);
+        assertEquals("view=week&tab=2", navigationQuery.get());
+        assertEquals(jwBase + "/bridge", jwReferer.get());
+    }
+
+    @Test
+    void maintenancePageAndUnavailableCatalogFallBackToUsableEntry() {
+        var visits = new AtomicInteger();
+        jw.createContext("/portal-api/v2/service/getListByIdentify", exchange ->
+                sendJson(exchange, 200, """
+                    {"code":0,"data":[{"url":"%s/jsxsd/info"},{"url":"%s/jsxsd/info"}]}
+                    """.formatted(jwBase, jwBase)));
+        jw.createContext("/jsxsd/info", exchange -> {
+            visits.incrementAndGet();
+            send(exchange, 200, "<title>暂停服务</title><p>稍后再试</p>");
+        });
+        jw.createContext("/portal-api/v1/service/lastUse/list", exchange -> send(exchange,200,"维护中"));
+        var result = client("").login("student", "fixture");
+        assertEquals(1, visits.get(), "重复卡片只需尝试一次");
+        assertEquals(jwBase + "/main.html", jwReferer.get());
+        assertEquals(jwBase, result.getJwglBase());
+    }
+
     private void assertFinishUsesCurrentIdAndCallback(String expectedCallbackUrl) {
         JSONObject finish = finishBody.get();
         assertNotNull(finish);

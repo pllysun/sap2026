@@ -68,4 +68,83 @@ class ClassScheduleTaskServiceTest {
         assertNull(tasks.activeBatchId());
         verify(schedules).recordTaskState(eq(batch), eq("FAILED"), contains("超时"));
     }
+
+    @Test void workerRecoveryAndOwnerSelection() throws Exception {
+        var finished = new java.util.concurrent.CountDownLatch(1);
+        when(schedules.pullAs(20L, null, "T", "MANUAL", 10L, null, batch)).thenAnswer(call -> {
+            assertEquals("class-schedule-collector", Thread.currentThread().getName());
+            assertTrue(Thread.currentThread().isDaemon());
+            finished.countDown();
+            return Map.of();
+        });
+        var actual = new ClassScheduleTaskService(schedules, pending, auth, sessions);
+        try {
+            actual.recover();
+            verify(schedules).recoverInterruptedPulls();
+            assertEquals(batch, actual.start(20L, 10L, null, null, "T", batch).get("batchId"));
+            assertTrue(finished.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            actual.close();
+        }
+    }
+
+    @Test void collectionRejectionAndLogFailureBothReleaseActiveSlot() {
+        var rejected = new ClassScheduleTaskService(schedules, pending, auth, sessions,
+                action -> { throw new java.util.concurrent.RejectedExecutionException(); });
+        assertThrows(BusinessException.class, () -> rejected.start(10L, 10L, null, null, "T", batch));
+        verify(schedules).recordTaskState(eq(batch), eq("FAILED"), contains("未能启动"));
+        assertNull(rejected.activeBatchId());
+
+        when(schedules.pullAs(any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException());
+        doThrow(new IllegalStateException("log unavailable")).when(schedules)
+                .recordTaskState(anyString(), eq("FAILED"), contains("采集任务异常"));
+        String generated = (String) tasks.start(10L, 10L, null, null, "T", null).get("batchId");
+        assertDoesNotThrow(() -> UUID.fromString(generated));
+        assertThrows(IllegalStateException.class, () -> work.remove().run());
+        assertNull(tasks.activeBatchId());
+    }
+
+    @Test void pendingTaskHandlesRetryAndTerminalCollectionFailure() {
+        var cas = mock(PendingCas.class);
+        when(schedules.pullWithCredentials(any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new MfaRequiredException(cas, null));
+        when(schedules.progress(batch)).thenAnswer(call -> new HashMap<>());
+        tasks.start(10L, 10L, "demo", "fixture", "T", batch);
+        work.remove().run();
+        String id = (String) tasks.progress(batch, 10L).get("challengeId");
+        assertThrows(BusinessException.class, () -> tasks.resend(20L, id));
+        assertEquals(Map.of("challengeId", id, "phone", ""), tasks.resend(10L, id));
+        verify(auth).sendSms(cas);
+        assertThrows(BusinessException.class, () -> tasks.resume(10L, id, " "));
+        var session = mock(JwHttpSession.class);
+        when(auth.continueWithMfa(cas, "fixture")).thenThrow(new IllegalArgumentException("retry")).thenReturn(session);
+        tasks.resume(10L, id, "fixture");
+        assertEquals(409, assertThrows(BusinessException.class, () -> tasks.resume(10L, id, "fixture")).getCode());
+        work.remove().run();
+        verify(schedules).recordTaskState(batch, "PENDING", "retry");
+        assertEquals(id, tasks.progress(batch, 10L).get("challengeId"));
+        when(schedules.pullWithSession(any(), any(), any(), any(), any(), any(), eq(session)))
+                .thenThrow(new IllegalStateException("collection failed"));
+        tasks.resume(10L, id, "fixture");
+        work.remove().run();
+        verify(schedules).recordTaskState(batch, "FAILED", "collection failed");
+        assertNull(tasks.activeBatchId());
+    }
+
+    @Test void rejectedContinuationRestoresPendingState() {
+        var first = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var partial = new ClassScheduleTaskService(schedules, pending, auth, sessions, job -> {
+            if (first.getAndSet(false)) work.add(job);
+            else throw new java.util.concurrent.RejectedExecutionException();
+        });
+        when(schedules.pullWithCredentials(any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new MfaRequiredException(mock(PendingCas.class), "masked"));
+        when(schedules.progress(batch)).thenAnswer(call -> new HashMap<>());
+        partial.start(10L, 10L, "demo", "fixture", "T", batch);
+        work.remove().run();
+        String id = (String) partial.progress(batch, 10L).get("challengeId");
+        assertThrows(BusinessException.class, () -> partial.resume(10L, id, "fixture"));
+        verify(schedules).recordTaskState(eq(batch), eq("PENDING"), contains("无法启动"));
+        assertEquals(id, partial.progress(batch, 10L).get("challengeId"));
+    }
 }

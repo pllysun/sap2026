@@ -143,4 +143,64 @@ class ScheduleParserTest {
         assertEquals("1-8周", result.getCourses().get(0).getWeeks());
         assertEquals("北教A101", result.getCourses().get(0).getRoom());
     }
+    @Test
+    void modernCourseWithoutTitleKeepsTeacherAndWeekRangeOutOfName() {
+        var schedule = new ScheduleParser().parse("""
+                <select name="xnxq01id"><option value="">选择</option><option value="fall">秋季</option></select>
+                <table class="qz-weeklyTable">
+                <tr><th>节次</th></tr><tr>
+                <td class="weeklyTable-label"><span class="index-title">第5-6节</span></td>
+                <td><div class="courselists-item"></div><div class="courselists-item">实验课[实践]<br>
+                教师：张老师；1-4周；教室：北区</div></td>
+                </tr></table>
+                """);
+        assertEquals("fall", schedule.getTerm());
+        assertEquals(1, schedule.getCourses().size());
+        var experiment = schedule.getCourses().getFirst();
+        assertEquals("实验课", experiment.getName());
+        assertEquals("实践", experiment.getType());
+        assertEquals("张老师", experiment.getTeacher());
+        assertEquals("北区", experiment.getRoom());
+        assertEquals("1-4周", experiment.getWeeks().trim());
+        assertEquals(java.util.List.of(5,6), experiment.getNodes());
+    }
+
+    @Test
+    void nestedCalendarRowsRejectInvalidDaysAndUseChineseWeekdayAheadOfDates() {
+        var parser = new ScheduleParser();
+        String json = """
+                {"term":"spring","data":{"records":[
+                {"courseName":"无效","day":"17","section":"1-2"},
+                {"courseName":"无日期","day":"待定","section":"1-2"},
+                {"courseName":"实验","day":"2026年3月1日 星期天","section":"1-4"},
+                {"courseName":"高数","day":"02","section":"5-6"},
+                {"courseName":"物理","day":"星期三","section":"7-8"}]}}
+                """;
+        assertTrue(parser.supports(json));
+        var result = parser.parse(json);
+        assertEquals("spring", result.getTerm());
+        assertEquals(java.util.List.of(7,2,3), result.getCourses().stream().map(c -> c.getDay()).toList());
+        assertFalse(parser.supports("{bad input"));
+        assertFalse(parser.supports("{\"data\":{\"records\":[{\"courseName\":\"无时间\"}]}}"));
+        assertFalse(parser.supports("{\"data\":{\"notice\":\"未发布\"}}"));
+    }
+
+    @Test
+    void legacyTableWithoutFixedIdSeparatesCoursesAndIgnoresPlaceholders() {
+        var parser = new ScheduleParser();
+        var result = parser.parse("""
+                <table class="old"><tr><th>节次</th><th>周一</th></tr>
+                <tr><th>第1节</th><td><div data-kbcontent>高数[必修]<br><font title="老师">李</font>
+                ----<br>英语<br><font title="周次">2-4周[第3-4节]</font>----暂无</div></td></tr>
+                <tr><th>第2节</th><td><div data-kbcontent>暂无</div></td></tr>
+                <tr><th>备注</th><td>实习 李 5-6周</td></tr></table>
+                """);
+        assertEquals(2, result.getCourses().size());
+        assertEquals("必修", result.getCourses().getFirst().getType());
+        assertEquals("李", result.getCourses().getFirst().getTeacher());
+        assertEquals("第3-4节", result.getCourses().getLast().getSection());
+        assertEquals("李", result.getRemarks().getFirst().getTeacher());
+        assertTrue(parser.supports("<table><tr><th>周次</th></tr><tr><td><font title='教师'>李</font></td></tr></table>"));
+        assertFalse(parser.supports("<table><tr><td>通知</td></tr></table>"));
+    }
 }

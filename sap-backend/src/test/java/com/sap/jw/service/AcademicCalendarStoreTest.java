@@ -48,4 +48,18 @@ class AcademicCalendarStoreTest {
         assertEquals(1, store.list().size());
         assertEquals("2025-2026-2", store.list().get(0).term());
     }
+
+    @Test void manualSourceAndDeletionAreRestrictedToValidTerms() {
+        var entry = new Setting();
+        entry.setSettingKey("term_start_2026-2027-1");
+        entry.setSettingValue("2026-09-07");
+        entry.setDescription("手动维护校历，操作人 ID=7");
+        when(mapper.selectList(any())).thenReturn(List.of(entry));
+        assertEquals("MANUAL", store.list().getFirst().source());
+        assertNull(store.find(null));
+        assertNull(store.find("invalid"));
+        verifyNoInteractions(settings);
+        store.delete("2026-2027-1");
+        verify(mapper).delete(any());
+    }
 }

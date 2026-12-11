@@ -169,9 +169,9 @@ public class ScheduleParser {
         String name = clean(item.select(".qz-hasCourse-title, .course-title, [class*=title]").text());
         if (name.isBlank()) {
             // 某些主题只保留课程块文本，去掉明细后以第一行作为课程名。
-            String text = clean(item.text());
-            int split = text.indexOf('\n');
-            name = clean(split > 0 ? text.substring(0, split) : text);
+            // Jsoup.text() 会折叠换行，先取首个非空行，避免把老师和教室拼进课名。
+            name = item.wholeText().lines().map(ScheduleParser::clean)
+                    .filter(line -> !line.isBlank()).findFirst().orElse("");
         }
         CourseVO c = new CourseVO();
         Matcher tm = TYPE.matcher(name);
@@ -353,11 +353,12 @@ public class ScheduleParser {
 
     private static int parseDay(String value) {
         if (value == null) return 0;
-        Matcher m = Pattern.compile("[1-7]").matcher(value);
-        if (m.find()) return Integer.parseInt(m.group());
         for (int i = 0; i < DEFAULT_WEEKDAYS.size(); i++)
             if (value.contains(DEFAULT_WEEKDAYS.get(i)) || value.contains(DEFAULT_WEEKDAYS.get(i).replace("星期", "周"))) return i + 1;
-        return 0;
+        if (value.contains("周天") || value.contains("星期天")) return 7;
+        // 避免把 17、2026 等多位数字截成一个星期编号。
+        Matcher numeric = Pattern.compile("(?<!\\d)0?([1-7])(?!\\d)").matcher(value);
+        return numeric.find() ? Integer.parseInt(numeric.group(1)) : 0;
     }
 
     private static int parseFirstInt(String value) {

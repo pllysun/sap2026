@@ -70,7 +70,6 @@ public class JwGradeService {
             }
             throw new BusinessException("学校成绩页面格式已更新，暂无法读取，请稍后重试");
         }
-        credentialService.markSynced(userId, account);
         Map<String, GradeVO> merged = new LinkedHashMap<>();
         for (String page : gradePages) {
             List<GradeVO> parsed = parser.supportsJson(page) ? parser.parseJson(page) : parser.parse(page);
@@ -80,6 +79,7 @@ public class JwGradeService {
                 merged.putIfAbsent(key, grade);
             }
         }
+        credentialService.markSynced(userId, account);
         return new ArrayList<>(merged.values());
     }
 
@@ -125,7 +125,8 @@ public class JwGradeService {
                     if (parser.supports(html)) return List.of(html);
                     // 新版页面要求按 kksj（开课学期）逐项提交；空值只返回空响应。
                     List<String> gradePages = new ArrayList<>();
-                    for (String term : termValues(queryPage)) {
+                    var terms = termValues(queryPage);
+                    for (String term : terms) {
                         Map<String, String> values = new LinkedHashMap<>(spec.values());
                         values.put("kksj", term);
                         HttpResponse<String> termResp = session.postForm(spec.action(), values, postHeaders);
@@ -147,7 +148,10 @@ public class JwGradeService {
                             if (parser.supports(getHtml)) gradePages.add(getHtml);
                         }
                     }
-                    if (!gradePages.isEmpty()) return gradePages;
+                    if (!gradePages.isEmpty()) {
+                        if (gradePages.size() != terms.size()) throw incompleteGrades();
+                        return gradePages;
+                    }
                     if (!html.isBlank() && firstNonBlank.isBlank()) firstNonBlank = html;
                 }
             }
@@ -177,14 +181,20 @@ public class JwGradeService {
                 if (parser.supports(html)) return List.of(html);
                 if (!html.isBlank() && firstNonBlank.isBlank()) firstNonBlank = html;
             }
+            // 部分节点在不带分页参数的旧路由上也会返回 JSON，不能将默认首屏误当作全部成绩。
+            var fallback = parser.gradePage(firstNonBlank);
+            if (fallback != null && (fallback.rawSize() != fallback.grades().size()
+                    || fallback.total() != fallback.rawSize())) throw incompleteGrades();
             return firstNonBlank.isBlank() ? List.of() : List.of(firstNonBlank);
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             throw new BusinessException("获取成绩失败：" + JwErrorMessages.userDetail(
                     e, "学校成绩系统暂时异常，请稍后重试"));
         }
     }
 
-    /** 调用新版成绩页实际使用的 layui AJAX GET 接口，按 count/pageSize 拉完全部记录。 */
+    /** 调用新版成绩页实际使用的 layui AJAX GET 接口，按累计原始条数确认收齐全部记录。 */
     private List<String> fetchAjaxGrades(JwHttpSession session, Map<String, String> headers) {
         List<String> pages = new ArrayList<>();
         Map<String, String> ajaxHeaders = new LinkedHashMap<>(headers);
@@ -196,6 +206,9 @@ public class JwGradeService {
         ajaxHeaders.put("Sec-Fetch-Site", "same-origin");
 
         final int pageSize = 200;
+        int expected = -1;
+        int received = 0;
+        var seen = new LinkedHashSet<List<GradeVO>>();
         for (int page = 1; page <= 50; page++) {
             String query = "kksj=&kcxz=&kcsx=&kcmc=&xsfs=all"
                     + "&sfxsbcxq=1&fxkcmc=&zxsbjg=&showRdDelCj=&mold="
@@ -205,25 +218,42 @@ public class JwGradeService {
                         session.getJwglBase() + CJCX_PATH + "?" + query, 4, ajaxHeaders);
                 String body = response == null || response.body() == null ? ""
                         : new String(response.body(), StandardCharsets.UTF_8).trim();
-                boolean supported = parser.supportsJson(body);
-                int count = parser.jsonCount(body);
-                int itemCount = supported ? parser.parseJson(body).size() : 0;
-                log.info("成绩页面抓取 method=AJAX_GET path={} page={} pageSize={} status={} bytes={} count={} items={} parserSupported={}",
-                        CJCX_PATH, page, pageSize, response == null ? -1 : response.statusCode(),
-                        body.getBytes(StandardCharsets.UTF_8).length, count, itemCount, supported);
-                if (!supported) return pages.isEmpty() ? null : pages;
+                var result = parser.gradePage(body);
+                if (response == null || response.statusCode() != 200 || result == null) {
+                    // 首次未发现 JSON 接口仍可走旧版 HTML，开始分页后不接受部分结果。
+                    if (pages.isEmpty()) return null;
+                    throw incompleteGrades();
+                }
+                int count = result.total();
+                int size = result.rawSize();
+                if (size != result.grades().size() || (count >= 0 && expected >= 0 && count != expected)) {
+                    throw incompleteGrades();
+                }
+                if (count >= 0) expected = count;
+                if (size > 0 && !seen.add(result.grades())) throw incompleteGrades();
                 pages.add(body);
-                boolean reachedEnd = count >= 0 ? page * pageSize >= count : itemCount < pageSize;
-                if (itemCount == 0 || reachedEnd) {
+                received += size;
+                if (expected >= 0) {
+                    if (received == expected) return pages;
+                    if (received > expected || size == 0) throw incompleteGrades();
+                } else if (size == 0) {
+                    // 没有 count 时，以空页确认结束，不能假定学校接受本地 pageSize。
                     return pages;
                 }
+            } catch (BusinessException e) {
+                throw e;
             } catch (Exception e) {
-                log.warn("成绩 AJAX 接口请求失败 page={} detail={}", page,
-                        JwErrorMessages.userDetail(e, "请求异常"));
-                return pages.isEmpty() ? null : pages;
+                log.warn("成绩分页读取失败 page={} type={}", page, e.getClass().getSimpleName());
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                if (pages.isEmpty() && !(e instanceof RuntimeException || e instanceof InterruptedException)) return null;
+                throw incompleteGrades();
             }
         }
-        return pages.isEmpty() ? null : pages;
+        throw incompleteGrades();
+    }
+
+    private static BusinessException incompleteGrades() {
+        return new BusinessException("成绩数据未完整返回，请稍后重新同步");
     }
 
     private record FormSpec(String action, Map<String, String> values) {}
