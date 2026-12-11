@@ -71,9 +71,14 @@ const groupLink = computed(() => { try { const url = new URL(publicSettings.valu
 watch(qrType, () => { qrBroken.value = false })
 let timer, disposed = false
 function setApplication(data, preserveDraft = false) {
+  const sameManager = application.value?.id === data?.id &&
+    application.value?.managerId === data?.managerId
+  const keepMethod = preserveDraft && sameManager &&
+    (qrType.value === 'wechat' ? data?.wechatQr : data?.alipayQr)
   application.value = data
   if (!preserveDraft) { paymentCode.value = data?.paymentCode || ''; editingPayment.value = false }
-  qrType.value = data?.wechatQr ? 'wechat' : 'alipay'; qrBroken.value = false
+  if (!keepMethod) qrType.value = data?.wechatQr ? 'wechat' : 'alipay'
+  qrBroken.value = false
 }
 async function loadSettings() { try { publicSettings.value = (await request.get('/api/setting/public')).data || {}; settingsError.value = false } catch { settingsError.value = true } }
 async function loadState(preserveDraft = false) {
