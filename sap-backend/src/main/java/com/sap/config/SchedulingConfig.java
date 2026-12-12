@@ -23,7 +23,7 @@ public class SchedulingConfig {
     }
 
     /** 每分钟检查一次作业发布时间，到点自动推进学习活动周期。 */
-    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
+    @Scheduled(fixedDelay = 60_000, initialDelayString = "${study.publish.initial-delay:30000}")
     public void publishScheduledHomework() {
         try {
             int advanced = studyService.processScheduledPublish();

@@ -3,11 +3,13 @@ package com.sap.service;
 import com.alibaba.fastjson2.JSON;
 import com.sap.common.BusinessException;
 import com.sap.entity.StudyMaterial;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -15,6 +17,9 @@ import java.util.*;
 @Service
 @Transactional(readOnly = true)
 public class StudyOjService {
+    @Autowired(required = false)
+    private Clock clock = Clock.systemDefaultZone();
+
     private static final String PUBLIC_PRACTICE =
             "s.status='PUBLISHED' AND s.access_type='PUBLIC' AND s.mode='PRACTICE'";
     private static final String LIST_SETS = """
@@ -83,7 +88,7 @@ public class StudyOjService {
                 WHERE h.activity_id=? AND h.week=? AND h.file_type=1 AND h.oj_set_id IS NOT NULL
                   AND (h.publish_time IS NULL OR h.publish_time<=?)
                 ORDER BY h.id DESC LIMIT 1
-                """, Long.class, activityId, week, LocalDateTime.now());
+                """, Long.class, activityId, week, LocalDateTime.now(clock));
         if (sets.isEmpty()) return null;
 
         List<Member> members = db.query("""
@@ -98,8 +103,8 @@ public class StudyOjService {
         return progress(sets.getFirst(), members, false);
     }
 
-    private static boolean published(LocalDateTime time) {
-        return time == null || !time.isAfter(LocalDateTime.now());
+    private boolean published(LocalDateTime time) {
+        return time == null || !time.isAfter(LocalDateTime.now(clock));
     }
 
     private record Member(long id, String name) {}

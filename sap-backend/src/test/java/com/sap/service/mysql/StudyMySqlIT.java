@@ -236,6 +236,10 @@ class StudyMySqlIT {
         score.setWeek(week);
         score.setLeaderUserId(90L);
         score.setMemberUserId(10L);
+        score.setExpectedSubmissionId(db.queryForObject("""
+                SELECT MAX(id) FROM study_material
+                WHERE activity_id=2 AND week=? AND user_id=10 AND file_type=2
+                """, Long.class, week));
         score.setScore(8);
         score.setComment("思路清晰，注意检查边界条件");
         var tx = new TransactionTemplate(backend.getBean(PlatformTransactionManager.class));
