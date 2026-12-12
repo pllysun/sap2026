@@ -1,3 +1,4 @@
+import './issue57-missing-build-probe.js'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import 'element-plus/es/components/message/style/css'
