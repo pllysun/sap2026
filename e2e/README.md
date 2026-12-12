@@ -22,4 +22,6 @@ Linux 如果缺少 Chromium 系统库，可用 `npx playwright install --with-de
 
 `schedule.spec.mjs` 创建独立活动，在发布时间前一秒和到期时触发真实调度逻辑，核对成员名单、空档、旧排期、补交与评分。浏览器测试后端推迟后台轮询，使用可控时钟，生产默认仍在启动 30 秒后首次轮询。评分请求的 `expectedSubmissionId` 取自负责人查看的提交记录，空值表示尚无提交。若记录变化，接口返回业务码 409，需要刷新后重新核对。并发顺序由后端 `StudyServiceDatabaseTest` 使用两个 H2 事务验证。
 
-三条回归通过时终端显示 `3 passed`。在 `e2e` 下执行 `npm run report` 可查看最近一次运行的 HTML 报告。断言失败时报告含浏览器轨迹和截图，也可以在 `test-results/` 中找到轨迹文件，使用 `npx playwright show-trace <文件路径>` 打开。若启动阶段失败，检查终端的 `[WebServer]` 日志。后端日志也可以在 `sap-backend/target/study-browser-logs/` 查阅。调试时可用 `npm test -- --headed` 查看浏览器。
+`lifecycle.spec.mjs` 使用第 6 周的同组成员和负责人甲，验证重复保存、换绑、解绑、拒绝空作业、附件预览和提交、恢复关联及删除。测试后端在 H2 中把第二份题单依次切到归档和白名单状态，结束时恢复公开。两种状态下作业均隐藏题单详情，白名单外的学生直接请求 OJ 详情也会被拒绝。每次保存和删除后比对全部 OJ 提交的逐行 SHA-256 摘要，不向浏览器返回源码或判题数据。
+
+四条回归通过时终端显示 `4 passed`。在 `e2e` 下执行 `npm run report` 可查看最近一次运行的 HTML 报告。断言失败时报告含浏览器轨迹和截图，也可以在 `test-results/` 中找到轨迹文件，使用 `npx playwright show-trace <文件路径>` 打开。若启动阶段失败，检查终端的 `[WebServer]` 日志。后端日志也可以在 `sap-backend/target/study-browser-logs/` 查阅。调试时可用 `npm test -- --headed` 查看浏览器。

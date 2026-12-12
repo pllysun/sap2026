@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { readResult, test } from './fixtures.mjs'
+import { previewAttachment, submitReport, readResult, test } from './fixtures.mjs'
 import { studentUrl } from '../playwright.config.mjs'
 
 const activity = '浏览器回归学习活动'
@@ -68,23 +68,6 @@ async function expectPractice(student) {
   await expect(practice.getByText('已通过 0 / 2 题')).toBeVisible()
   await expect(practice.getByText('正式提交 0 次')).toBeVisible()
   return practice
-}
-
-async function previewAttachment(student, body) {
-  await student.getByRole('link', { name: '在线预览' }).click()
-  await expect(student.getByRole('heading', { name: body })).toBeVisible()
-  await student.getByRole('button', { name: '返回学习小组' }).click()
-}
-
-async function submitReport(student, filename) {
-  await student.getByLabel('点击选择', { exact: true }).setInputFiles({
-    name: filename,
-    mimeType: 'text/markdown',
-    buffer: Buffer.from('# 本地测试报告\n'),
-  })
-  await student.getByRole('button', { name: '提交作业', exact: true }).click()
-  await expect(student.getByText(filename, { exact: true })).toBeVisible()
-  await expect(student.getByText('已提交', { exact: true })).toBeVisible()
 }
 
 test('管理员保存三种周作业，学生预览附件并从学习小组进入题单', async ({ admin, student }) => {
