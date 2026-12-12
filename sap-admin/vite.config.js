@@ -13,7 +13,7 @@ export default defineConfig(({ command }) => ({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:8081',
+        target: process.env.SAP_DEV_API_TARGET || 'http://localhost:8081',
         changeOrigin: true
       }
     }

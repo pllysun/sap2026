@@ -207,6 +207,8 @@ npm run dev
 
 前端生产构建使用各子项目的 `npm run build`。后端测试与打包在 `sap-backend` 中执行 `mvn test` 和 `mvn package`。
 
+两端的本地 `/api` 代理地址可用 `SAP_DEV_API_TARGET` 覆盖。学习小组的浏览器回归会启动独立后端并使用本地测试数据，运行方法见 [浏览器回归说明](e2e/README.md)。
+
 ### 4. 课表客户端
 
 - **Android：** 使用 Android Studio 打开 `sap-android`。开发配置见 [Android README](sap-android/README.md)，测试包、版本号和正式发布统一遵循 [App 构建与发布规范](APP_BUILD_RELEASE.md)。
