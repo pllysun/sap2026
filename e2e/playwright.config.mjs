@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 export const adminUrl = 'http://127.0.0.1:13000'
 export const studentUrl = 'http://127.0.0.1:13001'
-const backendUrl = 'http://127.0.0.1:18081'
+export const backendUrl = 'http://127.0.0.1:18081'
 const directory = (name) => fileURLToPath(new URL(`../${name}/`, import.meta.url))
 
 const buildDir = 'node_modules/.cache/study-browser-dist'

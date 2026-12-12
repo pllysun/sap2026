@@ -30,21 +30,29 @@ export const test = base.extend({
     await use(page)
   },
 
-  student: async ({ browser }, use) => {
-    const context = await browser.newContext()
+  openStudent: async ({ browser }, use) => {
+    const contexts = []
     try {
-      await allowLocalTraffic(context)
-      const page = await context.newPage()
-      await page.goto(`${studentUrl}/login`)
-      await page.getByLabel('学号', { exact: true }).fill('study-e2e-student')
-      await page.getByLabel('密码', { exact: true }).fill(password)
-      const loggedIn = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login')
-      await page.getByRole('button', { name: '立即登录' }).click()
-      await readResult(await loggedIn)
-      await expect(page).not.toHaveURL(/\/login/)
-      await use(page)
+      await use(async (account) => {
+        const context = await browser.newContext()
+        contexts.push(context)
+        await allowLocalTraffic(context)
+        const page = await context.newPage()
+        await page.goto(`${studentUrl}/login`)
+        await page.getByLabel('学号', { exact: true }).fill(account)
+        await page.getByLabel('密码', { exact: true }).fill(password)
+        const loggedIn = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login')
+        await page.getByRole('button', { name: '立即登录' }).click()
+        await readResult(await loggedIn)
+        await expect(page).not.toHaveURL(/\/login/)
+        return page
+      })
     } finally {
-      await context.close()
+      await Promise.all(contexts.map(context => context.close()))
     }
+  },
+
+  student: async ({ openStudent }, use) => {
+    await use(await openStudent('study-e2e-student'))
   },
 })

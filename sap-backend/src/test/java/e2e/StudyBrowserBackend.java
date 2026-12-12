@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -36,7 +37,7 @@ public final class StudyBrowserBackend {
     public static void main(String[] args) {
         String disabledEndpoint = "http://127.0.0.1:1";
         // Pin isolation settings above environment defaults and never load a developer's application-dev.yml.
-        new SpringApplication(SapApplication.class, Fixtures.class, Ready.class).run(
+        new SpringApplication(SapApplication.class, Fixtures.class, FixtureEndpoints.class).run(
                 "--spring.config.location=classpath:/application.yml",
                 "--spring.profiles.active=study-browser",
                 "--server.address=127.0.0.1",
@@ -79,9 +80,13 @@ public final class StudyBrowserBackend {
                 insertAccount(db, 501, "study-e2e-admin", "回归管理员", grade, password, 2);
                 insertAccount(db, 502, "study-e2e-student", "回归学生", grade, password, 3);
                 insertAccount(db, 503, "study-e2e-peer", "回归同组成员", grade, password, 3);
+                insertAccount(db, 504, "study-e2e-leader-a", "回归负责人甲", grade, password, 3);
+                insertAccount(db, 505, "study-e2e-leader-b", "回归负责人乙", grade, password, 3);
+                insertAccount(db, 506, "study-e2e-progress", "回归进度学生", grade, password, 3);
+                insertAccount(db, 507, "study-e2e-unassigned", "回归未分配学生", grade, password, 3);
                 db.update("""
                         INSERT INTO study_activity(id,grade,seq_num,current_week,active_week,title,status,deleted,created_at)
-                        VALUES (501,?,1,4,1,'浏览器回归学习活动',1,0,CURRENT_TIMESTAMP)
+                        VALUES (501,?,1,6,1,'浏览器回归学习活动',1,0,CURRENT_TIMESTAMP)
                         """, grade);
                 var seed = new ResourceDatabasePopulator(new ClassPathResource("e2e/study-browser.sql"));
                 seed.setSqlScriptEncoding("UTF-8");
@@ -130,11 +135,26 @@ public final class StudyBrowserBackend {
     }
 
     @RestController
-    static class Ready {
+    static class FixtureEndpoints {
         private final ApplicationAvailability availability;
 
-        Ready(ApplicationAvailability availability) {
+        private final JdbcTemplate db;
+
+        FixtureEndpoints(ApplicationAvailability availability, JdbcTemplate db) {
             this.availability = availability;
+            this.db = db;
+        }
+
+        // Replay a completed rejudge for the single seeded WA. No judge node is started.
+        @PostMapping("/__study-e2e/replay-rejudge")
+        ResponseEntity<Void> replayRejudge() {
+            int changed = db.update("""
+                    UPDATE oj_submission
+                    SET status='AC', result_version=2, ever_accepted=TRUE, finished_at=CURRENT_TIMESTAMP,
+                        result_json='{"verdict":"AC"}'
+                    WHERE id=5113 AND status='WA' AND result_version=1
+                    """);
+            return changed == 1 ? ResponseEntity.noContent().build() : ResponseEntity.status(409).build();
         }
 
         @GetMapping("/__study-e2e/ready")

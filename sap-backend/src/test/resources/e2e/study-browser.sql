@@ -39,3 +39,36 @@ VALUES
 INSERT INTO oj_submission
   (user_id,problem_id,problem_set_id,problem_set_item_id,accepted_at,revision,validation_signature,kind,language,mode,status,snapshot_json,created_at)
 VALUES (503,501,501,501,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC','{"pack":{},"languages":["PYTHON"],"signature":"study-browser-v1"}',CURRENT_TIMESTAMP);
+
+-- Weeks 5 and 6 belong to the progress regression. The first leader's assignment changes by week.
+INSERT INTO study_leader(id,activity_id,user_id,student_id,deleted,created_at) VALUES
+  (504,501,504,'study-e2e-leader-a',0,CURRENT_TIMESTAMP),
+  (505,501,505,'study-e2e-leader-b',0,CURRENT_TIMESTAMP);
+
+INSERT INTO study_member(activity_id,week,user_id,leader_id,deleted,created_at) VALUES
+  (501,5,506,504,0,CURRENT_TIMESTAMP), (501,6,506,505,0,CURRENT_TIMESTAMP),
+  (501,5,503,505,0,CURRENT_TIMESTAMP), (501,6,503,504,0,CURRENT_TIMESTAMP),
+  (501,5,507,NULL,0,CURRENT_TIMESTAMP);
+
+-- The four valid submissions predate the homework. Every excluded row is populated
+-- independently so removing any one validity check changes the visible summary.
+INSERT INTO oj_submission
+  (id,user_id,problem_id,problem_set_id,problem_set_item_id,accepted_at,revision,validation_signature,
+   kind,language,mode,status,result_version,code,result_json,created_at)
+VALUES
+  (5111,506,501,501,501,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5112,506,501,501,501,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5113,506,502,501,502,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','WA',1,'private-fixture-source','{"cases":[{"input":"hidden-fixture-input"}]}','2023-11-14 00:00:00'),
+  (5114,506,502,501,502,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','CE',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5115,506,502,501,502,1700000000000,1,'study-browser-v1','RUN','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5116,506,501,506,508,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5117,506,503,501,503,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5118,506,502,501,502,1700000000000,0,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5119,506,502,501,502,1700000000000,1,'study-browser-old','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5120,506,502,501,502,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','FUNCTION','AC',1,NULL,NULL,'2023-11-14 00:00:00'),
+  (5121,506,502,NULL,NULL,1700000000000,1,'study-browser-v1','SUBMIT','PYTHON','STDIO','AC',1,NULL,NULL,'2023-11-14 00:00:00');
+
+-- The shared test backend also runs the regular snapshot compactor.
+UPDATE oj_submission
+SET snapshot_json=CONCAT('{"pack":{},"languages":["PYTHON"],"signature":"', validation_signature, '"}')
+WHERE user_id=506;

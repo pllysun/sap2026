@@ -84,6 +84,9 @@
                         <strong>已通过 {{ status.ojProgress.solved }} / {{ status.ojProgress.total }} 题</strong>
                         <span>正式提交 {{ status.ojProgress.submissions }} 次</span>
                       </div>
+                      <p v-if="Object.keys(status.ojProgress.errors || {}).length" class="t-caption">
+                        {{ formatOjFailures(status.ojProgress.errors) }}
+                      </p>
                       <progress v-if="status.ojProgress.total" aria-label="通过题数" :value="status.ojProgress.solved" :max="status.ojProgress.total"></progress>
                       <p v-else class="t-caption">题单中暂时没有有效题目</p>
                       <div class="hw-actions">
@@ -379,6 +382,7 @@ import request from '@/utils/request'
 import { useUserStore } from '@/stores/user'
 import { useDialog } from '@/utils/useDialog'
 import { openStoredFile } from '@/utils/downloadFile'
+import { formatOjFailures } from '../../../shared/studyOj.mjs'
 const openAttachment = (value, name) => openStoredFile(value, name).catch(e => window.alert(e.message))
 function canPreviewHomework(homework) {
   return /\.(md|markdown)$/i.test(homework?.fileName || '')
