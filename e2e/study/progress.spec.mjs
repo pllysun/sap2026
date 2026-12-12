@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
-import { readResult, test } from './fixtures.mjs'
-import { adminUrl, backendUrl, studentUrl } from '../playwright.config.mjs'
+import { readResult, studyApi, test } from './fixtures.mjs'
+import { backendUrl, studentUrl } from '../playwright.config.mjs'
 
 const activityId = 501
 const week = 5
@@ -13,13 +13,6 @@ const unassignedName = '回归未分配学生'
 const setName = '回归入门 · 公开练习'
 const comment = '解题思路清晰，请继续补充边界情况的分析。'
 const failures = { CE: '1', WA: '1' }
-
-async function studyApi(page, path, options = {}) {
-  const origin = new URL(page.url()).origin
-  const token = await page.evaluate(key => localStorage.getItem(key), origin === adminUrl ? 'sap-token' : 'sap_token')
-  expect(token).toBeTruthy()
-  return page.request.fetch(origin + '/api/study' + path, { ...options, headers: { 'sap-token': token } })
-}
 
 async function groupRequest(page, selectedWeek = week, extra = {}) {
   return studyApi(page, '/homework/oj-progress', { params: { activityId, week: selectedWeek, ...extra } })

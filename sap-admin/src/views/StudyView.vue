@@ -1192,6 +1192,7 @@ const handleScore = async (row) => {
       activityId: selectedActivity.value.id,
       week: unifiedWeek.value,
       memberUserId: row.userId,
+      expectedSubmissionId: row.materials?.[0]?.id ?? null,
       score, comment
     })
     ElMessage.success(`${row.userName} 评分成功: ${score}分`)

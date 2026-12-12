@@ -12,6 +12,8 @@ import org.apache.ibatis.plugin.*;
 import java.sql.Connection;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -53,7 +55,7 @@ class StudyServiceDatabaseTest {
     @BeforeEach
     void setup() {
         var ds = new JdbcDataSource();
-        ds.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        ds.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000");
         db = new JdbcTemplate(ds);
         tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
         db.execute("""
@@ -217,10 +219,55 @@ class StudyServiceDatabaseTest {
         return (List<Map<String, Object>>) response.get(key);
     }
 
-    @Test
-    void gradeAndDeletionUseTheSameTransactionLock() throws Exception {
+    private void race(Runnable first, Runnable second, String reason) throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var pending = tx.execute(t -> {
+                first.run();
+                var result = executor.submit(() -> tx.executeWithoutResult(other -> second.run()));
+                // Wait for actual lock contention on another connection before committing.
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (db.queryForObject("""
+                        SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS
+                        WHERE BLOCKER_ID = SESSION_ID()
+                        """, Integer.class) == 0) {
+                    assertFalse(result.isDone(), "second transaction did not wait for the row lock");
+                    assertTrue(System.nanoTime() < deadline, "no blocked session");
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+                }
+                return result;
+            });
+            var error = assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(BusinessException.class, error.getCause());
+            assertTrue(error.getCause().getMessage().contains(reason), error.getCause().getMessage());
+        }
+    }
+
+    enum Change { DELETE, REPLACE, LATE }
+
+    @ParameterizedTest
+    @EnumSource(Change.class)
+    void gradingFirstFreezesTheReviewedSubmission(Change change) throws Exception {
+        var score = prepareReview(change);
+        assertThrows(BusinessException.class, () -> service.rescore(score));
+        race(() -> service.score(score), () -> changeSubmission(change), "已评分");
+        assertEquals(8, db.queryForObject("SELECT score FROM study_score", Integer.class));
+        assertEquals(change == Change.LATE ? List.of() : List.of("one.pdf"), submissionNames());
+        score.setScore(9);
+        tx.executeWithoutResult(t -> service.rescore(score));
+        assertEquals(9, db.queryForObject("SELECT score FROM study_score", Integer.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Change.class)
+    void changingSubmissionFirstRejectsTheStaleReview(Change change) throws Exception {
+        var score = prepareReview(change);
+        race(() -> changeSubmission(change), () -> service.score(score), "提交已变更");
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM study_score", Integer.class));
+        assertEquals(change == Change.DELETE ? List.of() : List.of("two.pdf"), submissionNames());
+    }
+
+    private StudyScore prepareReview(Change change) {
         db.execute("INSERT INTO study_leader(activity_id,user_id) VALUES(1,90)");
-        tx.executeWithoutResult(t -> service.submitStudentHomework(1L, 1, 10L, null, FILE, "one.pdf"));
         StudyScore score = new StudyScore();
         score.setActivityId(1L);
         score.setWeek(1);
@@ -228,30 +275,25 @@ class StudyServiceDatabaseTest {
         score.setMemberUserId(10L);
         score.setScore(8);
         score.setComment("全部步骤清晰，还可以进一步精简");
-        assertThrows(BusinessException.class, () -> service.rescore(score));
-        CountDownLatch pending = new CountDownLatch(1);
-        try (var executor = Executors.newSingleThreadExecutor()) {
-            var deletion = tx.execute(t -> {
-                service.score(score);
-                var result = executor.submit(() -> {
-                    pending.countDown();
-                    tx.executeWithoutResult(other -> service.deleteMySubmission(1L, 1, 10L));
-                });
-                assertDoesNotThrow(() -> assertTrue(pending.await(5, TimeUnit.SECONDS)));
-                assertThrows(TimeoutException.class, () -> result.get(100, TimeUnit.MILLISECONDS));
-                return result;
-            });
-            var failure = assertThrows(ExecutionException.class, () -> deletion.get(5, TimeUnit.SECONDS));
-            assertInstanceOf(BusinessException.class, failure.getCause());
-            assertTrue(failure.getCause().getMessage().contains("已评分"));
+        if (change == Change.LATE) {
+            tx.executeWithoutResult(t -> service.nextWeek(1L));
+        } else {
+            tx.executeWithoutResult(t -> service.submitStudentHomework(1L, 1, 10L, null, FILE, "one.pdf"));
+            score.setExpectedSubmissionId(db.queryForObject("SELECT id FROM study_material WHERE file_type=2", Long.class));
         }
-        score.setScore(9);
-        tx.executeWithoutResult(t -> service.rescore(score));
-        assertEquals(9, db.queryForObject("SELECT score FROM study_score", Integer.class));
-        assertThrows(BusinessException.class, () -> service.submitStudentHomework(1L, 1, 10L, null, FILE, "two.pdf"));
-        tx.executeWithoutResult(t -> service.nextWeek(1L));
-        assertThrows(BusinessException.class, () -> service.lateSubmitStudentHomework(1L, 1, 10L, null, FILE, "two.pdf"));
-        assertEquals("one.pdf", db.queryForObject("SELECT file_name FROM study_material WHERE file_type=2", String.class));
+        return score;
+    }
+
+    private void changeSubmission(Change change) {
+        switch (change) {
+            case DELETE -> service.deleteMySubmission(1L, 1, 10L);
+            case REPLACE -> service.submitStudentHomework(1L, 1, 10L, null, FILE, "two.pdf");
+            case LATE -> service.lateSubmitStudentHomework(1L, 1, 10L, null, FILE, "two.pdf");
+        }
+    }
+
+    private List<String> submissionNames() {
+        return db.queryForList("SELECT file_name FROM study_material WHERE file_type=2", String.class);
     }
 
     @Test

@@ -4,6 +4,11 @@ import com.sap.SapApplication;
 import com.sap.service.CosService;
 import com.sap.service.EmailService;
 import com.sap.service.SettingService;
+import com.sap.service.StudyService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicReference;
 import com.sap.util.PasswordUtil;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
@@ -18,6 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -42,6 +48,7 @@ public final class StudyBrowserBackend {
                 "--spring.profiles.active=study-browser",
                 "--server.address=127.0.0.1",
                 "--server.port=18081",
+                "--study.publish.initial-delay=86400000",
                 "--spring.datasource.url=jdbc:h2:mem:study_browser;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
                 "--spring.datasource.driver-class-name=org.h2.Driver",
                 "--spring.datasource.username=sa",
@@ -72,6 +79,19 @@ public final class StudyBrowserBackend {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Fixtures {
+        @Bean
+        AtomicReference<Instant> studyTime() {
+            return new AtomicReference<>(Instant.parse("2035-01-01T08:59:59Z"));
+        }
+
+        @Bean
+        Clock studyClock(AtomicReference<Instant> studyTime) {
+            Clock clock = mock(Clock.class);
+            when(clock.getZone()).thenReturn(ZoneOffset.UTC);
+            when(clock.instant()).thenAnswer(call -> studyTime.get());
+            return clock;
+        }
+
         @Bean
         ApplicationRunner seedStudyBrowserData(DataSource dataSource, JdbcTemplate db, SettingService settings) {
             return args -> {
@@ -140,9 +160,38 @@ public final class StudyBrowserBackend {
 
         private final JdbcTemplate db;
 
-        FixtureEndpoints(ApplicationAvailability availability, JdbcTemplate db) {
+        private final StudyService study;
+        private final AtomicReference<Instant> studyTime;
+
+        FixtureEndpoints(ApplicationAvailability availability, JdbcTemplate db, StudyService study,
+                         AtomicReference<Instant> studyTime) {
             this.availability = availability;
             this.db = db;
+            this.study = study;
+            this.studyTime = studyTime;
+        }
+
+        @PostMapping("/__study-e2e/start-schedule")
+        void startSchedule() {
+            db.update("""
+                    INSERT INTO study_activity(id,grade,seq_num,current_week,active_week,title,status,deleted,created_at)
+                    SELECT 530,grade,2,2,2,'跨周回归活动',1,0,CURRENT_TIMESTAMP FROM study_activity WHERE id=501
+                    """);
+            db.update("""
+                    INSERT INTO study_member(activity_id,week,user_id,deleted,created_at) VALUES
+                    (530,1,502,0,CURRENT_TIMESTAMP),(530,1,507,0,CURRENT_TIMESTAMP),
+                    (530,2,502,0,CURRENT_TIMESTAMP),(530,2,503,0,CURRENT_TIMESTAMP)
+                    """);
+            db.update("""
+                    INSERT INTO study_material(activity_id,week,file_type,user_id,title,file_name,file_url,created_at)
+                    VALUES (530,7,1,501,'旧排期','legacy.md','https://study-fixtures.invalid/uploads/legacy.md',CURRENT_TIMESTAMP)
+                    """);
+        }
+
+        @PostMapping("/__study-e2e/tick")
+        int tick(@RequestParam(defaultValue = "false") boolean due) {
+            if (due) studyTime.set(Instant.parse("2035-01-01T09:00:00Z"));
+            return study.processScheduledPublish();
         }
 
         // Replay a completed rejudge for the single seeded WA. No judge node is started.

@@ -56,3 +56,10 @@ export const test = base.extend({
     await use(await openStudent('study-e2e-student'))
   },
 })
+
+export async function studyApi(page, path, options = {}) {
+  const origin = new URL(page.url()).origin
+  const token = await page.evaluate(key => localStorage.getItem(key), origin === adminUrl ? 'sap-token' : 'sap_token')
+  expect(token).toBeTruthy()
+  return page.request.fetch(origin + '/api/study' + path, { ...options, headers: { 'sap-token': token } })
+}

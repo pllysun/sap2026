@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -17,6 +18,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class StudyService {
+    @Autowired(required = false)
+    private Clock clock = Clock.systemDefaultZone();
+
     @Autowired
     private com.sap.service.mail.EmailBusinessHooks emailHooks;
 
@@ -186,7 +190,7 @@ public class StudyService {
             maxWeek = Math.max(maxWeek, homework.getWeek());
         }
 
-        LocalDateTime detailNow = LocalDateTime.now();
+        LocalDateTime detailNow = LocalDateTime.now(clock);
         List<Map<String, Object>> weekSummaries = new ArrayList<>();
         for (int w = 1; w <= maxWeek; w++) {
             Map<String, Object> ws = new HashMap<>();
@@ -514,7 +518,7 @@ public class StudyService {
     /** 只处理下一周已到期的活动。连续到期可逐周补齐，遇到空档或未来排期即停。 */
     @Transactional
     public int processScheduledPublish() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         List<StudyActivity> activities = studyActivityMapper.lockDueActivities(now);
         if (activities.isEmpty()) return 0;
         List<Long> ids = activities.stream().map(StudyActivity::getId).toList();
@@ -553,7 +557,7 @@ public class StudyService {
                         .eq(StudyMaterial::getActivityId, activityId)
                         .eq(StudyMaterial::getFileType, 1)
                         .orderByAsc(StudyMaterial::getWeek));
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         Set<Long> ids = homeworks.stream().map(StudyMaterial::getOjSetId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, String> names = ids.isEmpty() ? Map.of() : studyOjService.names(ids);
@@ -604,7 +608,7 @@ public class StudyService {
         if (activity == null) throw new BusinessException("活动不存在");
         // 未来周的“立即发布”由下一次调度处理，不能在保存时跳过中间周，也不能遗漏空时间。
         if (week > activity.getCurrentWeek() && publishTime == null) {
-            publishTime = LocalDateTime.now().withNano(0);
+            publishTime = LocalDateTime.now(clock).withNano(0);
         }
         if (ojSetId != null) studyOjService.requireBindable(ojSetId);
 
@@ -753,7 +757,7 @@ public class StudyService {
                 .eq(StudyMaterial::getActivityId, activityId)
                 .eq(StudyMaterial::getWeek, week)
                 .eq(StudyMaterial::getFileType, 1));
-        if (homework == null || (homework.getPublishTime() != null && homework.getPublishTime().isAfter(LocalDateTime.now()))) {
+        if (homework == null || (homework.getPublishTime() != null && homework.getPublishTime().isAfter(LocalDateTime.now(clock)))) {
             throw new BusinessException("该周期尚未发布作业");
         }
         if (homework.getOjSetId() != null && (homework.getFileUrl() == null || homework.getFileUrl().isBlank())) {
@@ -821,6 +825,14 @@ public class StudyService {
         LambdaQueryWrapper<StudyScore> check = checkScoring(studyScore);
         if (studyScoreMapper.selectCount(check) > 0) {
             throw new BusinessException("该成员本周期已评分");
+        }
+
+        // 活动锁只能保证写入顺序，仍需核对负责人打开页面时看到的附件。
+        StudyMaterial current = studyMaterialMapper.selectOne(submissionQuery(
+                studyScore.getActivityId(), studyScore.getWeek(), studyScore.getMemberUserId())
+                .select(StudyMaterial::getId));
+        if (!Objects.equals(studyScore.getExpectedSubmissionId(), current == null ? null : current.getId())) {
+            throw new BusinessException(409, "作业提交已变更，请刷新后重新核对");
         }
 
         try {
@@ -935,7 +947,7 @@ public class StudyService {
         result.put("joined", memberCount > 0);
 
         // 当前周期作业（学生端：仅返回已发布的作业，未到发布时间的对学生不可见）
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         StudyMaterial homework = studyMaterialMapper.selectOne(
                 new LambdaQueryWrapper<StudyMaterial>()
                         .eq(StudyMaterial::getActivityId, latest.getId())
