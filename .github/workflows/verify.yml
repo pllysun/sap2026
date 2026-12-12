@@ -53,5 +53,3 @@ jobs:
       - run: npm ci --no-fund --no-audit && npm run build
         working-directory: sap-admin
       - run: node --test sap-user/src/utils/*.test.js sap-user/src/utils/*.test.mjs sap-user/src/utils/ojAssist/*.test.js sap-admin/scripts/*.test.mjs shared/*.test.mjs
-
-# Temporary positive control for issue #57.
