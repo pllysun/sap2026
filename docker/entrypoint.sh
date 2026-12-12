@@ -161,6 +161,7 @@ generate_https_config() {
 
         # /admin 精确匹配 → 301 重定向到 /admin/
         location = /admin {
+            absolute_redirect off;
             return 301 /admin/;
         }
 
@@ -321,6 +322,7 @@ http {
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
 
         location = /admin {
+            absolute_redirect off;
             return 301 /admin/;
         }
 
