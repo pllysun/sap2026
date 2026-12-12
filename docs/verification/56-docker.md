@@ -38,3 +38,18 @@ PATH="$work/venv/bin:$PATH" NODE_PATH="$work/browser/node_modules" \
 在 WSL2 Ubuntu 上用 Docker Engine 29.1.3 和 Buildx 0.30.1 执行。临时 Docker 引擎关闭了 IP 转发，构建命令额外使用 `--network host` 下载依赖，应用运行时使用独立容器网络。镜像从 `7397cde` 的全新 Git 归档执行 `docker build --no-cache --network host --progress=plain -f docker/Dockerfile -t sap56:local .`。相同输入的并发构建步骤由 BuildKit 共享。源码中没有 `dist`、`node_modules` 或 `target`。
 
 主后端另在 Linux 的独立源码目录用 JDK 21、Maven 3.9.9 和离线依赖缓存执行 `mvn clean verify`，1,372 个用例全部通过。JaCoCo 行覆盖率 96.4263%，指令覆盖率 95.4118%。镜像的前端构建阶段使用 Node.js 22.24.0，执行 [CI 中的 Node 测试](../../.github/workflows/verify.yml)，105 个用例全部通过。管理端的 5 个入口资源通过构建检查，Vite 仍提示有分块超过 500 kB。
+
+## 双端验收结果
+
+本地 Linux amd64 镜像 ID 为 `sha256:5361e6ea97b051ce1c0380c6f7b4dfab90da73584370f7f927bb2a4df93f9751`。Docker 内的 Maven 编译 336 个 Java 源文件，Spring Boot 重打包后镜像内的 `/app/app.jar` 为 129,142,329 字节。两个 Vite 生产构建均成功，用户端和管理端入口分别位于 `/app/static/user/` 与 `/app/static/admin/`。
+
+执行两次 `PLAYWRIGHT_CHANNEL=chrome bash ops/docker-study/run.sh sap56:local`，使用 Playwright Core 1.66.0 和 Chrome 158.0.8127.109。两次均通过，分别访问 `127.0.0.1:32773` 和 `127.0.0.1:32774`。每轮都新建 H2 数据库、凭据和浏览器会话。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 容器与代理 | Docker 报告 `healthy`。应用连接 `jdbc:h2:file:/app/data/sap`，初始化 5 个角色、8 个身份及管理员。`/api/ping` 返回 HTTP 200 和 `pong`。访问 `/admin` 返回 301，跳到同端口的 `/admin/`。 |
+| 管理员 | 在 `/admin/study` 登录，搜索“加法”，选择“加法练习”并提交“第一周作业”。刷新后显示测试成员 0 / 1，排期返回第 1 周已发布、题单 ID 56。登录、题单搜索、作业保存、活动列表与排期接口均返回 HTTP 200 和业务码 200。 |
+| 学生 | 在用户端登录，从首页点击“学习小组”。`/study` 和刷新后的 `/api/study/my-status` 均确认关联题单 56，显示已通过 0 / 1 题。点击“进入题单”到达 `/oj/sets/56`，刷新仍可见“两个整数求和”。登录、个人状态和题单详情均返回 HTTP 200 和业务码 200。 |
+| 资源与隔离 | 每轮读取 103 个不同的静态资源路径，覆盖两端 JS 和 CSS。没有同源请求失败、HTTP 错误、静态资源返回 HTML 或页面未捕获异常。站外请求被阻止。测试结束后该临时 Docker 引擎的容器和卷数量均为 0。 |
+
+另在禁用网络的容器内使用临时自签名证书测试生成的 HTTPS 配置。两份配置均通过 `nginx -t`，HTTPS 的 `/admin` 返回 `301 /admin/`。未申请公网证书、连接生产服务、发布应用或推送镜像。
