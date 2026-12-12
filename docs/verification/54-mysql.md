@@ -13,12 +13,22 @@ mvn -Dtest=StudyMySqlIT test
 
 如果可执行文件不在 PATH 中，可在 Maven 命令中加 `"-Dmysqld=完整的 mysqld 可执行文件路径"`。这是独立的集成测试，默认的 `mvn clean verify` 仍能在没有 MySQL 的机器上运行。查看控制台的 `[SQL]` 行及其下方的查询计划，JUnit 结果位于 `target/surefire-reports/TEST-com.sap.service.mysql.StudyMySqlIT.xml`。
 
+本次在 Windows 上，JaCoCo 代理从含中文的路径启动时报告 `processing of -javaagent failed`。复验使用指向同一工作区和本地 Maven 依赖缓存的纯英文短路径，Maven 通过 `-Dmaven.repo.local` 指定缓存。未更改 POM 或覆盖率门槛。
+
 1. [LocalMySql](../../sap-backend/src/test/java/com/sap/service/mysql/LocalMySql.java) 在 JUnit 临时目录用 `--no-defaults --initialize-insecure` 离线初始化。独立服务只绑定 `127.0.0.1` 随机端口，关闭 X 协议。启动脚本设定随机密码并创建 `study_it`，连通后移除脚本。测试不接收数据库连接串。
 2. [旧库样例](../../sap-backend/src/test/resources/study/legacy.sql) 取自 `d1081c5` 的 `sql/init.sql` 第 11 至 15 张表，保留旧非空约束和索引。先写入合成成员、负责人、题目附件、学生提交和人工评分。[StudyBackend](../../sap-backend/src/test/java/com/sap/service/mysql/StudyBackend.java) 加载主后端的实体及 `application.yml`，在同一个库上启动两次 Spring 上下文，使用 Hibernate 的 `ddl-auto=update`，DDL 出错即失败。
 3. [StudyMySqlIT](../../sap-backend/src/test/java/com/sap/service/mysql/StudyMySqlIT.java) 通过 MockMvc 调用真实 StudyController、服务、MyBatis 和 JDBC。登录身份与角色由测试指定，邮件、对象存储和图片转存使用替身。测试不启动网络监听的 Web 服务、调度器或判题节点，不覆盖登录拦截器或浏览器流程。
 4. 测试正常结束或断言失败时，关闭上下文，对本次实例发出 `SHUTDOWN`，等待进程退出，由 JUnit 删除临时目录。若强制终止 JVM，按输出的 `MySQL temp directory` 检查进程命令行，只停止 `--datadir` 指向该目录下 `data` 的测试进程，确认退出后删除该临时目录。不要停止系统数据库服务。
 
 ## 验收结果
+
+独立 MySQL 测试 7 项通过。另行执行 `mvn clean verify`，主后端 1,372 项测试全部通过，无跳过。JaCoCo 行覆盖率为 96.4990%（11,935 / 12,368），指令覆盖率为 95.4695%（82,815 / 86,745），均取自这次全量构建的 XML 根节点。
+
+2026-12-12 在包含 #51 的 `preview` 基线 `4bd8478` 上合并执行两组测试，1,379 项全部通过，无跳过，覆盖率与上次一致。对应的 `codex/duan` 基线 `4b863f7` 使用相同的主后端源码。合并复验命令如下。
+
+```sh
+mvn clean verify "-Dtest=Test*,*Test,*Tests,*TestCase,StudyMySqlIT"
+```
 
 - 升级前、首次启动、重启后，`information_schema.columns` 中 `study_material.oj_set_id` 分别有 0、1、1 列。旧作业关联为 NULL。学生端能读取旧作业地址、提交文件、4 分及历史评语。新活动成功保存纯题单，旧活动仍能读回原附件。
 - [合成判题结果](../../sap-backend/src/test/resources/study/attempts.sql) 在发布前写入。学生 10 对同一道题通过两次，另有两次 WA 和一次 CE，接口返回通过 1/2、正式提交 5 次。试跑、作废、旧版本、签名或模式不符、未受理、其他题单和散题不计入。负责人 90 仅看到 10 和零提交的 12，负责人 91 仅看到 11 的一次 RE，管理员看到全部 3 人，普通成员访问组进度返回业务码 403。把一次 WA 重判成 AC 后，进度变为 2/2，人工 8 分和评语不变。
@@ -27,7 +37,7 @@ mvn -Dtest=StudyMySqlIT test
 
 ## SQL 次数及执行计划
 
-只在被测调用期间开启临时实例的 `mysql.general_log`，统计服务端实际执行的业务查询和写入，排除连接初始化、事务控制、造数与断言。每次操作后关闭日志，再对捕获的查询运行 `EXPLAIN FORMAT=TREE`。下表为本次样例的结果。优化器可能随版本、统计信息和数据规模改变计划。
+只在被测调用期间开启临时实例的 `mysql.general_log`，统计服务端实际执行的业务查询和写入，排除连接初始化、事务控制、造数与断言。每次操作后关闭日志，再对捕获的查询运行 `EXPLAIN FORMAT=TREE`。查看[关键查询与执行计划摘录](54-mysql-plans.txt)，每个 `[SQL]` 标题中的数字为该次调用的 SQL 总数。优化器可能随版本、统计信息和数据规模改变计划。
 
 | 被测操作 | SQL 条数 | 核对结果 |
 | --- | ---: | --- |
