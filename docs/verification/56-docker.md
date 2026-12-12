@@ -53,3 +53,7 @@ PATH="$work/venv/bin:$PATH" NODE_PATH="$work/browser/node_modules" \
 | 资源与隔离 | 每轮读取 103 个不同的静态资源路径，覆盖两端 JS 和 CSS。没有同源请求失败、HTTP 错误、静态资源返回 HTML 或页面未捕获异常。站外请求被阻止。测试结束后该临时 Docker 引擎的容器和卷数量均为 0。 |
 
 另在禁用网络的容器内使用临时自签名证书测试生成的 HTTPS 配置。两份配置均通过 `nginx -t`，HTTPS 的 `/admin` 返回 `301 /admin/`。未申请公网证书、连接生产服务、发布应用或推送镜像。
+
+## 交付前复验
+
+测试期间 [#57](https://github.com/pllysun/sap2026/issues/57) 更新了两个 Web 端的锁文件。合入 `preview` 的 `6499252` 后，从 [a92cddf](https://github.com/pllysun/sap2026/commit/a92cddfb7d8b9b7abc29d238b324b9ffb458aaed) 再次导出干净源码。用 `docker build --no-cache-filter frontend-build --network host --progress=plain -f docker/Dockerfile -t sap56:integrated .` 重新安装两端依赖并构建，复用输入未变的后端与运行环境层。生成的运行镜像 ID 与上面一致。105 个 Node 用例再次通过。第三次运行 `bash ops/docker-study/run.sh sap56:integrated` 使用新数据库和 `127.0.0.1:32775`，两端登录、作业发布、进度、题单跳转、页面刷新与 103 个静态资源检查均通过，退出后无残留容器和卷。
