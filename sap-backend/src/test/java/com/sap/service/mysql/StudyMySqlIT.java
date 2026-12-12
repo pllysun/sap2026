@@ -25,12 +25,15 @@ import org.springframework.util.function.ThrowingSupplier;
 
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.*;
 import java.util.stream.LongStream;
 
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mockStatic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -144,7 +147,8 @@ class StudyMySqlIT {
                 .andExpect(jsonPath("$.data.ojProgress.setName").value("数组入门"))
                 .andExpect(jsonPath("$.data.ojProgress.solved").value(1))
                 .andExpect(jsonPath("$.data.ojProgress.total").value(2))
-                .andExpect(jsonPath("$.data.ojProgress.submissions").value(5));
+                .andExpect(jsonPath("$.data.ojProgress.submissions").value(5))
+                .andExpect(jsonPath("$.data.ojProgress.errors").value(equalTo(Map.of("WA", 2, "CE", 1))));
 
         String progress = "/api/study/homework/oj-progress?activityId=2&week=2";
         measure("leader progress", 5, () -> as(90, get(progress)))
@@ -152,11 +156,11 @@ class StudyMySqlIT {
                 .andExpect(jsonPath("$.data.members[*].userId").value(contains(10, 12)))
                 .andExpect(jsonPath("$.data.members[0].solved").value(1))
                 .andExpect(jsonPath("$.data.members[0].submissions").value(5))
-                .andExpect(jsonPath("$.data.members[0].errors.WA").value(2))
-                .andExpect(jsonPath("$.data.members[0].errors.CE").value(1))
-                .andExpect(jsonPath("$.data.members[1].submissions").value(0));
+                .andExpect(jsonPath("$.data.members[0].errors").value(equalTo(Map.of("WA", 2, "CE", 1))))
+                .andExpect(jsonPath("$.data.members[1].submissions").value(0))
+                .andExpect(jsonPath("$.data.members[1].errors").value(equalTo(Map.of())));
         as(91, get(progress)).andExpect(jsonPath("$.data.members[*].userId").value(contains(11)))
-                .andExpect(jsonPath("$.data.members[0].errors.RE").value(1));
+                .andExpect(jsonPath("$.data.members[0].errors").value(equalTo(Map.of("RE", 1))));
         as(99, get(progress)).andExpect(jsonPath("$.data.members[*].userId").value(contains(10, 11, 12)));
         as(10, get(progress)).andExpect(jsonPath("$.code").value(403));
 
@@ -166,7 +170,7 @@ class StudyMySqlIT {
         assertEquals(1, db.update("UPDATE oj_submission SET status='AC' WHERE accepted_at=3"));
         as(10, get("/api/study/my-status"))
                 .andExpect(jsonPath("$.data.ojProgress.solved").value(2))
-                .andExpect(jsonPath("$.data.ojProgress.errors.WA").value(1))
+                .andExpect(jsonPath("$.data.ojProgress.errors").value(equalTo(Map.of("WA", 1, "CE", 1))))
                 .andExpect(jsonPath("$.data.weekScore.score").value(8))
                 .andExpect(jsonPath("$.data.weekScore.comment").value("人工评语保留，注意检查边界"));
         as(99, get("/api/study/homework/schedule?activityId=1"))
@@ -201,9 +205,7 @@ class StudyMySqlIT {
 
     @Test
     void gradingBlocksDeletionAndPreservesTheSubmittedFile() throws Exception {
-        secondActivity();
-        attachment(2);
-        study.submitStudentHomework(2L, 2, 10L, null, "https://files.example.test/original", "original.pdf");
+        prepareOriginalSubmission();
         gradeWhileStudentWaits(2, () -> study.deleteMySubmission(2L, 2, 10L));
         assertEquals(List.of("original.pdf"), submittedFiles());
     }
@@ -263,16 +265,22 @@ class StudyMySqlIT {
                 """, Integer.class, week));
     }
 
-    @Test
-    void failedReplacementRollsBackThePrecedingDelete() {
+    private void prepareOriginalSubmission() {
         secondActivity();
         attachment(2);
         study.submitStudentHomework(2L, 2, 10L, null, "https://files.example.test/original", "original.pdf");
+    }
+
+    @Test
+    void failedReplacementRollsBackThePrecedingDelete() {
+        prepareOriginalSubmission();
         // 严格模式下，超长标题让替换流程的 INSERT 在 DELETE 之后失败。
         assertThrows(DataIntegrityViolationException.class, () -> study.submitStudentHomework(
                 2L, 2, 10L, "x".repeat(201), "https://files.example.test/replacement", "new.pdf"));
         assertEquals(List.of("original.pdf"), submittedFiles());
     }
+
+    private record Batch(long activity, int members, int statements, List<Integer> loads) {}
 
     @Test
     void statementCountsGrowOnlyWhenInsertingAnotherBatch() {
@@ -294,43 +302,49 @@ class StudyMySqlIT {
                 INSERT INTO study_member(activity_id,user_id,week)
                 SELECT id,12,2 FROM study_activity WHERE id>=5 AND MOD(id,2)=0
                 """);
-        checkBatch(2L, 4, 4, List.of(2, 2));
-        checkBatch(3L, 100, 4, Collections.nCopies(10, 10));
-        checkBatch(4L, 502, 5, List.of(51, 51, 50, 50, 50, 50, 50, 50, 50, 50));
+        var expectedCounts = new HashMap<>(Map.of(1L, 3));
+        for (var batch : List.of(
+                new Batch(2, 4, 4, List.of(2, 2)),
+                new Batch(3, 100, 4, Collections.nCopies(10, 10)),
+                new Batch(4, 502, 5, List.of(51, 51, 50, 50, 50, 50, 50, 50, 50, 50)))) {
+            checkBatch(batch);
+            expectedCounts.put(batch.activity(), batch.members());
+        }
 
         var activities = measure("100 activities", 2, study::listAllActivitiesWithStats);
         assertEquals(100, activities.size());
         for (int id = 1; id <= 100; id++) {
             var activity = activities.get(100 - id);
             assertEquals((long) id, activity.get("id"));
-            long expected = switch (id) {
-                case 1 -> 3;
-                case 2 -> 4;
-                case 3 -> 100;
-                case 4 -> 502;
-                default -> id % 2 == 0 ? 1 : 0;
-            };
+            long expected = expectedCounts.getOrDefault((long) id, id % 2 == 0 ? 1 : 0);
             assertEquals(expected, activity.get("memberCount"), "activity " + id);
         }
     }
 
-    private void checkBatch(long activity, int count, int statements, List<Integer> loads) {
+    private void checkBatch(Batch batch) {
+        long activity = batch.activity();
+        int count = batch.members();
+        int leaders = batch.loads().size();
         db.update("""
                 INSERT INTO study_leader(activity_id,user_id,student_id)
                 WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<?)
                 SELECT ?,n+200,CONCAT('L',n+200) FROM seq
-                """, loads.size(), activity);
+                """, leaders, activity);
         var users = LongStream.range(1000, 1000 + count).boxed().toList();
-        int added = measure(count + " members / " + loads.size() + " leaders", statements,
+        int added = measure(count + " members / " + leaders + " leaders", batch.statements(),
                 () -> study.batchMemberJoin(activity, users));
         assertEquals(count, added);
-        assertEquals(loads, db.queryForList("""
+        assertEquals(batch.loads(), db.queryForList("""
                 SELECT COUNT(*) FROM study_member m JOIN study_leader l
                   ON l.activity_id=m.activity_id AND l.id=m.leader_id
                 WHERE m.activity_id=? AND m.week=2 AND m.deleted=0
                 GROUP BY l.id ORDER BY l.id
                 """, Integer.class, activity));
         assertEquals(0, study.batchMemberJoin(activity, users), "同一名单重复加入不产生新行");
+    }
+
+    private boolean isQuery(String sql) {
+        return sql.matches("(?i)(SELECT .* FROM |WITH ).*");
     }
 
     /** 在隔离服务端计数，覆盖 MyBatis 和直接 JDBC。只在被测调用期间开启日志。 */
@@ -348,11 +362,11 @@ class StudyMySqlIT {
                 WHERE command_type IN ('Query','Execute') ORDER BY event_time
                 """, String.class).stream()
                 .map(sql -> sql.strip().replaceAll("\\s+", " "))
-                .filter(sql -> sql.matches("(?i)(SELECT .* FROM |INSERT |DELETE |UPDATE |WITH |REPLACE ).*"))
+                .filter(sql -> isQuery(sql) || sql.matches("(?i)(INSERT|DELETE|UPDATE|REPLACE) .*"))
                 .toList();
         System.out.printf("[SQL] %s: %d%n", label, statements.size());
         for (String sql : statements) {
-            if (sql.startsWith("SELECT ")) {
+            if (isQuery(sql)) {
                 System.out.println(sql);
                 System.out.println(db.queryForObject("EXPLAIN FORMAT=TREE " + sql, String.class));
             } else {
