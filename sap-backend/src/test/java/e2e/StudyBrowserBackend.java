@@ -1,6 +1,8 @@
 package e2e;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sap.SapApplication;
+import com.sap.service.judger.OjSnapshotService;
 import com.sap.service.CosService;
 import com.sap.service.EmailService;
 import com.sap.service.SettingService;
@@ -22,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +32,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -93,7 +100,8 @@ public final class StudyBrowserBackend {
         }
 
         @Bean
-        ApplicationRunner seedStudyBrowserData(DataSource dataSource, JdbcTemplate db, SettingService settings) {
+        ApplicationRunner seedStudyBrowserData(DataSource dataSource, JdbcTemplate db, SettingService settings,
+                                               OjSnapshotService snapshots) {
             return args -> {
                 String grade = settings.getCurrentGrade();
                 String password = PasswordUtil.encode("study-browser-only");
@@ -111,6 +119,15 @@ public final class StudyBrowserBackend {
                 var seed = new ResourceDatabasePopulator(new ClassPathResource("e2e/study-browser.sql"));
                 seed.setSqlScriptEncoding("UTF-8");
                 seed.execute(dataSource);
+                // Finish snapshot migration before a scheduled batch can change the submission digests.
+                String pending = "SELECT COUNT(*) FROM oj_submission WHERE snapshot_key IS NULL";
+                int remaining = db.queryForObject(pending, Integer.class);
+                while (remaining > 0) {
+                    snapshots.compactHistory();
+                    int next = db.queryForObject(pending, Integer.class);
+                    if (next >= remaining) throw new IllegalStateException("Seed snapshot migration stalled");
+                    remaining = next;
+                }
             };
         }
 
@@ -192,6 +209,29 @@ public final class StudyBrowserBackend {
         int tick(@RequestParam(defaultValue = "false") boolean due) {
             if (due) studyTime.set(Instant.parse("2035-01-01T09:00:00Z"));
             return study.processScheduledPublish();
+        }
+
+        @PostMapping("/__study-e2e/second-set/{state}")
+        ResponseEntity<Void> changeSecondSet(@PathVariable String state) {
+            if (!List.of("PUBLIC", "ARCHIVED", "WHITELIST").contains(state)) {
+                return ResponseEntity.badRequest().build();
+            }
+            int changed = db.update("UPDATE oj_problem_set SET status=?, access_type=? WHERE id=506",
+                    state.equals("ARCHIVED") ? "ARCHIVED" : "PUBLISHED",
+                    state.equals("WHITELIST") ? "WHITELIST" : "PUBLIC");
+            return changed == 1 ? ResponseEntity.noContent().build() : ResponseEntity.status(409).build();
+        }
+
+        // Compare all columns, including source and judge results, without exposing them to the browser.
+        @GetMapping("/__study-e2e/submission-digests")
+        List<String> submissionDigests() throws Exception {
+            var digest = MessageDigest.getInstance("SHA-256");
+            var json = new ObjectMapper();
+            var hashes = new ArrayList<String>();
+            for (var row : db.queryForList("SELECT * FROM oj_submission ORDER BY id")) {
+                hashes.add(HexFormat.of().formatHex(digest.digest(json.writeValueAsBytes(row))));
+            }
+            return hashes;
         }
 
         // Replay a completed rejudge for the single seeded WA. No judge node is started.

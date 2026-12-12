@@ -57,9 +57,30 @@ export const test = base.extend({
   },
 })
 
-export async function studyApi(page, path, options = {}) {
+export async function previewAttachment(student, body) {
+  await student.getByRole('link', { name: '在线预览' }).click()
+  await expect(student.getByRole('heading', { name: body })).toBeVisible()
+  await student.getByRole('button', { name: '返回学习小组' }).click()
+}
+
+export async function submitReport(student, filename) {
+  await student.getByLabel('点击选择', { exact: true }).setInputFiles({
+    name: filename,
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# 本地测试报告\n'),
+  })
+  await student.getByRole('button', { name: '提交作业', exact: true }).click()
+  await expect(student.getByText(filename, { exact: true })).toBeVisible()
+  await expect(student.getByText('已提交', { exact: true })).toBeVisible()
+}
+
+export function studyApi(page, path, options = {}) {
+  return api(page, '/study' + path, options)
+}
+
+export async function api(page, path, options = {}) {
   const origin = new URL(page.url()).origin
   const token = await page.evaluate(key => localStorage.getItem(key), origin === adminUrl ? 'sap-token' : 'sap_token')
   expect(token).toBeTruthy()
-  return page.request.fetch(origin + '/api/study' + path, { ...options, headers: { 'sap-token': token } })
+  return page.request.fetch(origin + '/api' + path, { ...options, headers: { 'sap-token': token } })
 }
