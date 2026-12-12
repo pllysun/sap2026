@@ -1,0 +1,3 @@
+# Linux executes these files directly, including from Windows build contexts.
+docker/*.sh text eol=lf
+docker/*.py text eol=lf
