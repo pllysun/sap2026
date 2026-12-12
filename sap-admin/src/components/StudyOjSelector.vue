@@ -3,7 +3,7 @@
     <el-select :model-value="modelValue?.id" filterable remote
       :remote-method="search" :loading="loading" placeholder="搜索公开练习题单"
       no-data-text="没有符合条件的公开练习题单"
-      @visible-change="visible => visible && search('')" @change="select">
+      @change="select">
       <el-option v-for="item in options" :key="item.id" :value="item.id" :label="item.name">
         {{ item.name }} · {{ item.total }} 题
       </el-option>

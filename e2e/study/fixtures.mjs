@@ -1,0 +1,50 @@
+import { expect, test as base } from '@playwright/test'
+import { adminUrl, studentUrl } from '../playwright.config.mjs'
+
+const password = 'study-browser-only'
+
+async function allowLocalTraffic(context) {
+  await context.route('**/*', (route) => {
+    const { origin } = new URL(route.request().url())
+    return [adminUrl, studentUrl].includes(origin) ? route.continue() : route.abort()
+  })
+}
+
+export async function readResult(response) {
+  expect(response.ok(), `${response.status()} ${response.url()}`).toBe(true)
+  const result = await response.json()
+  expect(result.code, `${response.url()} · ${result.message ?? ''}`).toBe(200)
+  return result.data
+}
+
+export const test = base.extend({
+  admin: async ({ page }, use) => {
+    await allowLocalTraffic(page.context())
+    await page.goto(`${adminUrl}/study`)
+    await page.getByPlaceholder('学号', { exact: true }).fill('study-e2e-admin')
+    await page.getByPlaceholder('密码', { exact: true }).fill(password)
+    const loggedIn = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/admin/login')
+    await page.getByRole('button', { name: /登\s*录/ }).click()
+    await readResult(await loggedIn)
+    await expect(page).toHaveURL(`${adminUrl}/study`)
+    await use(page)
+  },
+
+  student: async ({ browser }, use) => {
+    const context = await browser.newContext()
+    try {
+      await allowLocalTraffic(context)
+      const page = await context.newPage()
+      await page.goto(`${studentUrl}/login`)
+      await page.getByLabel('学号', { exact: true }).fill('study-e2e-student')
+      await page.getByLabel('密码', { exact: true }).fill(password)
+      const loggedIn = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login')
+      await page.getByRole('button', { name: '立即登录' }).click()
+      await readResult(await loggedIn)
+      await expect(page).not.toHaveURL(/\/login/)
+      await use(page)
+    } finally {
+      await context.close()
+    }
+  },
+})
