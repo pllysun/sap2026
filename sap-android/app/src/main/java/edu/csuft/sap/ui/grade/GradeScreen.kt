@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -101,38 +103,49 @@ private fun GradesContent(vm: GradeViewModel = viewModel()) {
         )
     }
     var sub by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        // 错误独立显示，保留上一次成功的同步时间，避免把旧成绩误认为刚取回的结果。
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SyncBar(state.syncedAt, state.syncing, error = null, onSync = vm::sync)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // 错误独立显示，保留上一次成功的同步时间，避免把旧成绩误认为刚取回的结果。
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SyncBar(state.syncedAt, state.syncing, error = null, onSync = vm::sync)
+                }
+                GradeExportButton(vm, state)
             }
-            GradeExportButton(vm, state)
-        }
-        val error = state.error
-        if (error != null && state.grades.isNotEmpty()) {
-            Text(
-                error, fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-        Box(Modifier.weight(1f)) {
-            when {
-                state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")
-                state.syncing && state.grades.isEmpty() -> LoadingBox()
-                error != null && state.grades.isEmpty() -> ErrorRetry(error, vm::sync)
-                state.grades.isEmpty() -> EmptyHint(if (state.syncedAt == null) "点右上「同步」获取成绩" else "暂无成绩")
-                else -> Column(Modifier.fillMaxSize()) {
-                    Segmented(sub, listOf("列表", "分析")) { sub = it }
-                    Box(Modifier.weight(1f)) {
-                        when (sub) {
-                            0 -> GradeList(state.grades)
-                            else -> GradeAnalysisPage(state.grades)
+            val error = state.error
+            if (error != null && state.grades.isNotEmpty()) {
+                Text(
+                    error, fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                when {
+                    state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")
+                    state.syncing && state.grades.isEmpty() -> LoadingBox()
+                    error != null && state.grades.isEmpty() -> ErrorRetry(
+                        error,
+                        if (state.retryExport) vm::requestExport else vm::sync,
+                    )
+                    state.grades.isEmpty() -> EmptyHint(if (state.syncedAt == null) "点右上「同步」获取成绩" else "暂无成绩")
+                    else -> Column(Modifier.fillMaxSize()) {
+                        Segmented(sub, listOf("列表", "分析")) { sub = it }
+                        Box(Modifier.weight(1f)) {
+                            when (sub) {
+                                0 -> GradeList(state.grades)
+                                else -> GradeAnalysisPage(state.grades)
+                            }
                         }
                     }
                 }
             }
+        }
+        state.exportNotice?.let { notice ->
+            Snackbar(
+                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp)
+                    .zIndex(1f),
+            ) { Text(notice) }
         }
     }
 }

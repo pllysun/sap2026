@@ -15,6 +15,7 @@ import edu.csuft.sap.data.repository.GradeSnapshot
 import edu.csuft.sap.di.Graph
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +53,9 @@ class GradeViewModel internal constructor(
         val noAccount: Boolean = false,
         val grades: List<GradeDto> = emptyList(),
         val exportSession: GradeExportSession? = null,
+        val exportReady: Boolean = false,
+        val exportNotice: String? = null,
+        val retryExport: Boolean = false,
         val syncedAt: Long? = null,
         val challenge: JwMfaState.Challenge? = null,
     )
@@ -61,6 +65,8 @@ class GradeViewModel internal constructor(
     private var pageOpen = false
     private var accountObserver: Job? = null
     private var syncJob: Job? = null
+    private var noticeJob: Job? = null
+    private var exportRequested = false
 
     private data class VerificationAnswer(val verified: Boolean, val reason: String?)
     private var verification: CompletableDeferred<VerificationAnswer>? = null
@@ -70,13 +76,29 @@ class GradeViewModel internal constructor(
         pageOpen = true
         // 每次进入都重新读取缓存。旋转屏幕时，同一条 StateFlow 可能合并连续的关闭和打开事件。
         accountObserver = viewModelScope.launch {
-            combine(active, contextVersion, CurrentAccount.uid, snapshotFlow { hasAccess() to ConnectivityState.online }) {
+            combine(active, contextVersion, CurrentAccount.uid, snapshotFlow { hasAccess() }) {
                 _, _, _, _ -> Unit
             }.collect { loadCache() }
         }
     }
 
-    fun beginExport(): GradeExportSession? = state.value.exportSession?.takeIf(::isExportCurrent)
+    fun requestExport() {
+        val account = active.value
+        if (!canRead(account) || !canExport()) {
+            showExportNotice("账号或授权已变化，请重新导出")
+            return
+        }
+        if (exportRequested || state.value.exportReady) return
+        exportRequested = true
+        query(checkNotNull(account))
+    }
+
+    fun takeExport(): GradeExportSession? {
+        val current = state.value
+        if (!current.exportReady) return null
+        _state.value = current.copy(exportReady = false)
+        return current.exportSession?.takeIf(::isExportCurrent)
+    }
 
     /** 文件选择器返回时，页面可能还未收到切号通知，必须同时检查实时身份和页面快照。 */
     fun isExportCurrent(session: GradeExportSession): Boolean {
@@ -91,30 +113,31 @@ class GradeViewModel internal constructor(
         pageOpen = false
         accountObserver?.cancel()
         accountObserver = null
+        resetQuery()
+        _state.value = UiState()
+    }
+
+    private fun resetQuery() {
         syncJob?.cancel()
         syncJob = null
+        noticeJob?.cancel()
+        noticeJob = null
         verification = null
-        _state.value = UiState()
+        exportRequested = false
     }
 
     /** 切账号和进页面只读取本机缓存。 */
     private fun loadCache() {
-        syncJob?.cancel()
-        syncJob = null
-        verification = null
+        resetQuery()
         if (!pageOpen) return
         val account = active.value
         if (!canRead(account)) {
             _state.value = UiState(noAccount = true)
             return
         }
-        val owner = CurrentAccount.key
-        val version = contextVersion.value
         val c = cache.grades(checkNotNull(account))
-        val grades = c?.items.orEmpty()
         _state.value = UiState(
-            grades = grades,
-            exportSession = GradeExportSession(owner, account, version, grades),
+            grades = c?.items.orEmpty(),
             syncedAt = c?.syncedAt?.takeIf { it > 0 },
         )
     }
@@ -122,22 +145,28 @@ class GradeViewModel internal constructor(
     /** 手动同步：拉教务成绩并回写缓存；失败保留旧缓存只提示错误。 */
     fun sync() {
         val account = active.value ?: return
-        if (!canQuery(account) || _state.value.syncing) return
+        if (!canQuery(account)) return
+        query(account)
+    }
+
+    private fun query(account: String) {
+        if (_state.value.syncing) return
         val owner = CurrentAccount.key
         val version = contextVersion.value
-        _state.value = _state.value.copy(syncing = true, error = null)
+        _state.value = _state.value.copy(syncing = true, error = null, retryExport = false)
         syncJob = viewModelScope.launch {
             fun current(): Boolean {
                 ensureActive()
                 return owner == CurrentAccount.key && version == contextVersion.value &&
-                    account == active.value && canQuery(account)
+                    account == active.value && canRead(account) && (!exportRequested || canExport())
             }
 
             if (!current()) {
                 loadCache()
                 return@launch
             }
-            var result = fetchGrades(account)
+            var result = if (ConnectivityState.online) fetchGrades(account)
+                else Outcome.Error("无法连接服务器，请检查网络后重试", offline = true)
             if (!current()) {
                 loadCache()
                 return@launch
@@ -156,6 +185,7 @@ class GradeViewModel internal constructor(
                 }
                 _state.value = _state.value.copy(challenge = null)
                 if (!decision.verified) {
+                    exportRequested = false
                     _state.value = _state.value.copy(syncing = false, error = decision.reason)
                     return@launch
                 }
@@ -164,6 +194,13 @@ class GradeViewModel internal constructor(
                     loadCache()
                     return@launch
                 }
+            }
+            if (!ConnectivityState.online && !exportRequested) {
+                loadCache()
+                return@launch
+            }
+            if (!ConnectivityState.online && result is Outcome.Success) {
+                result = Outcome.Error("无法连接服务器，请检查网络后重试", offline = true)
             }
             applyResult(account, result)
         }
@@ -176,21 +213,59 @@ class GradeViewModel internal constructor(
     }
 
     private fun applyResult(account: String, result: Outcome<GradeSnapshot>) {
+        val export = exportRequested
+        exportRequested = false
         val previous = _state.value
-        _state.value = when (result) {
+        when (result) {
             is Outcome.Success -> {
                 val snapshot = result.data
                 val at = cache.saveGrades(account, snapshot.items, snapshot.refreshedAt)
-                previous.copy(
+                _state.value = previous.copy(
                     syncing = false, grades = snapshot.items, syncedAt = at, error = null,
-                    exportSession = GradeExportSession(CurrentAccount.key, account, contextVersion.value, snapshot.items),
                 )
+                if (export && canExport()) prepareExport(account, snapshot.items)
             }
             is Outcome.Error -> {
                 val reason = result.message.ifBlank { "请稍后重试" }
+                val canUseCachedGrades = permitsCachedExport(result.code)
+                if (export && canExport() && canUseCachedGrades) {
+                    val stored = cache.grades(account)
+                    if (stored != null && stored.items.isNotEmpty()) {
+                        _state.value = previous.copy(syncing = false)
+                        showExportNotice("刷新失败，已使用上次同步的成绩")
+                        prepareExport(account, stored.items)
+                        return
+                    }
+                }
                 val error = if (previous.grades.isEmpty()) reason else "刷新失败，已保留上次同步的成绩。$reason"
-                previous.copy(syncing = false, error = error)
+                _state.value = previous.copy(
+                    syncing = false,
+                    error = error,
+                    retryExport = export,
+                    exportSession = previous.exportSession.takeIf { canUseCachedGrades },
+                    exportReady = previous.exportReady && canUseCachedGrades,
+                )
             }
+        }
+    }
+
+    private fun prepareExport(account: String, grades: List<GradeDto>) {
+        if (grades.isEmpty()) {
+            showExportNotice("暂无成绩")
+            return
+        }
+        _state.value = _state.value.copy(
+            exportSession = GradeExportSession(CurrentAccount.key, account, contextVersion.value, grades),
+            exportReady = true,
+        )
+    }
+
+    private fun showExportNotice(message: String) {
+        noticeJob?.cancel()
+        _state.value = _state.value.copy(exportNotice = message)
+        noticeJob = viewModelScope.launch {
+            delay(3000)
+            _state.value = _state.value.copy(exportNotice = null)
         }
     }
 
@@ -203,3 +278,9 @@ class GradeViewModel internal constructor(
 /** Activity 保留的成绩页不能把班级/Web 缓存槽当成教务学号发起同步。 */
 internal fun canSyncGrades(account: String?, academicMode: Boolean, online: Boolean): Boolean =
     online && academicMode && !account.isNullOrBlank() && !AccountManager.isLocalOrClass(account)
+
+/** 鉴权、教务绑定或验证失败时，不能继续导出本机成绩。 */
+private fun permitsCachedExport(code: Int): Boolean = when (code) {
+    401, 403, 428 -> false
+    else -> true
+}

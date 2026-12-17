@@ -78,14 +78,14 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         }
     }
 
-    TextButton(enabled = pending == null && !state.syncing, onClick = {
-        val session = vm.beginExport()
-        when {
-            session == null -> notifyUser(EXPIRED)
-            session.grades.isEmpty() -> notifyUser(EMPTY)
-            else -> selection = ExportRequest(session)
-        }
-    }) { Text("导出") }
+    TextButton(
+        enabled = !state.noAccount && pending == null && selection == null,
+        onClick = vm::requestExport,
+    ) { Text("导出") }
+
+    LaunchedEffect(state.exportReady) {
+        if (state.exportReady) vm.takeExport()?.let { selection = ExportRequest(it) }
+    }
 
     val request = selection ?: return
     LaunchedEffect(state.exportSession) {

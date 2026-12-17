@@ -20,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -367,4 +368,113 @@ class GradeViewModelTest {
         assertEquals(original, vm.state.value.grades)
         assertEquals(GradeCache(original, 1000L), cache().grades("jw-a"))
     }
+
+    @Test fun firstExportJoinsPendingSyncThenUsesOneFixedSnapshot() = runTest(dispatcher) {
+        var calls = 0
+        val reply = CompletableDeferred<Unit>()
+        open {
+            calls++
+            reply.await()
+            success(original, refreshedAt = 1000L)
+        }
+        advanceUntilIdle()
+        assertEquals(0, calls)
+
+        vm.sync()
+        vm.requestExport()
+        vm.requestExport()
+        testScheduler.runCurrent()
+        assertEquals(1, calls)
+        assertNull(vm.takeExport())
+        reply.complete(Unit)
+        advanceUntilIdle()
+
+        val export = checkNotNull(vm.takeExport())
+        assertEquals(original, export.grades)
+        assertEquals(1000L, vm.state.value.syncedAt)
+        assertNull(vm.state.value.exportNotice)
+        assertNull(vm.takeExport())
+        assertTrue(vm.isExportCurrent(export))
+        active.value = "jw-b"
+        assertFalse(vm.isExportCurrent(export))
+    }
+
+    @Test fun incompleteRefreshExportsOnlyOwnLastCompleteCacheAndShowsThreeSecondNotice() = runTest(dispatcher) {
+        cache().saveGrades("jw-a", original)
+        cache().saveGrades("jw-b", listOf(GradeDto(courseName = "另一账号成绩")))
+        now = 601001L
+        open { Outcome.Error("学校第二页缺失", 500) }
+        advanceUntilIdle()
+        vm.requestExport()
+        testScheduler.runCurrent()
+
+        assertEquals("刷新失败，已使用上次同步的成绩", vm.state.value.exportNotice)
+        assertEquals(1000L, vm.state.value.syncedAt)
+        assertEquals(original, checkNotNull(vm.takeExport()).grades)
+        assertEquals(GradeCache(original, 1000L), cache().grades("jw-a"))
+        advanceTimeBy(2999)
+        assertTrue(vm.state.value.exportNotice != null)
+        advanceTimeBy(1)
+        testScheduler.runCurrent()
+        assertNull(vm.state.value.exportNotice)
+    }
+
+    @Test fun failureWithoutCacheAndConfirmedEmptyDoNotOpenExport() = runTest(dispatcher) {
+        var result: Outcome<GradeSnapshot> = Outcome.Error("第二页缺失", 500)
+        open { result }
+        advanceUntilIdle()
+        vm.requestExport()
+        advanceUntilIdle()
+        assertNull(vm.takeExport())
+        assertEquals("第二页缺失", vm.state.value.error)
+        assertTrue(vm.state.value.retryExport)
+
+        cache().saveGrades("jw-a", original)
+        result = success(emptyList(), refreshedAt = 2000)
+        vm.requestExport()
+        testScheduler.runCurrent()
+        assertNull(vm.takeExport())
+        assertEquals("暂无成绩", vm.state.value.exportNotice)
+        assertEquals(GradeCache(emptyList(), 2000L), cache().grades("jw-a"))
+    }
+
+    @Test fun exportVerificationCanContinueOnceAndCancellationNeverUsesCache() = runTest(dispatcher) {
+        var calls = 0
+        val challenge = JwMfaState.Challenge("grade", "")
+        cache().saveGrades("jw-a", original)
+        open {
+            calls++
+            if (calls < 3) Outcome.Error("短信验证", 428, jwChallenge = challenge) else success(original)
+        }
+        advanceUntilIdle()
+        vm.requestExport()
+        testScheduler.runCurrent()
+        vm.finishVerification(challenge, verified = false)
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        assertNull(vm.takeExport())
+        assertNull(vm.state.value.exportNotice)
+
+        vm.requestExport()
+        testScheduler.runCurrent()
+        vm.finishVerification(challenge, verified = true)
+        vm.finishVerification(challenge, verified = true)
+        advanceUntilIdle()
+        assertEquals(3, calls)
+        assertEquals(original, checkNotNull(vm.takeExport()).grades)
+        assertNull(vm.takeExport())
+    }
+
+    @Test fun serverAuthorizationFailureNeverUsesCache() = runTest(dispatcher) {
+        cache().saveGrades("jw-a", original)
+        open { Outcome.Error("绑定已失效", 403) }
+        advanceUntilIdle()
+        vm.requestExport()
+        advanceUntilIdle()
+        assertNull(vm.takeExport())
+        assertNull(vm.state.value.exportNotice)
+        assertTrue(vm.state.value.error?.contains("绑定已失效") == true)
+        assertEquals(GradeCache(original, 1000L), cache().grades("jw-a"))
+    }
+
 }
