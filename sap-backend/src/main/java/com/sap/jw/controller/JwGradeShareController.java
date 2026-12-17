@@ -9,6 +9,7 @@ import com.sap.jw.service.JwGradeShareService;
 import com.sap.jw.service.JwGradeShareService.Download;
 import com.sap.jw.service.JwGradeShareService.FileInfo;
 import com.sap.jw.service.JwGradeShareService.Link;
+import com.sap.jw.service.JwGradeShareService.ManagedLink;
 import com.sap.jw.service.JwGradeShareService.Owner;
 import com.sap.service.AppAccessService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -77,6 +79,12 @@ public class JwGradeShareController {
         // The request body can block while receiving the file. Check the binding again after it arrives.
         if (!owner.equals(requireOwner(account))) throw new BusinessException(403, "教务账号授权已失效");
         return Result.ok(shares.create(owner, filename, format, scope, bytes));
+    }
+
+    @GetMapping("/grade-shares")
+    public Result<List<ManagedLink>> list(@RequestParam String account, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
+        return Result.ok(shares.list(requireOwner(account)));
     }
 
     @DeleteMapping("/grade-shares/{id}")

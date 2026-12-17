@@ -8,7 +8,9 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +28,7 @@ public class JwGradeShareService {
 
     public record Owner(long userId, String account) {}
     public record Link(String id, String path, long createdAt, long expiresAt) {}
+    public record ManagedLink(String id, String path, String scope, String format, long createdAt, long expiresAt) {}
     public record FileInfo(String filename, String format, String scope, int size, long expiresAt) {}
     public record Download(FileInfo info, byte[] bytes) {}
 
@@ -73,6 +76,20 @@ public class JwGradeShareService {
         byToken.put(token, entry);
         totalBytes += bytes.length;
         return link;
+    }
+
+    public synchronized List<ManagedLink> list(Owner owner) {
+        removeExpired(clock.millis());
+        return byId.values().stream()
+                .filter(entry -> entry.owner().equals(owner))
+                .map(entry -> {
+                    Link link = entry.link();
+                    FileInfo info = entry.info();
+                    return new ManagedLink(link.id(), link.path(), info.scope(), info.format(),
+                            link.createdAt(), link.expiresAt());
+                })
+                .sorted(Comparator.comparingLong(ManagedLink::createdAt).reversed().thenComparing(ManagedLink::id))
+                .toList();
     }
 
     public synchronized void delete(Owner owner, String id) {

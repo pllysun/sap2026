@@ -4,6 +4,7 @@ import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.context.model.SaRequest;
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.stp.StpUtil;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sap.common.GlobalExceptionHandler;
 import com.sap.config.ApiStatInterceptor;
@@ -35,10 +36,15 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -70,10 +76,7 @@ class JwGradeShareHttpTest {
         bind(1L, "a");
         bind(1L, "b");
         bind(2L, "a");
-        saHolder = mockStatic(SaHolder.class);
-        var request = mock(SaRequest.class);
-        when(request.getRequestPath()).thenReturn(MANAGE);
-        saHolder.when(SaHolder::getRequest).thenReturn(request);
+        saHolder = managementRequest();
     }
 
     @AfterEach
@@ -190,6 +193,151 @@ class JwGradeShareHttpTest {
                     .when(context.getBean(AppAccessService.class)).requireFullAccess(1L);
             create("a").andExpect(jsonPath("$.code").value(403));
         }
+    }
+
+    @Test
+    void managementListsOnlyActiveLinksAndDeletesOnlyTheSelectedLink() throws Exception {
+        byte[] firstBytes = {1};
+        byte[] secondBytes = {2};
+        byte[] thirdBytes = {3};
+        JsonNode first;
+        JsonNode second;
+        JsonNode third;
+        try (var owner = login(1L)) {
+            first = created("a", "md", "2026-1", firstBytes);
+            time.addAndGet(1_000);
+            second = created("a", "xlsx", "2026-2", secondBytes);
+            time.addAndGet(1_000);
+            third = created("a", "pdf", "全部学期", thirdBytes);
+            create("a").andExpect(jsonPath("$.code").value(409));
+            created("b", "md", "2026-1", new byte[] {4});
+            list("b").andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].id").value(not(id(first))));
+            list("unbound").andExpect(jsonPath("$.code").value(403));
+        }
+
+        try (var anotherAppUser = login(2L)) {
+            list("a").andExpect(jsonPath("$.data.length()").value(0));
+            mvc.perform(delete(MANAGE + "/" + id(second)).param("account", "a"))
+                    .andExpect(jsonPath("$.code").value(404));
+        }
+        try (var anonymous = anonymous()) {
+            list("a").andExpect(jsonPath("$.code").value(401));
+            mvc.perform(delete(MANAGE + "/" + id(second)).param("account", "a"))
+                    .andExpect(jsonPath("$.code").value(401));
+            for (JsonNode link : List.of(first, second, third)) {
+                mvc.perform(form("info", token(link))).andExpect(status().isOk());
+            }
+        }
+
+        time.addAndGet(1_000);
+        try (var secondDevice = login(1L)) {
+            list("a")
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(jsonPath("$.data.length()").value(3))
+                    .andExpect(jsonPath("$.data[0].id").value(id(third)))
+                    .andExpect(jsonPath("$.data[1].id").value(id(second)))
+                    .andExpect(jsonPath("$.data[1].format").value("xlsx"))
+                    .andExpect(jsonPath("$.data[1].scope").value("2026-2"))
+                    .andExpect(jsonPath("$.data[1].path").value(second.get("path").asText()))
+                    .andExpect(jsonPath("$.data[1].createdAt").value(second.get("createdAt").asLong()))
+                    .andExpect(jsonPath("$.data[1].expiresAt").value(second.get("expiresAt").asLong()))
+                    .andExpect(jsonPath("$.data[1].bytes").doesNotExist())
+                    .andExpect(jsonPath("$.data[2].id").value(id(first)));
+            mvc.perform(delete(MANAGE + "/" + id(second)).param("account", "b"))
+                    .andExpect(jsonPath("$.code").value(404));
+            mvc.perform(delete(MANAGE + "/" + id(second)).param("account", "a"))
+                    .andExpect(jsonPath("$.code").value(200));
+            list("a").andExpect(jsonPath("$.data.length()").value(2))
+                    .andExpect(jsonPath("$.data[0].id").value(id(third)))
+                    .andExpect(jsonPath("$.data[0].expiresAt").value(third.get("expiresAt").asLong()))
+                    .andExpect(jsonPath("$.data[1].id").value(id(first)))
+                    .andExpect(jsonPath("$.data[1].expiresAt").value(first.get("expiresAt").asLong()));
+        }
+
+        mvc.perform(form("download", token(second))).andExpect(status().isGone());
+        mvc.perform(form("download", token(first))).andExpect(status().isOk()).andExpect(content().bytes(firstBytes));
+        mvc.perform(form("download", token(third))).andExpect(status().isOk()).andExpect(content().bytes(thirdBytes));
+
+        try (var owner = login(1L)) {
+            created("a", "md", "2026-2", new byte[] {5});
+            list("a").andExpect(jsonPath("$.data.length()").value(3));
+            time.set(first.get("expiresAt").asLong());
+            list("a").andExpect(jsonPath("$.data.length()").value(2));
+            created("a", "md", "2026-1", new byte[] {6});
+            list("a").andExpect(jsonPath("$.data.length()").value(3));
+        }
+        mvc.perform(form("download", token(first))).andExpect(status().isGone());
+    }
+
+    @Test
+    void simultaneousRefillViaManagementApiLeavesThreeLinks() throws Exception {
+        JsonNode first;
+        JsonNode second;
+        try (var owner = login(1L)) {
+            first = created("a", "md", "2026-1", new byte[] {1});
+            second = created("a", "pdf", "全部学期", new byte[] {2});
+            JsonNode removed = created("a", "xlsx", "2026-2", new byte[] {3});
+            mvc.perform(delete(MANAGE + "/" + id(removed)).param("account", "a"))
+                    .andExpect(jsonPath("$.code").value(200));
+        }
+
+        var barrier = new CyclicBarrier(2);
+        try (var clients = Executors.newFixedThreadPool(2)) {
+            var firstDevice = clients.submit(() -> refillFromDevice("192.0.2.1", barrier));
+            var secondDevice = clients.submit(() -> refillFromDevice("198.51.100.1", barrier));
+            assertEquals(List.of(200, 409), List.of(firstDevice.get(10, TimeUnit.SECONDS),
+                    secondDevice.get(10, TimeUnit.SECONDS)).stream().sorted().toList());
+        }
+        try (var owner = login(1L)) {
+            list("a").andExpect(jsonPath("$.data.length()").value(3));
+        }
+        mvc.perform(form("download", token(first))).andExpect(status().isOk()).andExpect(content().bytes(new byte[] {1}));
+        mvc.perform(form("download", token(second))).andExpect(status().isOk()).andExpect(content().bytes(new byte[] {2}));
+    }
+
+    private int refillFromDevice(String ip, CyclicBarrier barrier) throws Exception {
+        try (var owner = login(1L); var request = managementRequest()) {
+            barrier.await(5, TimeUnit.SECONDS);
+            var result = mvc.perform(upload("a", new byte[] {4}).with(http -> {
+                http.setRemoteAddr(ip);
+                return http;
+            })).andReturn();
+            return new ObjectMapper().readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .get("code").asInt();
+        }
+    }
+
+    private JsonNode created(String account, String format, String scope, byte[] contents) throws Exception {
+        var result = mvc.perform(post(MANAGE).contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .queryParam("account", account)
+                .queryParam("filename", "成绩-" + scope + "." + format)
+                .queryParam("format", format)
+                .queryParam("scope", scope)
+                .content(contents))
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn();
+        return new ObjectMapper().readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).get("data");
+    }
+
+    private static String id(JsonNode link) {
+        return link.get("id").asText();
+    }
+
+    private static String token(JsonNode link) {
+        return link.get("path").asText().split("#", 2)[1];
+    }
+
+    private ResultActions list(String account) throws Exception {
+        return mvc.perform(get(MANAGE).queryParam("account", account));
+    }
+
+    private static MockedStatic<SaHolder> managementRequest() {
+        var holder = mockStatic(SaHolder.class);
+        var request = mock(SaRequest.class);
+        when(request.getRequestPath()).thenReturn(MANAGE);
+        holder.when(SaHolder::getRequest).thenReturn(request);
+        return holder;
     }
 
     private ResultActions create(String account) throws Exception {
