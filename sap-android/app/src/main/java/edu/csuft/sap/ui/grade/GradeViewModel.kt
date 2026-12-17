@@ -55,7 +55,8 @@ class GradeViewModel internal constructor(
     private var accountObserver: Job? = null
     private var syncJob: Job? = null
 
-    private var verification: CompletableDeferred<Boolean>? = null
+    private data class VerificationAnswer(val verified: Boolean, val reason: String?)
+    private var verification: CompletableDeferred<VerificationAnswer>? = null
 
     fun open() {
         if (pageOpen) return
@@ -122,18 +123,18 @@ class GradeViewModel internal constructor(
 
             val challenge = (result as? Outcome.Error)?.jwChallenge
             if (challenge != null) {
-                val answer = CompletableDeferred<Boolean>()
+                val answer = CompletableDeferred<VerificationAnswer>()
                 verification = answer
                 _state.value = _state.value.copy(challenge = challenge)
-                val verified = answer.await()
+                val decision = answer.await()
                 verification = null
                 if (!current()) {
                     loadCache()
                     return@launch
                 }
                 _state.value = _state.value.copy(challenge = null)
-                if (!verified) {
-                    _state.value = _state.value.copy(syncing = false)
+                if (!decision.verified) {
+                    _state.value = _state.value.copy(syncing = false, error = decision.reason)
                     return@launch
                 }
                 result = fetchGrades(account)
@@ -147,8 +148,9 @@ class GradeViewModel internal constructor(
     }
 
     fun finishVerification(challenge: JwMfaState.Challenge, verified: Boolean, reason: String? = null) {
-        if (_state.value.challenge !== challenge || verification?.complete(verified) != true) return
-        if (reason != null) _state.value = _state.value.copy(error = reason)
+        if (_state.value.challenge === challenge) {
+            verification?.complete(VerificationAnswer(verified, reason))
+        }
     }
 
     private fun applyResult(account: String, result: Outcome<GradeSnapshot>) {

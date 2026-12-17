@@ -297,11 +297,11 @@ class GradeViewModelTest {
         advanceUntilIdle()
         val switched = checkNotNull(vm.state.value.challenge)
         active.value = "jw-b"
-        advanceUntilIdle()
-        vm.finishVerification(switched, verified = true)
+        vm.finishVerification(switched, verified = false, reason = "绑定已失效")
         advanceUntilIdle()
         assertEquals(2, calls)
         assertNull(vm.state.value.challenge)
+        assertNull(vm.state.value.error)
         assertNull(cache().grades("jw-b"))
     }
 
