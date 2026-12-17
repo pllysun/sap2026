@@ -260,7 +260,7 @@ fun WebSettingsScreen(
             title = { Text("课表模式说明") },
             text = {
                 Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
-                    Text("教务课表\n自动采集个人各学期课表、成绩和考试安排；需要绑定教务账号。")
+                    Text("教务课表\n同步个人课表与考试安排，可在成绩页主动查询成绩。需要绑定教务账号。")
                     Text("Web课表\n在学校网页中自行登录并导入个人课表；账号密码不经过服务器，但不会自动获取成绩。")
                     Text("班级课表\n无需账号密码，按学期、学院、专业和班级选择公共课表；与个人课表可能因重修、选课而略有差异。")
                 }

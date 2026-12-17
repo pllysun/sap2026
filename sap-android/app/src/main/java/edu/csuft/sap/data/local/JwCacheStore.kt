@@ -34,7 +34,7 @@ private data class JwCacheRoot(
  * 每项缓存均按「登录会员账号 + 已绑定教务账号 + 学期/评教任务」隔离，绝不复用另一个
  * 会员账号的记录。v2 从干净命名空间开始，不读取旧版仅按教务学号保存的缓存，以杜绝升级后串数据。
  * 进页面只读缓存、不打教务；刷新由用户手动「同步」触发，避免大量人员频繁请求触发风控。
- * save* 写入即盖上当前时间戳并返回，VM 用它显示「上次同步」。
+ * 成绩使用后端成功刷新时间，旧服务和其他缓存使用本机写入时间。
  */
 class JwCacheStore internal constructor(
     read: () -> String?,
@@ -55,8 +55,8 @@ class JwCacheStore internal constructor(
 
     fun grades(account: String): GradeCache? = root.grades[accountKey(account)]
 
-    fun saveGrades(account: String, items: List<GradeDto>): Long {
-        val at = now()
+    fun saveGrades(account: String, items: List<GradeDto>, refreshedAt: Long? = null): Long {
+        val at = refreshedAt ?: now()
         root = root.copy(grades = root.grades + (accountKey(account) to GradeCache(items, at)))
         persist()
         return at

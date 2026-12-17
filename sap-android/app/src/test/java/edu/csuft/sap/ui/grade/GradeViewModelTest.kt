@@ -1,13 +1,18 @@
 package edu.csuft.sap.ui.grade
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import edu.csuft.sap.data.account.ConnectivityState
 import edu.csuft.sap.data.account.CurrentAccount
+import edu.csuft.sap.data.account.JwMfaState
 import edu.csuft.sap.data.local.GradeCache
 import edu.csuft.sap.data.local.JwCacheStore
 import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.remote.dto.GradeDto
+import edu.csuft.sap.data.repository.GradeSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,6 +38,7 @@ class GradeViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val active = MutableStateFlow<String?>("jw-a")
     private var now = 1000L
+    private var hasAccess by mutableStateOf(true)
     private var saved: String? = null
     private val original = listOf(GradeDto(courseName = "数据库", score = "及格"))
     private lateinit var vm: GradeViewModel
@@ -52,17 +58,20 @@ class GradeViewModelTest {
 
     private fun cache() = JwCacheStore(read = { saved }, write = { saved = it }, now = { now })
 
-    private fun open(fetch: suspend (String) -> Outcome<List<GradeDto>>) {
-        vm = GradeViewModel(active, MutableStateFlow(0L), cache(), fetch, hasAccess = { ConnectivityState.online })
+    private fun open(fetch: suspend (String) -> Outcome<GradeSnapshot>) {
+        vm = GradeViewModel(active, MutableStateFlow(0L), cache(), fetch, hasAccess = { hasAccess })
         vm.open()
     }
+
+    private fun success(items: List<GradeDto>, refreshedAt: Long? = null) =
+        Outcome.Success(GradeSnapshot(items, refreshedAt))
 
     @Test fun responseDuringNetworkLossCannotLeaveSyncStuckOrClearTheCache() = runTest(dispatcher) {
         cache().saveGrades("jw-a", original)
         val response = CompletableDeferred<Unit>()
         open {
             response.await()
-            Outcome.Success(emptyList())
+            success(emptyList())
         }
         advanceUntilIdle()
         now = 2000L
@@ -75,6 +84,8 @@ class GradeViewModelTest {
         response.complete(Unit)
         advanceUntilIdle()
         assertFalse(vm.state.value.syncing)
+        assertEquals(original, vm.state.value.grades)
+        assertEquals(1000L, vm.state.value.syncedAt)
         assertEquals(GradeCache(original, 1000L), cache().grades("jw-a"))
         ConnectivityState.online = true
         Snapshot.sendApplyNotifications()
@@ -87,7 +98,7 @@ class GradeViewModelTest {
     }
 
     @Test fun firstFailureHasNoSuccessfulTimestampAndCanRetry() = runTest(dispatcher) {
-        var response: Outcome<List<GradeDto>> = Outcome.Error("查询结果缺页")
+        var response: Outcome<GradeSnapshot> = Outcome.Error("查询结果缺页")
         open { response }
         advanceUntilIdle()
         vm.sync()
@@ -98,7 +109,7 @@ class GradeViewModelTest {
         assertNull(cache().grades("jw-a"))
 
         now = 2000L
-        response = Outcome.Success(original)
+        response = success(original)
         vm.sync()
         advanceUntilIdle()
         assertNull(vm.state.value.error)
@@ -113,7 +124,7 @@ class GradeViewModelTest {
         CurrentAccount.set("sap-a")
         cache().saveGrades("jw-a", original)
         cache().saveGrades("jw-b", original)
-        open { Outcome.Success(emptyList()) }
+        open { success(emptyList()) }
         advanceUntilIdle()
         assertEquals(original, vm.state.value.grades)
 
@@ -150,7 +161,7 @@ class GradeViewModelTest {
             )
         }
         cache().saveGrades("jw-a", original)
-        var response: Outcome<List<GradeDto>> = Outcome.Success(rows)
+        var response: Outcome<GradeSnapshot> = success(rows)
         open { response }
         advanceUntilIdle()
         now = 2000L
@@ -214,13 +225,113 @@ class GradeViewModelTest {
         assertEquals(GradeCache(emptyList(), 1000L), cache().grades("jw-a"))
     }
 
+    @Test fun openingSwitchingReconnectingAndOtherMfaDoNotQuery() = runTest(dispatcher) {
+        var calls = 0
+        open { calls++; success(original) }
+        advanceUntilIdle()
+        assertNull(vm.state.value.syncedAt)
+        active.value = "jw-b"
+        ConnectivityState.online = false
+        Snapshot.sendApplyNotifications()
+        advanceUntilIdle()
+        ConnectivityState.online = true
+        Snapshot.sendApplyNotifications()
+        JwMfaState.passed()
+        advanceUntilIdle()
+        assertEquals(0, calls)
+
+        vm.sync()
+        advanceUntilIdle()
+        assertEquals(1, calls)
+    }
+
+    @Test fun reusedSuccessPreservesBackendRefreshTimeOnScreenAndOnDisk() = runTest(dispatcher) {
+        open { success(original, refreshedAt = 1000L) }
+        advanceUntilIdle()
+        vm.sync()
+        advanceUntilIdle()
+        now = 5000L
+        vm.sync()
+        advanceUntilIdle()
+        assertEquals(1000L, vm.state.value.syncedAt)
+        assertEquals(GradeCache(original, 1000L), cache().grades("jw-a"))
+    }
+
+    @Test fun onlyTheGradeChallengeCanResumeTheOriginalSyncOnce() = runTest(dispatcher) {
+        val challenge = JwMfaState.Challenge("grade", "")
+        var calls = 0
+        open {
+            calls++
+            if (calls == 1) Outcome.Error("短信验证", 428, jwChallenge = challenge) else success(original)
+        }
+        advanceUntilIdle()
+        vm.sync()
+        advanceUntilIdle()
+        assertEquals(challenge, vm.state.value.challenge)
+        JwMfaState.passed()
+        vm.finishVerification(challenge.copy(challengeId = "exam"), verified = true)
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        vm.finishVerification(challenge, verified = true)
+        vm.finishVerification(challenge, verified = true)
+        advanceUntilIdle()
+        assertEquals(2, calls)
+        assertNull(vm.state.value.challenge)
+        assertEquals(original, vm.state.value.grades)
+    }
+
+    @Test fun canceledOrSwitchedVerificationCannotResume() = runTest(dispatcher) {
+        var calls = 0
+        open {
+            calls++
+            Outcome.Error("短信验证", 428, jwChallenge = JwMfaState.Challenge("grade", ""))
+        }
+        advanceUntilIdle()
+        vm.sync()
+        advanceUntilIdle()
+        val canceled = checkNotNull(vm.state.value.challenge)
+        vm.finishVerification(canceled, verified = false)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.syncing)
+        vm.sync()
+        advanceUntilIdle()
+        val switched = checkNotNull(vm.state.value.challenge)
+        active.value = "jw-b"
+        advanceUntilIdle()
+        vm.finishVerification(switched, verified = true)
+        advanceUntilIdle()
+        assertEquals(2, calls)
+        assertNull(vm.state.value.challenge)
+        assertNull(cache().grades("jw-b"))
+    }
+
+    @Test fun permissionLossCancelsPendingVerification() = runTest(dispatcher) {
+        var calls = 0
+        open {
+            calls++
+            Outcome.Error("短信验证", 428, jwChallenge = JwMfaState.Challenge("grade", ""))
+        }
+        advanceUntilIdle()
+        vm.sync()
+        advanceUntilIdle()
+        val challenge = checkNotNull(vm.state.value.challenge)
+        hasAccess = false
+        Snapshot.sendApplyNotifications()
+        advanceUntilIdle()
+        vm.finishVerification(challenge, verified = true)
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        assertNull(vm.state.value.challenge)
+        assertFalse(vm.state.value.syncing)
+    }
+
     @Test fun lateEmptyResponseCannotClearGradesAfterSwitchingAwayAndBack() = runTest(dispatcher) {
         cache().saveGrades("jw-a", original)
         cache().saveGrades("jw-b", emptyList())
         val response = CompletableDeferred<Unit>()
         open {
             withContext(NonCancellable) { response.await() }
-            Outcome.Success(emptyList())
+            success(emptyList())
         }
         advanceUntilIdle()
         vm.sync()

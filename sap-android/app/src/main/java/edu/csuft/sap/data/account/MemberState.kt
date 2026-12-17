@@ -101,6 +101,10 @@ object MemberState {
     internal val canShowGrades: Boolean
         get() = showGrade && supportsGradeTab(effectiveMode, accessResolved && hasFullAppFeatures)
 
+    internal val canReadGradeCache: Boolean
+        get() = showGrade && accessResolved && hasFullAppFeatures &&
+            supportsGradeTab(mode, fullAccess = true) && PrivacyConsents.hasAcademic()
+
     internal val canUseAcademicServices: Boolean
         get() = ConnectivityState.online && accessResolved && hasFullAppFeatures &&
             supportsGradeTab(effectiveMode, fullAccess = true) && PrivacyConsents.hasAcademic()

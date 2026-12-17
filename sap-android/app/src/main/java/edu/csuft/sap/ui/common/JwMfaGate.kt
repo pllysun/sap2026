@@ -35,13 +35,18 @@ import kotlinx.coroutines.launch
 fun JwMfaGate() {
     val challenge by JwMfaState.challenge.collectAsState()
     val ch = challenge ?: return
+    JwMfaDialog(ch, onDismiss = JwMfaState::dismiss, onPassed = JwMfaState::passed)
+}
+
+@Composable
+internal fun JwMfaDialog(ch: JwMfaState.Challenge, onDismiss: () -> Unit, onPassed: () -> Unit) {
     val scope = rememberCoroutineScope()
     var code by remember(ch.challengeId) { mutableStateOf("") }
     var loading by remember(ch.challengeId) { mutableStateOf(false) }
     var error by remember(ch.challengeId) { mutableStateOf<String?>(null) }
 
     AlertDialog(
-        onDismissRequest = { if (!loading) JwMfaState.dismiss() },
+        onDismissRequest = { if (!loading) onDismiss() },
         title = { Text("短信二次验证") },
         text = {
             Column {
@@ -71,7 +76,7 @@ fun JwMfaGate() {
                     loading = true; error = null
                     scope.launch {
                         when (val r = Graph.jwRepository.bindMfa(ch.challengeId, code.trim())) {
-                            is Outcome.Success -> JwMfaState.passed()   // 清弹框 + 触发各页自动重试
+                            is Outcome.Success -> onPassed()
                             is Outcome.Error -> { error = r.message; loading = false }
                         }
                     }
@@ -81,6 +86,6 @@ fun JwMfaGate() {
                 else Text("确定")
             }
         },
-        dismissButton = { TextButton(onClick = { if (!loading) JwMfaState.dismiss() }) { Text("取消") } },
+        dismissButton = { TextButton(onClick = { if (!loading) onDismiss() }) { Text("取消") } },
     )
 }

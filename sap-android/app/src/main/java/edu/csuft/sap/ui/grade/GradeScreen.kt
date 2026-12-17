@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.csuft.sap.data.remote.dto.GradeDto
 import edu.csuft.sap.ui.common.EmptyHint
 import edu.csuft.sap.ui.common.ErrorRetry
+import edu.csuft.sap.ui.common.JwMfaDialog
 import edu.csuft.sap.ui.common.LoadingBox
 import edu.csuft.sap.ui.common.SapCard
 import edu.csuft.sap.ui.common.ScreenHeader
@@ -91,6 +92,13 @@ private fun GradesContent(vm: GradeViewModel = viewModel()) {
         onDispose(vm::close)
     }
     val state by vm.state.collectAsState()
+    state.challenge?.let { challenge ->
+        JwMfaDialog(
+            challenge,
+            onDismiss = { vm.finishVerification(challenge, verified = false) },
+            onPassed = { vm.finishVerification(challenge, verified = true) },
+        )
+    }
     var sub by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         // 错误独立显示，保留上一次成功的同步时间，避免把旧成绩误认为刚取回的结果。

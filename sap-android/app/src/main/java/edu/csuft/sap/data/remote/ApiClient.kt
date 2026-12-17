@@ -71,7 +71,13 @@ object ApiClient {
         }
         // 全局拦截教务短信二次验证(MFA)：先触发短信输入框，再阻止 Retrofit 将挑战对象误解析成业务数组。
         val mfaInterceptor = Interceptor { chain ->
-            normalizeJwMfaResponse(chain.proceed(chain.request()), JwMfaState::require)
+            val request = chain.request()
+            normalizeJwMfaResponse(chain.proceed(request)) { challengeId, phone ->
+                // 成绩页在收到本次请求的响应后决定是否显示验证码。
+                if (!request.url.encodedPath.endsWith("/api/jw/grades")) {
+                    JwMfaState.require(challengeId, phone)
+                }
+            }
         }
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC

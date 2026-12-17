@@ -11,24 +11,25 @@ import edu.csuft.sap.data.account.MemberState
 import edu.csuft.sap.data.local.JwCacheStore
 import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.remote.dto.GradeDto
+import edu.csuft.sap.data.repository.GradeSnapshot
 import edu.csuft.sap.di.Graph
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
- * 首次没有缓存时自动同步一次。之后进入页面读取缓存，手动同步成功才替换成绩和时间。
+ * 进入成绩页只读本机缓存。手动同步成功后更新成绩，并显示教务端的原刷新时间。
  */
 class GradeViewModel internal constructor(
     private val active: StateFlow<String?>,
     private val contextVersion: StateFlow<Long>,
     private val cache: JwCacheStore,
-    private val fetchGrades: suspend (String) -> Outcome<List<GradeDto>>,
+    private val fetchGrades: suspend (String) -> Outcome<GradeSnapshot>,
     private val hasAccess: () -> Boolean,
 ) : ViewModel() {
     constructor() : this(
@@ -36,7 +37,7 @@ class GradeViewModel internal constructor(
         contextVersion = Graph.accountManager.contextVersion,
         cache = Graph.jwCacheStore,
         fetchGrades = Graph.jwRepository::grades,
-        hasAccess = { MemberState.canUseAcademicServices && MemberState.canShowGrades },
+        hasAccess = { MemberState.canReadGradeCache },
     )
 
     data class UiState(
@@ -44,7 +45,8 @@ class GradeViewModel internal constructor(
         val error: String? = null,
         val noAccount: Boolean = false,
         val grades: List<GradeDto> = emptyList(),
-        val syncedAt: Long? = null, // 缓存时间；null = 从未同步
+        val syncedAt: Long? = null,
+        val challenge: JwMfaState.Challenge? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -53,17 +55,14 @@ class GradeViewModel internal constructor(
     private var accountObserver: Job? = null
     private var syncJob: Job? = null
 
-    init {
-        // 教务短信验证通过后自动重试同步
-        viewModelScope.launch { JwMfaState.passedTick.drop(1).collect { sync() } }
-    }
+    private var verification: CompletableDeferred<Boolean>? = null
 
     fun open() {
         if (pageOpen) return
         pageOpen = true
         // 每次进入都重新读取缓存。旋转屏幕时，同一条 StateFlow 可能合并连续的关闭和打开事件。
         accountObserver = viewModelScope.launch {
-            combine(active, contextVersion, CurrentAccount.uid, snapshotFlow(hasAccess)) {
+            combine(active, contextVersion, CurrentAccount.uid, snapshotFlow { hasAccess() to ConnectivityState.online }) {
                 _, _, _, _ -> Unit
             }.collect { loadCache() }
         }
@@ -75,13 +74,15 @@ class GradeViewModel internal constructor(
         accountObserver = null
         syncJob?.cancel()
         syncJob = null
+        verification = null
         _state.value = UiState()
     }
 
-    /** 切账号/进页面：只读缓存。无缓存（首次）才自动同步一次。 */
+    /** 切账号和进页面只读取本机缓存。 */
     private fun loadCache() {
         syncJob?.cancel()
         syncJob = null
+        verification = null
         if (!pageOpen) return
         val account = active.value
         if (!canRead(account)) {
@@ -93,43 +94,82 @@ class GradeViewModel internal constructor(
             grades = c?.items ?: emptyList(),
             syncedAt = c?.syncedAt?.takeIf { it > 0 },
         )
-        if (c == null) sync()
     }
 
     /** 手动同步：拉教务成绩并回写缓存；失败保留旧缓存只提示错误。 */
     fun sync() {
         val account = active.value ?: return
-        if (!canRead(account)) return
-        if (_state.value.syncing) return
+        if (!canQuery(account) || _state.value.syncing) return
         val owner = CurrentAccount.key
+        val version = contextVersion.value
         _state.value = _state.value.copy(syncing = true, error = null)
         syncJob = viewModelScope.launch {
-            val r = fetchGrades(account)
-            // 取消后即使又切回原账号，旧请求也不能覆盖新页面及缓存。
-            ensureActive()
-            if (owner != CurrentAccount.key || account != active.value) return@launch
-            if (!canRead(account)) {
-                // 网络状态可能先于快照观察者改变。丢弃结果的同时结束这一轮同步。
-                _state.value = _state.value.copy(syncing = false)
+            fun current(): Boolean {
+                ensureActive()
+                return owner == CurrentAccount.key && version == contextVersion.value &&
+                    account == active.value && canQuery(account)
+            }
+
+            if (!current()) {
+                loadCache()
                 return@launch
             }
-            _state.value = when (r) {
-                is Outcome.Success -> {
-                    val at = cache.saveGrades(account, r.data)
-                    _state.value.copy(syncing = false, grades = r.data, syncedAt = at, error = null)
+            var result = fetchGrades(account)
+            if (!current()) {
+                loadCache()
+                return@launch
+            }
+
+            val challenge = (result as? Outcome.Error)?.jwChallenge
+            if (challenge != null) {
+                val answer = CompletableDeferred<Boolean>()
+                verification = answer
+                _state.value = _state.value.copy(challenge = challenge)
+                val verified = answer.await()
+                verification = null
+                if (!current()) {
+                    loadCache()
+                    return@launch
                 }
-                is Outcome.Error -> {
-                    val previous = _state.value
-                    val reason = r.message.ifBlank { "请稍后重试" }
-                    val error = if (previous.grades.isEmpty()) reason else "刷新失败，已保留上次同步的成绩。$reason"
-                    previous.copy(syncing = false, error = error)
+                _state.value = _state.value.copy(challenge = null)
+                if (!verified) {
+                    _state.value = _state.value.copy(syncing = false)
+                    return@launch
                 }
+                result = fetchGrades(account)
+                if (!current()) {
+                    loadCache()
+                    return@launch
+                }
+            }
+            applyResult(account, result)
+        }
+    }
+
+    fun finishVerification(challenge: JwMfaState.Challenge, verified: Boolean) {
+        if (_state.value.challenge === challenge) verification?.complete(verified)
+    }
+
+    private fun applyResult(account: String, result: Outcome<GradeSnapshot>) {
+        val previous = _state.value
+        _state.value = when (result) {
+            is Outcome.Success -> {
+                val snapshot = result.data
+                val at = cache.saveGrades(account, snapshot.items, snapshot.refreshedAt)
+                previous.copy(syncing = false, grades = snapshot.items, syncedAt = at, error = null)
+            }
+            is Outcome.Error -> {
+                val reason = result.message.ifBlank { "请稍后重试" }
+                val error = if (previous.grades.isEmpty()) reason else "刷新失败，已保留上次同步的成绩。$reason"
+                previous.copy(syncing = false, error = error)
             }
         }
     }
 
     private fun canRead(account: String?): Boolean =
-        pageOpen && canSyncGrades(account, hasAccess(), ConnectivityState.online)
+        pageOpen && CurrentAccount.uid.value != null && canSyncGrades(account, hasAccess(), online = true)
+
+    private fun canQuery(account: String?): Boolean = canRead(account) && ConnectivityState.online
 }
 
 /** Activity 保留的成绩页不能把班级/Web 缓存槽当成教务学号发起同步。 */
