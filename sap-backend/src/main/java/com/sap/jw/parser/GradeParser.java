@@ -13,6 +13,7 @@ import org.jsoup.select.Elements;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * 当前强智「课程成绩查询」解析器。
@@ -23,32 +24,58 @@ import java.util.Locale;
 public class GradeParser {
 
     private static final String TERM_PATTERN = "\\d{4}-\\d{4}-\\d";
+    // “查询失败，未查询到数据，请稍后重试”也含有空提示词，只有完整的空状态文本才可信。
+    private static final Pattern EMPTY_RESULT = Pattern.compile(
+            "(?:暂无|无|未查询到|没有)(?:符合条件的?|相关)?(?:数据|成绩|课程成绩|成绩记录|记录)[！!。]?");
 
-    /** 成绩页必须同时存在课程名称和成绩表头，避免把登录/空壳页误判为成功。 */
-    public boolean supports(String html) {
-        if (html == null || html.isBlank()) return false;
-        Element table = findGradeTable(html);
-        if (table == null) return false;
-        // 新版页面会先渲染空表头再异步加载成绩。只有明确的空结果可以覆盖旧成绩。
-        var header = findHeaderRow(table);
-        var columns = readHeader(table);
+    /** 表头壳页面不代表零条，旧表格的每一行也必须成功解析。 */
+    public GradePage htmlPage(String html) {
+        if (html == null || html.isBlank()) return null;
+        Document doc = Jsoup.parse(html);
+        Element table = findGradeTable(doc);
+        if (table == null) return null;
+        Element headerRow = findHeaderRow(table);
+        Header header = readHeader(table);
+        if (header != null && (header.courseName < 0 || header.score < 0)) return null;
+        boolean empty = false;
+        int rawSize = 0;
         for (Element row : table.select("tr")) {
-            if (row == header) continue;
-            var cells = row.select("td");
-            if (cells.size() == 1 && cells.text().matches(".*(暂无数据|暂无成绩|无数据|未查询到|没有符合条件).*")) {
-                return true;
+            if (row == headerRow) continue;
+            Elements cells = row.select("td");
+            if (cells.isEmpty()) continue;
+            if (cells.size() == 1 && EMPTY_RESULT.matcher(normalize(cells.text())).matches()) {
+                empty = true;
+            } else {
+                rawSize++;
             }
-            if (columns == null) {
-                if (cells.size() >= 13 && !cells.get(3).text().isBlank()) return true;
-            } else if (columns.courseName >= 0 && columns.score >= 0
-                    && cells.size() > Math.max(columns.courseName, columns.score)
-                    && !cells.get(columns.courseName).text().isBlank()) return true;
         }
-        return false;
+        if (rawSize == 0 && !empty) return null;
+        // 仅对没有表头的历史 dataList 保留固定列序。
+        String term = selectedTerm(doc);
+        var grades = header == null ? parseLegacyRows(table) : parseMappedRows(table, header, term);
+        return new GradePage(empty ? 0 : rawSize, rawSize, grades, term);
     }
 
-    /** 一页的原始行数用于检查分页完整性，课程合并去重发生在整批读取成功之后。 */
-    public record GradePage(int total, int rawSize, List<GradeVO> grades) {}
+    public boolean supports(String html) {
+        var page = htmlPage(html);
+        return page != null && page.complete();
+    }
+
+    public List<GradeVO> parse(String html) {
+        var page = htmlPage(html);
+        return page != null && page.complete() ? page.grades() : List.of();
+    }
+
+    /** 没有分页的响应必须同时满足总数、原始行数和有效行数一致。 */
+    public record GradePage(int total, int rawSize, List<GradeVO> grades, String selectedTerm) {
+        public GradePage(int total, int rawSize, List<GradeVO> grades) {
+            this(total, rawSize, grades, "");
+        }
+
+        public boolean complete() {
+            return total == rawSize && rawSize == grades.size();
+        }
+    }
 
     private JSONObject gradeResponse(String body) {
         if (body == null || body.isBlank()) return null;
@@ -118,19 +145,6 @@ public class GradeParser {
             if (!text.isBlank() && !"null".equalsIgnoreCase(text)) return text;
         }
         return "";
-    }
-
-    public List<GradeVO> parse(String html) {
-        Document doc = Jsoup.parse(html);
-        Element table = findGradeTable(doc);
-        if (table == null) return List.of();
-
-        Header header = readHeader(table);
-        if (header != null && header.courseName >= 0 && header.score >= 0) {
-            return parseMappedRows(table, header, selectedTerm(doc));
-        }
-        // 仅对确实没有表头的历史 dataList 保留旧列序兼容；新版有表头时绝不走旧下标。
-        return parseLegacyRows(table);
     }
 
     private List<GradeVO> parseMappedRows(Element table, Header header, String fallbackTerm) {
@@ -220,10 +234,6 @@ public class GradeParser {
                 courseAttr = -1, courseNature = -1;
     }
 
-    private Element findGradeTable(String html) {
-        return findGradeTable(Jsoup.parse(html));
-    }
-
     private Element findGradeTable(Document doc) {
         Element dataList = doc.selectFirst("#dataList");
         if (dataList != null && isGradeTable(dataList)) return dataList;
@@ -251,11 +261,8 @@ public class GradeParser {
     }
 
     private String selectedTerm(Document doc) {
+        // 仅凭下拉框提供的备选项无法判断记录归属，逐学期查询由请求学期补齐。
         for (Element op : doc.select("select option[selected]")) {
-            String value = op.attr("value").trim();
-            if (value.matches(TERM_PATTERN)) return value;
-        }
-        for (Element op : doc.select("select option")) {
             String value = op.attr("value").trim();
             if (value.matches(TERM_PATTERN)) return value;
         }

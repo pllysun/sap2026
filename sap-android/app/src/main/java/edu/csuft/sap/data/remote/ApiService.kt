@@ -19,7 +19,7 @@ import edu.csuft.sap.data.remote.dto.FeedbackCommentCreateRequest
 import edu.csuft.sap.data.remote.dto.FeedbackIssueCreateRequest
 import edu.csuft.sap.data.remote.dto.FeedbackIssueDto
 import edu.csuft.sap.data.remote.dto.FeedbackPageDto
-import edu.csuft.sap.data.remote.dto.GradeDto
+import edu.csuft.sap.data.remote.dto.GradeResponse
 import edu.csuft.sap.data.remote.dto.JwAccountDto
 import edu.csuft.sap.data.remote.dto.JwAccountRemarkRequest
 import edu.csuft.sap.data.remote.dto.JwStatus
@@ -136,7 +136,7 @@ interface ApiService {
     suspend fun terms(@Query("account") account: String?): ApiResult<List<TermDto>>
 
     @GET("api/jw/grades")
-    suspend fun grades(@Query("account") account: String?): ApiResult<List<GradeDto>>
+    suspend fun grades(@Query("account") account: String?): GradeResponse
 
     @POST("api/jw/grade-shares")
     suspend fun createGradeShare(

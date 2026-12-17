@@ -80,7 +80,7 @@ internal fun ModeOptionRow(
         if (selected) colors.primary.copy(alpha = 0.38f) else colors.outlineVariant, tween(240), label = "modeRowBorder",
     )
     val subtitle = when (mode) {
-        AppMode.JW -> "自动同步课表、成绩与考试"
+        AppMode.JW -> "同步课表与考试，按需查询成绩"
         AppMode.WEB -> "从学校网页导入个人课表"
         AppMode.CLASS -> "选择班级，快速查看公共课表"
         AppMode.QUICK -> "从学校校园门户查看本周个人课表"

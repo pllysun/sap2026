@@ -9,6 +9,7 @@ import com.sap.jw.config.JwProperties;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
 
 /**
  * 教务登录会话的内存缓存与复用。
@@ -36,8 +37,11 @@ public class JwSessionManager {
 
     /** 取（或建立）某学号的教务会话；未绑定则由 credentialService 抛业务异常。 */
     public JwHttpSession getSession(Long userId, String account) {
-        String password = credentialService.getDecryptedPassword(userId, account);
-        String key = key(userId, account);
+        var binding = credentialService.get(userId, account);
+        if (binding == null || !Objects.equals(binding.getStatus(), 1)) {
+            throw new BusinessException("尚未绑定该教务账号或绑定已失效");
+        }
+        String key = key(userId, binding.getJwAccount());
         JwHttpSession cached = sessions.get(key);
         if (cached != null && !cached.isExpired(props.getSessionTtlMinutes())) {
             return cached;
@@ -49,14 +53,20 @@ public class JwSessionManager {
             }
             JwHttpSession s;
             try {
-                s = authClient.login(account, password);
+                s = authClient.login(binding.getJwAccount(), credentialService.getDecryptedPassword(binding));
             } catch (CaptchaRequiredException e) {
                 // 后台拉取无法交互输入验证码，提示用户重新绑定
                 throw new BusinessException("教务登录需要验证码，请到「我的」重新绑定该学号");
             } catch (MfaRequiredException e) {
                 // 短信已发出：登记待验证会话并抛 MFA-pending（全局异常处理返回 428），
                 // App 弹短信输入框、用户输码调 /api/jw/bind/mfa 续登缓存会话后重试本请求。
-                String cid = pendingManager.put(userId, account, password, e.getPending());
+                var current = credentialService.get(userId, binding.getJwAccount());
+                if (current == null || !Objects.equals(current.getStatus(), 1)
+                        || !Objects.equals(current.getId(), binding.getId())) {
+                    throw new BusinessException("教务账号绑定已失效，请重新绑定");
+                }
+                String cid = pendingManager.putReauthentication(
+                        userId, binding.getJwAccount(), binding.getId(), e.getPending());
                 throw new com.sap.jw.client.JwMfaPendingException(cid, e.getPhone());
             }
             sessions.put(key, s);

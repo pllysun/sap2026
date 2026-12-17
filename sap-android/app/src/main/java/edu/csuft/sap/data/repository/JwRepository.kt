@@ -1,9 +1,12 @@
 package edu.csuft.sap.data.repository
 
+import com.google.gson.JsonParser
+import edu.csuft.sap.data.account.JwMfaState
 import edu.csuft.sap.data.remote.ApiService
 import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.remote.apiData
 import edu.csuft.sap.data.remote.apiUnit
+import edu.csuft.sap.data.remote.dto.ApiResult
 import edu.csuft.sap.data.remote.dto.BindRequest
 import edu.csuft.sap.data.remote.dto.BindResult
 import edu.csuft.sap.data.remote.dto.CaptchaRequest
@@ -24,6 +27,10 @@ import edu.csuft.sap.data.remote.dto.JwAccountRemarkRequest
 import edu.csuft.sap.data.remote.dto.JwStatus
 import edu.csuft.sap.data.remote.dto.ScheduleData
 import edu.csuft.sap.data.remote.dto.TermDto
+import retrofit2.HttpException
+import java.time.Instant
+
+data class GradeSnapshot(val items: List<GradeDto>, val refreshedAt: Long?)
 
 /** 教务接口仓库。数据接口按 account(学号) 维度；account 为 null 时后端取默认学号。 */
 class JwRepository(private val api: ApiService) {
@@ -54,7 +61,37 @@ class JwRepository(private val api: ApiService) {
 
     suspend fun terms(account: String?): Outcome<List<TermDto>> = apiData { api.terms(account) }
 
-    suspend fun grades(account: String?): Outcome<List<GradeDto>> = apiData { api.grades(account) }
+    suspend fun grades(account: String?): Outcome<GradeSnapshot> {
+        var challenge: JwMfaState.Challenge? = null
+        val result = apiData<GradeSnapshot> {
+            val response = try {
+                api.grades(account)
+            } catch (e: HttpException) {
+                if (e.code() == 428) challenge = readGradeChallenge(e)
+                throw e
+            }
+            val rows = response.data
+            val refreshedAt = response.refreshedAt?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.let { runCatching { Instant.parse(it.asString).toEpochMilli().takeIf { at -> at > 0 } }.getOrNull() }
+            when {
+                response.code != 200 || rows == null -> ApiResult(response.code, response.message)
+                // Gson 可将 null 元素读入非空列表；坏行或无效时间都不能覆盖旧缓存。
+                rows.any { row: GradeDto? -> row?.courseName.isNullOrBlank() } ->
+                    ApiResult(500, "成绩数据不完整，请重试")
+                response.refreshedAt != null && refreshedAt == null ->
+                    ApiResult(500, "成绩刷新时间无效，请重试")
+                else -> ApiResult(200, response.message, GradeSnapshot(rows, refreshedAt))
+            }
+        }
+        return if (result is Outcome.Error && challenge != null) result.copy(jwChallenge = challenge) else result
+    }
+
+    private fun readGradeChallenge(error: HttpException): JwMfaState.Challenge? = runCatching {
+        val body = error.response()?.errorBody()?.use { it.string() } ?: return null
+        val data = JsonParser.parseString(body).asJsonObject.getAsJsonObject("data")
+        val id = data.get("challengeId").asString.takeIf(String::isNotBlank) ?: return null
+        JwMfaState.Challenge(id, data.get("phone")?.takeUnless { it.isJsonNull }?.asString.orEmpty())
+    }.getOrNull()
 
     internal suspend fun createGradeShare(
         token: String,

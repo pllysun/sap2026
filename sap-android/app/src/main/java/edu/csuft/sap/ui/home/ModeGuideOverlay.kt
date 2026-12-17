@@ -61,7 +61,7 @@ fun ModeGuideOverlay(kind: ModeGuideKind, availableModes: List<AppMode>,
         ) else buildList {
             add(GuidePage("选择你的课表方式", "在「我的 → 设置 → 课表模式」切换。下面只介绍当前账号可用的方式。", null))
             for (mode in availableModes) add(when (mode) {
-                AppMode.JW -> GuidePage(mode.title, "自动同步个人课表与成绩，与你的教务课表一致。需绑定教务账号；密码加密托管，解绑可清除。", mode)
+                AppMode.JW -> GuidePage(mode.title, "同步个人课表；成绩由你在成绩页主动同步。需绑定教务账号；密码加密托管，解绑可清除。", mode)
                 AppMode.WEB -> GuidePage(mode.title, "自行登录学校网页导入个人课表，与你的教务课表一致；不托管密码，每次导入需重新登录。", mode)
                 AppMode.CLASS -> GuidePage(mode.title, "无需教务账号，按班级查看公共课表。实验课、重修与选课等可能缺失，请务必和自己的课表核对。", mode)
                 AppMode.QUICK -> GuidePage(mode.title, "从学校校园门户查看本周个人课表。如有出入，请到学校教务系统核实。", mode)

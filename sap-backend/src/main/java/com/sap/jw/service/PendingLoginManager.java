@@ -14,18 +14,21 @@ public class PendingLoginManager {
 
     private static final long TTL_MS = 5 * 60 * 1000;
 
-    /** 挂起的一次绑定登录。 */
+    /** 挂起的一次绑定登录或已有绑定的会话续登。 */
     public static class Entry {
         public final Long userId;
         public final String account;
         public final String rawPassword;
+        public final Long reauthenticationBindingId;
         public final PendingCas cas;
         public final long expiresAt;
 
-        Entry(Long userId, String account, String rawPassword, PendingCas cas, long expiresAt) {
+        Entry(Long userId, String account, String rawPassword, Long reauthenticationBindingId,
+              PendingCas cas, long expiresAt) {
             this.userId = userId;
             this.account = account;
             this.rawPassword = rawPassword;
+            this.reauthenticationBindingId = reauthenticationBindingId;
             this.cas = cas;
             this.expiresAt = expiresAt;
         }
@@ -33,11 +36,19 @@ public class PendingLoginManager {
 
     private final ConcurrentHashMap<String, Entry> map = new ConcurrentHashMap<>();
 
-    public synchronized String put(Long userId, String account, String rawPassword, PendingCas cas) {
+    public String put(Long userId, String account, String rawPassword, PendingCas cas) {
+        return put(userId, account, rawPassword, null, cas);
+    }
+
+    public String putReauthentication(Long userId, String account, long bindingId, PendingCas cas) {
+        return put(userId, account, null, bindingId, cas);
+    }
+
+    private synchronized String put(Long userId, String account, String rawPassword, Long bindingId, PendingCas cas) {
         purge();
         if (map.size() >= 2000) throw new com.sap.common.BusinessException(429, "学校登录验证较忙，请稍后重试");
         String id = UUID.randomUUID().toString().replace("-", "");
-        map.put(id, new Entry(userId, account, rawPassword, cas, System.currentTimeMillis() + TTL_MS));
+        map.put(id, new Entry(userId, account, rawPassword, bindingId, cas, System.currentTimeMillis() + TTL_MS));
         return id;
     }
 

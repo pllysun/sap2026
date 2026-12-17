@@ -3,6 +3,7 @@ package com.sap.jw.service;
 import com.sap.common.BusinessException;
 import com.sap.jw.client.*;
 import com.sap.jw.config.JwProperties;
+import com.sap.jw.entity.JwCredential;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.*;
@@ -24,10 +25,12 @@ class JwSessionLifecycleTest {
         service.cache(1L,"demo",old);
         var current = mock(JwHttpSession.class);
         var start = new CyclicBarrier(4);
-        when(bindings.getDecryptedPassword(1L,"demo")).thenAnswer(invocation -> {
+        var binding = binding(21L);
+        when(bindings.get(1L,"demo")).thenAnswer(invocation -> {
             start.await(8, TimeUnit.SECONDS);
-            return "fixture";
+            return binding;
         });
+        when(bindings.getDecryptedPassword(binding)).thenReturn("fixture");
         when(client.login("demo","fixture")).thenReturn(current);
         try (var pool = Executors.newFixedThreadPool(4)) {
             var tasks = IntStream.range(0,4)
@@ -35,14 +38,16 @@ class JwSessionLifecycleTest {
             for (var task : tasks) assertSame(current, task.get(12,TimeUnit.SECONDS));
         }
         verify(client).login("demo","fixture");
-        verify(bindings,times(4)).getDecryptedPassword(1L,"demo");
+        verify(bindings,times(4)).get(1L,"demo");
     }
 
     @Test void collectionIsEphemeralAndPeriodicCleanupRetainsFreshData() {
         var bound = mock(JwHttpSession.class);
         var collection = mock(JwHttpSession.class);
         var replacement = mock(JwHttpSession.class);
-        when(bindings.getDecryptedPassword(1L,"demo")).thenReturn("fixture");
+        var binding = binding(21L);
+        when(bindings.get(1L,"demo")).thenReturn(binding);
+        when(bindings.getDecryptedPassword(binding)).thenReturn("fixture");
         when(client.login("demo","fixture")).thenReturn(bound,collection,replacement);
         assertSame(bound,service.loginAndCache(1L,"demo","fixture"));
         assertSame(collection,service.loginEphemeral("demo","fixture"));
@@ -56,7 +61,9 @@ class JwSessionLifecycleTest {
     }
 
     @Test void backgroundSyncReportsRequiredHumanInteractionWithoutRecordingSuccess() {
-        when(bindings.getDecryptedPassword(1L,"demo")).thenReturn("fixture");
+        var binding = binding(21L);
+        when(bindings.get(1L, "demo")).thenReturn(binding);
+        when(bindings.getDecryptedPassword(binding)).thenReturn("fixture");
         var context = mock(PendingCas.class);
         when(client.login("demo","fixture"))
                 .thenThrow(new CaptchaRequiredException(context, new byte[]{1}))
@@ -66,7 +73,25 @@ class JwSessionLifecycleTest {
         var prompt = assertThrows(JwMfaPendingException.class, () -> service.getSession(1L,"demo"));
         assertEquals("***01", prompt.getPhone());
         assertEquals(1L, pending.get(prompt.getChallengeId()).userId);
+        assertEquals(21L, pending.get(prompt.getChallengeId()).reauthenticationBindingId);
         verify(bindings,never()).markSynced(anyLong(),anyString());
+    }
+
+    @Test void staleSchoolLoginCannotAssignAChallengeToAReplacementBinding() {
+        var original = binding(21L);
+        when(bindings.get(1L, "demo")).thenReturn(original, binding(22L));
+        when(bindings.getDecryptedPassword(original)).thenReturn("fixture");
+        when(client.login("demo", "fixture"))
+                .thenThrow(new MfaRequiredException(mock(PendingCas.class), "***01"));
+        assertThrows(BusinessException.class, () -> service.getSession(1L, "demo"));
+    }
+
+    private static JwCredential binding(long id) {
+        var binding = new JwCredential();
+        binding.setJwAccount("demo");
+        binding.setId(id);
+        binding.setStatus(1);
+        return binding;
     }
 
     @Test void evaluationCacheIsPerMemberAndInvalidationOnlyAffectsThatMember() {

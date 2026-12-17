@@ -6,9 +6,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 全局「教务短信二次验证(MFA)」状态。
- * 拉课表/成绩/考试时，后端重新登录教务触发 MFA（短信已发），会返回 code=428 + 挑战信息；
- * 网络层拦截器据此调用 [require]，由顶层 [edu.csuft.sap.ui.AppRoot] 弹出全局短信输入框。
- * 用户输码续验成功后调 [passed]：清弹框 + 自增 [passedTick]，让各数据页自动重试拉取。
+ * 课表、考试等请求收到验证挑战后，网络层调用 [require]，由顶层 [edu.csuft.sap.ui.AppRoot] 显示输入框。
+ * 验证通过后，[passed] 关闭弹框并通过 [passedTick] 通知订阅页面。
+ * 成绩页单独持有本次主动同步的挑战，由发起请求的页面续查。
  */
 object JwMfaState {
     data class Challenge(val challengeId: String, val phone: String)

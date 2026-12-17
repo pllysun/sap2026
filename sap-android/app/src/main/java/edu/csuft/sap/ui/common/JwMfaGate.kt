@@ -28,20 +28,35 @@ import edu.csuft.sap.di.Graph
 import kotlinx.coroutines.launch
 
 /**
- * 全局教务短信二次验证(MFA)弹框：任何拉教务数据触发 MFA（后端 428）时由顶层弹出。
- * 用户输短信码 → 调 /api/jw/bind/mfa 续登缓存会话 → [JwMfaState.passed] 触发各数据页自动重试。
+ * 供课表、考试等页面使用的全局短信验证入口。
+ * 成绩页直接使用 [JwMfaDialog]，将成功、取消和失效回调交给当前同步操作。
  */
 @Composable
 fun JwMfaGate() {
     val challenge by JwMfaState.challenge.collectAsState()
     val ch = challenge ?: return
+    JwMfaDialog(ch, onDismiss = JwMfaState::dismiss, onPassed = JwMfaState::passed)
+}
+
+@Composable
+internal fun JwMfaDialog(
+    ch: JwMfaState.Challenge,
+    onDismiss: () -> Unit,
+    onPassed: () -> Unit,
+    onUnavailable: ((String) -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     var code by remember(ch.challengeId) { mutableStateOf("") }
     var loading by remember(ch.challengeId) { mutableStateOf(false) }
     var error by remember(ch.challengeId) { mutableStateOf<String?>(null) }
 
+    fun showFailure(failure: Outcome.Error) {
+        if (onUnavailable != null && failure.code in setOf(401, 403, 410)) onUnavailable(failure.message)
+        else error = failure.message
+    }
+
     AlertDialog(
-        onDismissRequest = { if (!loading) JwMfaState.dismiss() },
+        onDismissRequest = { if (!loading) onDismiss() },
         title = { Text("短信二次验证") },
         text = {
             Column {
@@ -57,7 +72,14 @@ fun JwMfaGate() {
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
                 TextButton(
-                    onClick = { scope.launch { error = (Graph.jwRepository.bindMfaResend(ch.challengeId) as? Outcome.Error)?.message ?: "验证码已重新发送" } },
+                    onClick = {
+                        scope.launch {
+                            when (val result = Graph.jwRepository.bindMfaResend(ch.challengeId)) {
+                                is Outcome.Success -> error = "验证码已重新发送"
+                                is Outcome.Error -> showFailure(result)
+                            }
+                        }
+                    },
                     enabled = !loading,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 ) { Text("没收到？重新发送", fontSize = 12.sp) }
@@ -71,8 +93,11 @@ fun JwMfaGate() {
                     loading = true; error = null
                     scope.launch {
                         when (val r = Graph.jwRepository.bindMfa(ch.challengeId, code.trim())) {
-                            is Outcome.Success -> JwMfaState.passed()   // 清弹框 + 触发各页自动重试
-                            is Outcome.Error -> { error = r.message; loading = false }
+                            is Outcome.Success -> onPassed()
+                            is Outcome.Error -> {
+                                loading = false
+                                showFailure(r)
+                            }
                         }
                     }
                 },
@@ -81,6 +106,6 @@ fun JwMfaGate() {
                 else Text("确定")
             }
         },
-        dismissButton = { TextButton(onClick = { if (!loading) JwMfaState.dismiss() }) { Text("取消") } },
+        dismissButton = { TextButton(onClick = { if (!loading) onDismiss() }) { Text("取消") } },
     )
 }

@@ -18,7 +18,7 @@ private const val MFA_RESPONSE_PEEK_BYTES = 64L * 1024L
  *
  * Retrofit 会先按接口声明的数据类型反序列化 2xx 响应，再由业务层检查 code。成绩等接口的 data
  * 是数组，而 MFA 的 data 是挑战对象；如果仍保留 HTTP 200，Gson 会先抛出 Expected BEGIN_ARRAY，
- * 导致全局验证码弹框还未来得及接管。改为非 2xx 后 Retrofit 不再用成功模型解析 data。
+ * 使验证挑战无法交给发起请求的页面。改为非 2xx 后 Retrofit 不再用成功模型解析 data。
  */
 internal fun normalizeJwMfaResponse(
     response: Response,
@@ -71,9 +71,15 @@ object ApiClient {
             }
             chain.proceed(builder.build())
         }
-        // 全局拦截教务短信二次验证(MFA)：先触发短信输入框，再阻止 Retrofit 将挑战对象误解析成业务数组。
+        // 统一识别教务短信挑战。成绩页在自身请求中处理，其他页面沿用全局验证入口。
         val mfaInterceptor = Interceptor { chain ->
-            normalizeJwMfaResponse(chain.proceed(chain.request()), JwMfaState::require)
+            val request = chain.request()
+            normalizeJwMfaResponse(chain.proceed(request)) { challengeId, phone ->
+                // 成绩页在收到本次请求的响应后决定是否显示验证码。
+                if (!request.url.encodedPath.endsWith("/api/jw/grades")) {
+                    JwMfaState.require(challengeId, phone)
+                }
+            }
         }
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC

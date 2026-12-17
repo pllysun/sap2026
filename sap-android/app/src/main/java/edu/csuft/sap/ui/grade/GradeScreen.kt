@@ -14,24 +14,29 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.csuft.sap.data.remote.dto.GradeDto
 import edu.csuft.sap.ui.common.EmptyHint
 import edu.csuft.sap.ui.common.ErrorRetry
+import edu.csuft.sap.ui.common.JwMfaDialog
 import edu.csuft.sap.ui.common.LoadingBox
 import edu.csuft.sap.ui.common.SapCard
 import edu.csuft.sap.ui.common.ScreenHeader
@@ -89,30 +94,58 @@ private fun GradesContent(vm: GradeViewModel = viewModel()) {
         onDispose(vm::close)
     }
     val state by vm.state.collectAsState()
+    state.challenge?.let { challenge ->
+        JwMfaDialog(
+            challenge,
+            onDismiss = { vm.finishVerification(challenge, verified = false) },
+            onPassed = { vm.finishVerification(challenge, verified = true) },
+            onUnavailable = { reason -> vm.finishVerification(challenge, verified = false, reason = reason) },
+        )
+    }
     var sub by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SyncBar(state.syncedAt, state.syncing, state.error, vm::sync)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // 错误独立显示，保留上一次成功的同步时间，避免把旧成绩误认为刚取回的结果。
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SyncBar(state.syncedAt, state.syncing, error = null, onSync = vm::sync)
+                }
+                GradeExportButton(vm, state)
             }
-            GradeExportButton(vm, state)
-        }
-        Box(Modifier.weight(1f)) {
-            when {
-                state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")
-                state.syncing && state.grades.isEmpty() -> LoadingBox()
-                state.error != null && state.grades.isEmpty() -> ErrorRetry(state.error!!, vm::sync)
-                state.grades.isEmpty() -> EmptyHint("暂无成绩，点右上「同步」获取")
-                else -> Column(Modifier.fillMaxSize()) {
-                    Segmented(sub, listOf("列表", "分析")) { sub = it }
-                    Box(Modifier.weight(1f)) {
-                        when (sub) {
-                            0 -> GradeList(state.grades)
-                            else -> GradeAnalysisPage(state.grades)
+            val error = state.error
+            if (error != null && state.grades.isNotEmpty()) {
+                Text(
+                    error, fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                when {
+                    state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")
+                    state.syncing && state.grades.isEmpty() -> LoadingBox()
+                    error != null && state.grades.isEmpty() -> ErrorRetry(
+                        error,
+                        if (state.retryExport) vm::requestExport else vm::sync,
+                    )
+                    state.grades.isEmpty() -> EmptyHint(if (state.syncedAt == null) "点右上「同步」获取成绩" else "暂无成绩")
+                    else -> Column(Modifier.fillMaxSize()) {
+                        Segmented(sub, listOf("列表", "分析")) { sub = it }
+                        Box(Modifier.weight(1f)) {
+                            when (sub) {
+                                0 -> GradeList(state.grades)
+                                else -> GradeAnalysisPage(state.grades)
+                            }
                         }
                     }
                 }
             }
+        }
+        state.exportNotice?.let { notice ->
+            Snackbar(
+                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp)
+                    .zIndex(1f),
+            ) { Text(notice) }
         }
     }
 }
@@ -131,14 +164,10 @@ private fun GradeAnalysisPage(grades: List<GradeDto>) {
 
 @Composable
 private fun GradeList(grades: List<GradeDto>) {
-    val totalCredit = grades.sumOf { it.credit?.toDoubleOrNull() ?: 0.0 }
-    val gpaPairs = grades.mapNotNull {
-        val c = it.credit?.toDoubleOrNull(); val g = it.gradePoint?.toDoubleOrNull()
-        if (c != null && g != null && c > 0) c to g else null
+    val stats = remember(grades) { computeGradeStats(grades) }
+    val grouped = remember(grades) {
+        grades.groupBy { it.term.orEmpty().ifBlank { "" } }.toList().sortedByDescending { it.first }
     }
-    val gpa = if (gpaPairs.isNotEmpty())
-        gpaPairs.sumOf { it.first * it.second } / gpaPairs.sumOf { it.first } else 0.0
-    val grouped = grades.groupBy { it.term ?: "" }.toList().sortedByDescending { it.first }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -148,9 +177,9 @@ private fun GradeList(grades: List<GradeDto>) {
         item {
             SapCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    Stat("课程", grades.size.toString())
-                    Stat("总学分", trim(totalCredit))
-                    Stat("平均绩点", String.format("%.2f", gpa))
+                    Stat("课程", stats.totalCourses.toString())
+                    Stat("总学分", trim(stats.totalCredit))
+                    Stat("平均绩点", String.format("%.2f", stats.gpa))
                 }
             }
         }
@@ -177,6 +206,24 @@ private fun Stat(label: String, value: String) {
     }
 }
 
+internal fun GradeDto.rowDetails(): String {
+    val course = listOfNotNull(
+        credit?.takeIf(String::isNotBlank)?.let { "学分 $it" },
+        gradePoint?.takeIf(String::isNotBlank)?.let { "绩点 $it" },
+        courseAttr?.takeIf(String::isNotBlank),
+    )
+    val assessment = listOfNotNull(
+        examNature?.takeIf(String::isNotBlank)?.let { "考试性质 $it" },
+        flag?.takeIf(String::isNotBlank)?.let { "成绩标志 $it" },
+    )
+    val separator = "  ·  "
+    // 带标志的考核信息放在一起，避免把“缓考”拆到两行。
+    if (course.isNotEmpty() && !flag.isNullOrBlank()) {
+        return course.joinToString(separator) + "\n" + assessment.joinToString(separator)
+    }
+    return (course + assessment).joinToString(separator)
+}
+
 @Composable
 private fun GradeRow(g: GradeDto) {
     Row(
@@ -188,30 +235,23 @@ private fun GradeRow(g: GradeDto) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(g.courseName ?: "", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(
-                text = listOfNotNull(
-                    g.credit?.let { "学分 $it" },
-                    g.gradePoint?.takeIf { it.isNotBlank() }?.let { "绩点 $it" },
-                    g.courseAttr,
-                ).joinToString("  ·  "),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 3.dp),
-            )
+            val details = g.rowDetails()
+            if (details.isNotEmpty()) {
+                Text(
+                    text = details,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 3.dp, end = 8.dp),
+                )
+            }
         }
         Text(
             text = g.score ?: "",
             fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
-            color = if (isFail(g.score)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            color = if (isFailScore(g.score)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         )
     }
-}
-
-private fun isFail(score: String?): Boolean {
-    if (score == null) return false
-    score.toDoubleOrNull()?.let { return it < 60 }
-    return score.contains("不及格") || score.contains("不合格")
 }
 
 private fun trim(v: Double): String =
