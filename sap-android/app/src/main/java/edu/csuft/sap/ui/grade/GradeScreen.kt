@@ -97,6 +97,7 @@ private fun GradesContent(vm: GradeViewModel = viewModel()) {
             challenge,
             onDismiss = { vm.finishVerification(challenge, verified = false) },
             onPassed = { vm.finishVerification(challenge, verified = true) },
+            onUnavailable = { reason -> vm.finishVerification(challenge, verified = false, reason = reason) },
         )
     }
     var sub by rememberSaveable { mutableIntStateOf(0) }

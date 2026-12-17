@@ -146,8 +146,9 @@ class GradeViewModel internal constructor(
         }
     }
 
-    fun finishVerification(challenge: JwMfaState.Challenge, verified: Boolean) {
-        if (_state.value.challenge === challenge) verification?.complete(verified)
+    fun finishVerification(challenge: JwMfaState.Challenge, verified: Boolean, reason: String? = null) {
+        if (_state.value.challenge !== challenge || verification?.complete(verified) != true) return
+        if (reason != null) _state.value = _state.value.copy(error = reason)
     }
 
     private fun applyResult(account: String, result: Outcome<GradeSnapshot>) {

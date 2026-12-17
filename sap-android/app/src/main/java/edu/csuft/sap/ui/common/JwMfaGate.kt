@@ -39,11 +39,21 @@ fun JwMfaGate() {
 }
 
 @Composable
-internal fun JwMfaDialog(ch: JwMfaState.Challenge, onDismiss: () -> Unit, onPassed: () -> Unit) {
+internal fun JwMfaDialog(
+    ch: JwMfaState.Challenge,
+    onDismiss: () -> Unit,
+    onPassed: () -> Unit,
+    onUnavailable: ((String) -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     var code by remember(ch.challengeId) { mutableStateOf("") }
     var loading by remember(ch.challengeId) { mutableStateOf(false) }
     var error by remember(ch.challengeId) { mutableStateOf<String?>(null) }
+
+    fun showFailure(failure: Outcome.Error) {
+        if (onUnavailable != null && failure.code in setOf(401, 403, 410)) onUnavailable(failure.message)
+        else error = failure.message
+    }
 
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
@@ -62,7 +72,14 @@ internal fun JwMfaDialog(ch: JwMfaState.Challenge, onDismiss: () -> Unit, onPass
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
                 TextButton(
-                    onClick = { scope.launch { error = (Graph.jwRepository.bindMfaResend(ch.challengeId) as? Outcome.Error)?.message ?: "验证码已重新发送" } },
+                    onClick = {
+                        scope.launch {
+                            when (val result = Graph.jwRepository.bindMfaResend(ch.challengeId)) {
+                                is Outcome.Success -> error = "验证码已重新发送"
+                                is Outcome.Error -> showFailure(result)
+                            }
+                        }
+                    },
                     enabled = !loading,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 ) { Text("没收到？重新发送", fontSize = 12.sp) }
@@ -77,7 +94,10 @@ internal fun JwMfaDialog(ch: JwMfaState.Challenge, onDismiss: () -> Unit, onPass
                     scope.launch {
                         when (val r = Graph.jwRepository.bindMfa(ch.challengeId, code.trim())) {
                             is Outcome.Success -> onPassed()
-                            is Outcome.Error -> { error = r.message; loading = false }
+                            is Outcome.Error -> {
+                                loading = false
+                                showFailure(r)
+                            }
                         }
                     }
                 },

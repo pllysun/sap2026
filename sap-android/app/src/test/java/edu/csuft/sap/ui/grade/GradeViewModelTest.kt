@@ -325,6 +325,26 @@ class GradeViewModelTest {
         assertFalse(vm.state.value.syncing)
     }
 
+    @Test fun serverRevocationEndsVerificationAndPreservesTheOldGrades() = runTest(dispatcher) {
+        cache().saveGrades("jw-a", original)
+        var calls = 0
+        open {
+            calls++
+            Outcome.Error("短信验证", 428, jwChallenge = JwMfaState.Challenge("grade", ""))
+        }
+        advanceUntilIdle()
+        vm.sync()
+        advanceUntilIdle()
+        val challenge = checkNotNull(vm.state.value.challenge)
+        vm.finishVerification(challenge, verified = false, reason = "教务账号绑定已失效")
+        vm.finishVerification(challenge, verified = true)
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        assertNull(vm.state.value.challenge)
+        assertEquals("教务账号绑定已失效", vm.state.value.error)
+        assertEquals(GradeCache(original, 1000L), cache().grades("jw-a"))
+    }
+
     @Test fun lateEmptyResponseCannotClearGradesAfterSwitchingAwayAndBack() = runTest(dispatcher) {
         cache().saveGrades("jw-a", original)
         cache().saveGrades("jw-b", emptyList())
