@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import edu.csuft.sap.data.remote.Outcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,7 +97,6 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         val session = vm.beginExport()
         when {
             session == null -> notifyUser(EXPIRED)
-            session.grades.isEmpty() -> notifyUser(EMPTY)
             else -> selection = ExportRequest(session)
         }
     }) { Text("导出") }
@@ -123,11 +123,80 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         }
     }
     val terms = remember(request.session) { gradeExportTerms(request.session.grades) }
+    val hasGrades = request.session.grades.isNotEmpty()
+    var listings by remember(request.session) { mutableStateOf<List<GradeShareListing>?>(null) }
+    var selectedListing by remember(request.session) { mutableStateOf<GradeShareListing?>(null) }
+    var listRevision by remember(request.session) { mutableStateOf(0) }
+    var loadFailed by remember(request.session) { mutableStateOf(false) }
+    var quotaConflict by remember(request.session) { mutableStateOf(false) }
+    var now by remember(request.session) { mutableStateOf(System.currentTimeMillis()) }
+    val activeListings = listings?.activeAt(now)
+    val full = quotaConflict || (activeListings?.size ?: 0) >= GRADE_SHARE_LIMIT
+
+    LaunchedEffect(request.session, listRevision) {
+        loadFailed = false
+        when (val result = vm.listShares(request.session)) {
+            is Outcome.Success -> {
+                now = System.currentTimeMillis()
+                listings = result.data
+                quotaConflict = false
+            }
+            is Outcome.Error -> when (result.code) {
+                401, 403, 428 -> {
+                    selection = null
+                    notifyUser(EXPIRED)
+                }
+                else -> loadFailed = true
+            }
+        }
+    }
+    LaunchedEffect(request.session, listings) {
+        val current = listings ?: return@LaunchedEffect
+        while (current.any { it.link.expiresAt > now }) {
+            delay(1000)
+            val previousSize = current.activeAt(now).size
+            now = System.currentTimeMillis()
+            if (current.activeAt(now).size < previousSize) listRevision++
+        }
+    }
+    selectedListing?.let { listing ->
+        GradeShareResultDialog(
+            link = listing.link,
+            listing = listing,
+            canManage = { vm.isExportCurrent(request.session) },
+            revoke = { vm.deleteShare(request.session, listing.link) },
+            onClose = { selectedListing = null },
+            onRevoked = {
+                selectedListing = null
+                listings = listings?.filterNot { it.link.id == listing.link.id }
+                quotaConflict = false
+                listRevision++
+            },
+            notifyUser = ::notifyUser,
+        )
+        return
+    }
+
     AlertDialog(
         onDismissRequest = { if (!sharing) selection = null },
         title = { Text("导出成绩") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                GradeShareListings(
+                    listings = activeListings,
+                    now = now,
+                    full = full,
+                    loadFailed = loadFailed,
+                    enabled = !sharing,
+                    onRefresh = { listRevision++ },
+                    onSelect = { listing ->
+                        if (vm.isExportCurrent(request.session)) selectedListing = listing
+                    },
+                )
+                if (!hasGrades) {
+                    Text("暂无成绩可导出")
+                    return@Column
+                }
                 Text("学期范围", style = MaterialTheme.typography.labelLarge)
                 (listOf(null) + terms).forEach { term ->
                     ExportChoice(term ?: ALL_TERMS, request.term == term, !sharing) {
@@ -144,7 +213,7 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
                     "持有链接的人可在 10 分钟内下载这份成绩。",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                TextButton(enabled = !sharing, onClick = {
+                TextButton(enabled = !sharing && !full, onClick = {
                     if (!vm.isExportCurrent(request.session)) {
                         notifyUser(EXPIRED)
                         return@TextButton
@@ -169,7 +238,11 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
                                     shareResult = request.session to result.data
                                 }
                                 is Outcome.Error -> notifyUser(when (result.code) {
-                                    409 -> "有效链接已达 3 条，仍可保存到手机"
+                                    409 -> {
+                                        quotaConflict = true
+                                        listRevision++
+                                        GRADE_SHARE_LIMIT_MESSAGE
+                                    }
                                     401, 403, 428 -> {
                                         selection = null
                                         EXPIRED
@@ -193,7 +266,7 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         },
         dismissButton = { TextButton(enabled = !sharing, onClick = { selection = null }) { Text("取消") } },
         confirmButton = {
-            Button(enabled = !sharing, onClick = {
+            Button(enabled = !sharing && hasGrades, onClick = {
                 selection = null
                 if (!vm.isExportCurrent(request.session)) {
                     notifyUser(EXPIRED)

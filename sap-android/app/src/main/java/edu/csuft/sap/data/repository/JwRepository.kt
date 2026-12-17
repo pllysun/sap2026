@@ -75,6 +75,9 @@ class JwRepository(private val api: ApiService) {
         api.createGradeShare(token, account, format, filename, scope, body)
     }
 
+    internal suspend fun gradeShares(token: String, account: String): Outcome<List<GradeShareDto>> =
+        apiData { api.gradeShares(token, account) }
+
     internal suspend fun deleteGradeShare(token: String, account: String, id: String): Outcome<Unit> =
         apiUnit { api.deleteGradeShare(token, id, account) }
 

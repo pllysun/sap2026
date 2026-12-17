@@ -5,4 +5,6 @@ data class GradeShareDto(
     val path: String,
     val createdAt: Long,
     val expiresAt: Long,
+    val scope: String? = null,
+    val format: String? = null,
 )

@@ -148,6 +148,12 @@ interface ApiService {
         @Body content: RequestBody,
     ): ApiResult<GradeShareDto>
 
+    @GET("api/jw/grade-shares")
+    suspend fun gradeShares(
+        @Header("sap-token") token: String,
+        @Query("account") account: String,
+    ): ApiResult<List<GradeShareDto>>
+
     @DELETE("api/jw/grade-shares/{id}")
     suspend fun deleteGradeShare(
         @Header("sap-token") token: String,

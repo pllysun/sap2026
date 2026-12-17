@@ -106,6 +106,21 @@ class GradeViewModel : ViewModel() {
         }
     }
 
+    internal suspend fun listShares(session: GradeExportSession): Outcome<List<GradeShareListing>> {
+        val token = Graph.tokenStore.token?.takeIf { isExportCurrent(session) }
+            ?: return Outcome.Error("账号或授权已变化，请重新导出", 403)
+        val result = jw.gradeShares(token, session.academicAccount)
+        if (!isExportCurrent(session) || Graph.tokenStore.token != token) {
+            return Outcome.Error("账号或授权已变化，请重新导出", 403)
+        }
+        return when (result) {
+            is Outcome.Error -> result
+            is Outcome.Success -> Outcome.Success(result.data.map { dto ->
+                gradeShareListing(dto) ?: return Outcome.Error("无法读取有效链接")
+            })
+        }
+    }
+
     internal suspend fun deleteShare(session: GradeExportSession, link: GradeShareLink): Outcome<Unit> {
         val token = Graph.tokenStore.token?.takeIf { isExportCurrent(session) }
             ?: return Outcome.Error("账号或授权已变化，请重新导出")

@@ -48,10 +48,13 @@ internal fun GradeShareResultDialog(
     revoke: suspend () -> Outcome<Unit>,
     onClose: () -> Unit,
     notifyUser: (String) -> Unit,
+    listing: GradeShareListing? = null,
+    onRevoked: () -> Unit = onClose,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var revoking by remember(link) { mutableStateOf(false) }
+    var confirmingDeletion by remember(link) { mutableStateOf(false) }
     var expired by remember(link) { mutableStateOf(System.currentTimeMillis() >= link.expiresAt) }
     LaunchedEffect(link) {
         delay((link.expiresAt - System.currentTimeMillis()).coerceAtLeast(0))
@@ -73,11 +76,53 @@ internal fun GradeShareResultDialog(
         }
     }
 
+    fun deleteLink() {
+        ifAvailable {
+            revoking = true
+            scope.launch {
+                try {
+                    when (val result = revoke()) {
+                        is Outcome.Success -> {
+                            notifyUser("链接已删除")
+                            onRevoked()
+                        }
+                        is Outcome.Error -> if (result.code == 404 || result.code == 410) {
+                            expired = true
+                            if (listing != null) onRevoked()
+                        } else {
+                            notifyUser("删除失败，请重试")
+                        }
+                    }
+                } finally {
+                    revoking = false
+                }
+            }
+        }
+    }
+
+    if (confirmingDeletion && !expired) {
+        AlertDialog(
+            onDismissRequest = { if (!revoking) confirmingDeletion = false },
+            title = { Text("删除这条链接？") },
+            text = { Text("${listing?.scope.orEmpty()} · ${listing?.format?.label.orEmpty()}。删除后链接立即失效。") },
+            confirmButton = {
+                TextButton(enabled = !revoking, onClick = ::deleteLink) {
+                    Text(if (revoking) "正在删除…" else "确认删除")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !revoking, onClick = { confirmingDeletion = false }) { Text("取消") }
+            },
+        )
+        return
+    }
+
     AlertDialog(
         onDismissRequest = { if (!revoking) onClose() },
         title = { Text(if (expired) "链接已失效" else "成绩分享链接") },
         text = {
             if (!expired) Column {
+                listing?.let { Text("${it.scope} · ${it.format.label}") }
                 Text("链接有效至 $expiresText")
                 TextButton(enabled = !revoking, onClick = {
                     ifAvailable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) }
@@ -102,26 +147,7 @@ internal fun GradeShareResultDialog(
                     }
                 }) { Text("系统分享") }
                 TextButton(enabled = !revoking, onClick = {
-                    ifAvailable {
-                        revoking = true
-                        scope.launch {
-                            try {
-                                when (val result = revoke()) {
-                                    is Outcome.Success -> {
-                                        notifyUser("链接已删除")
-                                        onClose()
-                                    }
-                                    is Outcome.Error -> if (result.code == 404 || result.code == 410) {
-                                        expired = true
-                                    } else {
-                                        notifyUser("删除失败，请重试")
-                                    }
-                                }
-                            } finally {
-                                revoking = false
-                            }
-                        }
-                    }
+                    if (listing == null) deleteLink() else ifAvailable { confirmingDeletion = true }
                 }) { Text(if (revoking) "正在删除…" else "删除链接") }
             }
         },
