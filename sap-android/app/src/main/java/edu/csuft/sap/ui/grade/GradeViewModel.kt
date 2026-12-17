@@ -30,6 +30,7 @@ class GradeViewModel : ViewModel() {
         val error: String? = null,
         val noAccount: Boolean = false,
         val grades: List<GradeDto> = emptyList(),
+        val exportSession: GradeExportSession? = null,
         val syncedAt: Long? = null, // 缓存时间；null = 从未同步
     )
 
@@ -54,6 +55,18 @@ class GradeViewModel : ViewModel() {
         viewModelScope.launch { JwMfaState.passedTick.drop(1).collect { sync() } }
     }
 
+    fun beginExport(): GradeExportSession? = state.value.exportSession?.takeIf(::isExportCurrent)
+
+    /** 文件选择器返回时，页面可能还未收到切号通知，必须同时检查实时身份和页面快照。 */
+    fun isExportCurrent(session: GradeExportSession): Boolean {
+        val account = acc.activeAccount
+        return session.isCurrent(
+            state.value.exportSession, CurrentAccount.key, account, acc.contextVersion.value,
+            authorized = canRead(account) && Graph.tokenStore.hasToken() &&
+                acc.accounts.value.any { !it.isLocal && it.account == account },
+        )
+    }
+
     fun open() { pageOpen.value = true }
 
     fun close() {
@@ -73,9 +86,13 @@ class GradeViewModel : ViewModel() {
             _state.value = UiState(noAccount = true)
             return
         }
+        val owner = CurrentAccount.key
+        val version = acc.contextVersion.value
         val c = cache.grades(checkNotNull(account))
+        val grades = c?.items.orEmpty()
         _state.value = UiState(
-            grades = c?.items ?: emptyList(),
+            grades = grades,
+            exportSession = GradeExportSession(owner, account, version, grades),
             syncedAt = c?.syncedAt?.takeIf { it > 0 },
         )
         if (c == null) sync()
@@ -87,14 +104,19 @@ class GradeViewModel : ViewModel() {
         if (!canRead(account)) return
         if (_state.value.syncing) return
         val owner = CurrentAccount.key
+        val version = acc.contextVersion.value
         _state.value = _state.value.copy(syncing = true, error = null)
         syncJob = viewModelScope.launch {
             val r = jw.grades(account)
-            if (owner != CurrentAccount.key || account != acc.activeAccount || !canRead(account)) return@launch
+            if (owner != CurrentAccount.key || account != acc.activeAccount ||
+                version != acc.contextVersion.value || !canRead(account)) return@launch
             _state.value = when (r) {
                 is Outcome.Success -> {
                     val at = cache.saveGrades(account, r.data)
-                    _state.value.copy(syncing = false, grades = r.data, syncedAt = at, error = null)
+                    _state.value.copy(
+                        syncing = false, grades = r.data, syncedAt = at, error = null,
+                        exportSession = GradeExportSession(owner, account, version, r.data),
+                    )
                 }
                 is Outcome.Error -> _state.value.copy(syncing = false, error = r.message)
             }
