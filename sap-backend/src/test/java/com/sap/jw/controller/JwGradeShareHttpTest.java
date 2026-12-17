@@ -33,6 +33,9 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -51,6 +54,7 @@ class JwGradeShareHttpTest {
     private MockMvc mvc;
     private MockedStatic<SaHolder> saHolder;
     private JwCredentialService credentials;
+    private final AtomicLong time = new AtomicLong(Instant.parse("2026-12-18T10:05:00Z").toEpochMilli());
 
     @BeforeEach
     void setup() throws Exception {
@@ -60,6 +64,9 @@ class JwGradeShareHttpTest {
         context.refresh();
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
         credentials = context.getBean(JwCredentialService.class);
+        var clock = mock(Clock.class);
+        when(clock.millis()).thenAnswer(ignored -> time.get());
+        ReflectionTestUtils.setField(context.getBean(JwGradeShareService.class), "clock", clock);
         bind(1L, "a");
         bind(1L, "b");
         bind(2L, "a");
@@ -133,6 +140,35 @@ class JwGradeShareHttpTest {
         mvc.perform(form("info", token)).andExpect(status().isGone());
         mvc.perform(form("download", token)).andExpect(status().isGone())
                 .andExpect(content().string("链接已失效"));
+    }
+
+    @Test
+    void downloadEndpointUsesCreationDeadlineAndServesTheOriginalSnapshot() throws Exception {
+        long createdAt = time.get();
+        byte[] original = CONTENT.getBytes(StandardCharsets.UTF_8);
+        String token;
+        try (var owner = login(1L)) {
+            String json = create("a")
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.createdAt").value(createdAt))
+                    .andExpect(jsonPath("$.data.expiresAt").value(createdAt + 600_000))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            token = new ObjectMapper().readTree(json).get("data").get("path").asText().split("#")[1];
+            time.set(Instant.parse("2026-12-18T10:10:00Z").toEpochMilli());
+            mvc.perform(upload("a", "# 新的成绩文件".getBytes(StandardCharsets.UTF_8)))
+                    .andExpect(jsonPath("$.code").value(200));
+        }
+
+        try (var anonymous = anonymous()) {
+            mvc.perform(form("download", token)).andExpect(status().isOk())
+                    .andExpect(content().bytes(original));
+            time.set(Instant.parse("2026-12-18T10:14:59Z").toEpochMilli());
+            mvc.perform(form("download", token)).andExpect(status().isOk())
+                    .andExpect(content().bytes(original));
+            time.set(Instant.parse("2026-12-18T10:15:00Z").toEpochMilli());
+            mvc.perform(form("download", token)).andExpect(status().isGone())
+                    .andExpect(content().string("链接已失效"));
+        }
     }
 
     @Test
