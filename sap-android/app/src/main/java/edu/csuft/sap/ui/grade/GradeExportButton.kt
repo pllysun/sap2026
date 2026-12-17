@@ -98,8 +98,11 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         onClick = vm::requestExport,
     ) { Text("导出") }
 
-    LaunchedEffect(state.exportReady) {
-        if (state.exportReady) vm.takeExport()?.let { selection = ExportRequest(it) }
+    LaunchedEffect(state.exportReady, state.exportNotice) {
+        // 先让用户看完旧成绩提示，避免导出弹窗遮住成绩页顶部的气泡。
+        if (state.exportReady && state.exportNotice == null) {
+            vm.takeExport()?.let { selection = ExportRequest(it) }
+        }
     }
 
     shareResult?.let { (session, link) ->
