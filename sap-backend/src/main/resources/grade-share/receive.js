@@ -19,14 +19,17 @@ async function loadFileInfo() {
     }
     if (!response.ok) throw new Error('File info unavailable')
     const file = await response.json()
+    const expiresAt = typeof file.expiresAt === 'string' && /^\d+$/.test(file.expiresAt)
+      ? Number(file.expiresAt)
+      : file.expiresAt
     if (typeof file.filename !== 'string' || typeof file.scope !== 'string' ||
-        !Number.isFinite(file.size) || !Number.isFinite(file.expiresAt)) {
+        !Number.isFinite(file.size) || !Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
       throw new Error('File info unavailable')
     }
     document.getElementById('filename').textContent = file.filename
     document.getElementById('scope').textContent = file.scope
     document.getElementById('size').textContent = new Intl.NumberFormat('zh-CN').format(file.size) + ' 字节'
-    document.getElementById('expires').textContent = new Date(file.expiresAt).toLocaleString()
+    document.getElementById('expires').textContent = new Date(expiresAt).toLocaleString()
     document.getElementById('token').value = token
     document.getElementById('info').hidden = false
     document.getElementById('download').hidden = false
