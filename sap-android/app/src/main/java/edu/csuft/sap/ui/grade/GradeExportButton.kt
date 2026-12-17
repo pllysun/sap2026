@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import edu.csuft.sap.data.remote.Outcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -52,6 +54,8 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
     // Keep grades out of saved state. A recreated screen must never resume a previous user's save.
     var selection by remember { mutableStateOf<ExportRequest?>(null) }
     var pending by remember { mutableStateOf<ExportRequest?>(null) }
+    var sharing by remember { mutableStateOf(false) }
+    var shareResult by remember { mutableStateOf<Pair<GradeExportSession, GradeShareLink>?>(null) }
     fun notifyUser(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -67,11 +71,7 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
                     val session = request.session
                     if (!vm.isExportCurrent(session)) return@withContext EXPIRED
                     val report = gradeExportReport(session.grades, request.term) ?: return@withContext EMPTY
-                    val content = when (request.format) {
-                        GradeExportFormat.MARKDOWN -> gradeMarkdown(report).toByteArray(Charsets.UTF_8)
-                        GradeExportFormat.PDF -> gradePdf(report)
-                        GradeExportFormat.EXCEL -> gradeExcel(report)
-                    }
+                    val content = request.format.render(report)
                     ensureActive()
                     if (!vm.isExportCurrent(session)) return@withContext EXPIRED
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
@@ -92,7 +92,7 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         }
     }
 
-    TextButton(enabled = pending == null && !state.syncing, onClick = {
+    TextButton(enabled = pending == null && !state.syncing && !sharing, onClick = {
         val session = vm.beginExport()
         when {
             session == null -> notifyUser(EXPIRED)
@@ -100,6 +100,20 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
             else -> selection = ExportRequest(session)
         }
     }) { Text("导出") }
+
+    shareResult?.let { (session, link) ->
+        if (vm.isExportCurrent(session)) {
+            GradeShareResultDialog(
+                link = link,
+                canManage = { vm.isExportCurrent(session) },
+                revoke = { vm.deleteShare(session, link) },
+                onClose = { shareResult = null },
+                notifyUser = ::notifyUser,
+            )
+        } else {
+            LaunchedEffect(session) { shareResult = null }
+        }
+    }
 
     val request = selection ?: return
     LaunchedEffect(state.exportSession) {
@@ -110,27 +124,76 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
     }
     val terms = remember(request.session) { gradeExportTerms(request.session.grades) }
     AlertDialog(
-        onDismissRequest = { selection = null },
+        onDismissRequest = { if (!sharing) selection = null },
         title = { Text("导出成绩") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("学期范围", style = MaterialTheme.typography.labelLarge)
                 (listOf(null) + terms).forEach { term ->
-                    ExportChoice(term ?: ALL_TERMS, request.term == term) {
+                    ExportChoice(term ?: ALL_TERMS, request.term == term, !sharing) {
                         selection = request.copy(term = term)
                     }
                 }
                 Text("文件格式", style = MaterialTheme.typography.labelLarge)
                 GradeExportFormat.entries.forEach { format ->
-                    ExportChoice(format.label, request.format == format) {
+                    ExportChoice(format.label, request.format == format, !sharing) {
                         selection = request.copy(format = format)
                     }
                 }
+                Text(
+                    "持有链接的人可在 10 分钟内下载这份成绩。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(enabled = !sharing, onClick = {
+                    if (!vm.isExportCurrent(request.session)) {
+                        notifyUser(EXPIRED)
+                        return@TextButton
+                    }
+                    sharing = true
+                    scope.launch {
+                        try {
+                            val reportAndContent = withContext(Dispatchers.IO) {
+                                val report = gradeExportReport(request.session.grades, request.term)
+                                    ?: return@withContext null
+                                report to request.format.render(report)
+                            }
+                            if (reportAndContent == null) {
+                                notifyUser(EMPTY)
+                                return@launch
+                            }
+                            val (report, content) = reportAndContent
+                            when (val result = vm.createShare(request.session, request.format,
+                                request.term, report, content)) {
+                                is Outcome.Success -> {
+                                    selection = null
+                                    shareResult = request.session to result.data
+                                }
+                                is Outcome.Error -> notifyUser(when (result.code) {
+                                    409 -> "有效链接已达 3 条，仍可保存到手机"
+                                    401, 403, 428 -> {
+                                        selection = null
+                                        EXPIRED
+                                    }
+                                    else -> "生成链接失败，仍可保存到手机"
+                                })
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            notifyUser("生成链接失败，仍可保存到手机")
+                        } finally {
+                            sharing = false
+                        }
+                    }
+                }) {
+                    if (sharing) CircularProgressIndicator(Modifier.heightIn(max = 24.dp))
+                    else Text("生成临时链接")
+                }
             }
         },
-        dismissButton = { TextButton(onClick = { selection = null }) { Text("取消") } },
+        dismissButton = { TextButton(enabled = !sharing, onClick = { selection = null }) { Text("取消") } },
         confirmButton = {
-            Button(onClick = {
+            Button(enabled = !sharing, onClick = {
                 selection = null
                 if (!vm.isExportCurrent(request.session)) {
                     notifyUser(EXPIRED)
@@ -150,9 +213,9 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
 }
 
 @Composable
-private fun ExportChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ExportChoice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected, onClick = null)

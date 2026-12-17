@@ -12,6 +12,10 @@ import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.remote.dto.GradeDto
 import edu.csuft.sap.di.Graph
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,9 +66,50 @@ class GradeViewModel : ViewModel() {
         val account = acc.activeAccount
         return session.isCurrent(
             state.value.exportSession, CurrentAccount.key, account, acc.contextVersion.value,
-            authorized = canRead(account) && Graph.tokenStore.hasToken() &&
+            authorized = hasGradeAccess(account) && Graph.tokenStore.hasToken() &&
                 acc.accounts.value.any { !it.isLocal && it.account == account },
         )
+    }
+
+    internal suspend fun createShare(
+        session: GradeExportSession,
+        format: GradeExportFormat,
+        term: String?,
+        report: GradeExportReport,
+        content: ByteArray,
+    ): Outcome<GradeShareLink> {
+        val token = Graph.tokenStore.token?.takeIf { isExportCurrent(session) }
+            ?: return Outcome.Error("账号或授权已变化，请重新导出")
+        val caller = coroutineContext[Job]
+        fun stillAuthorized() = caller?.isActive != false &&
+            Graph.tokenStore.token == token && isExportCurrent(session)
+
+        return withContext(NonCancellable) {
+            if (!stillAuthorized()) {
+                return@withContext Outcome.Error("账号或授权已变化，请重新导出")
+            }
+            when (val result = jw.createGradeShare(token, session.academicAccount, format.extension,
+                format.fileName(term), report.range, content)) {
+                is Outcome.Error -> result
+                is Outcome.Success -> {
+                    val link = gradeShareLink(result.data)
+                    if (!stillAuthorized() || link == null) {
+                        // 请求可能已到服务器。使用原登录凭据回收尚未交给用户的链接。
+                        jw.deleteGradeShare(token, session.academicAccount, result.data.id)
+                        caller?.ensureActive()
+                        Outcome.Error("无法完成分享，请重新导出")
+                    } else {
+                        Outcome.Success(link)
+                    }
+                }
+            }
+        }
+    }
+
+    internal suspend fun deleteShare(session: GradeExportSession, link: GradeShareLink): Outcome<Unit> {
+        val token = Graph.tokenStore.token?.takeIf { isExportCurrent(session) }
+            ?: return Outcome.Error("账号或授权已变化，请重新导出")
+        return jw.deleteGradeShare(token, session.academicAccount, link.id)
     }
 
     fun open() { pageOpen.value = true }
@@ -82,7 +127,7 @@ class GradeViewModel : ViewModel() {
         syncJob = null
         if (!pageOpen.value) return
         val account = acc.activeAccount
-        if (!canRead(account)) {
+        if (!hasGradeAccess(account)) {
             _state.value = UiState(noAccount = true)
             return
         }
@@ -123,9 +168,12 @@ class GradeViewModel : ViewModel() {
         }
     }
 
-    private fun canRead(account: String?): Boolean =
+    private fun hasGradeAccess(account: String?): Boolean =
         pageOpen.value && MemberState.canShowGrades &&
-            canSyncGrades(account, MemberState.canUseAcademicServices, ConnectivityState.online)
+            canSyncGrades(account, MemberState.canUseAcademicServices, online = true)
+
+    private fun canRead(account: String?): Boolean =
+        hasGradeAccess(account) && ConnectivityState.online
 }
 
 /** Activity 保留的成绩页不能把班级/Web 缓存槽当成教务学号发起同步。 */

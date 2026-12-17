@@ -32,6 +32,12 @@ internal data class GradeExportReport(
 
 private fun GradeDto.exportTerm() = term?.trim().orEmpty().ifBlank { OTHER_TERM }
 
+internal fun GradeExportFormat.render(report: GradeExportReport): ByteArray = when (this) {
+    GradeExportFormat.MARKDOWN -> gradeMarkdown(report).toByteArray(Charsets.UTF_8)
+    GradeExportFormat.PDF -> gradePdf(report)
+    GradeExportFormat.EXCEL -> gradeExcel(report)
+}
+
 internal fun gradeExportTerms(grades: List<GradeDto>): List<String> =
     grades.map { it.exportTerm() }.distinct()
         .sortedWith(compareBy<String> { it == OTHER_TERM }.thenByDescending { it })
