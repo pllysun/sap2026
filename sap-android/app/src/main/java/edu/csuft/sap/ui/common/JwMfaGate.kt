@@ -28,8 +28,8 @@ import edu.csuft.sap.di.Graph
 import kotlinx.coroutines.launch
 
 /**
- * 全局教务短信二次验证(MFA)弹框：任何拉教务数据触发 MFA（后端 428）时由顶层弹出。
- * 用户输短信码 → 调 /api/jw/bind/mfa 续登缓存会话 → [JwMfaState.passed] 触发各数据页自动重试。
+ * 供课表、考试等页面使用的全局短信验证入口。
+ * 成绩页直接使用 [JwMfaDialog]，将成功、取消和失效回调交给当前同步操作。
  */
 @Composable
 fun JwMfaGate() {
