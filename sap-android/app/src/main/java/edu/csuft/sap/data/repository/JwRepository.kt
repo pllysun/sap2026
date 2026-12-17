@@ -15,6 +15,10 @@ import edu.csuft.sap.data.remote.dto.EvalResultDto
 import edu.csuft.sap.data.remote.dto.EvalSubmitRequest
 import edu.csuft.sap.data.remote.dto.ExamDto
 import edu.csuft.sap.data.remote.dto.GradeDto
+import edu.csuft.sap.data.remote.dto.GradeShareDto
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okio.BufferedSink
 import edu.csuft.sap.data.remote.dto.JwAccountDto
 import edu.csuft.sap.data.remote.dto.JwAccountRemarkRequest
 import edu.csuft.sap.data.remote.dto.JwStatus
@@ -51,6 +55,31 @@ class JwRepository(private val api: ApiService) {
     suspend fun terms(account: String?): Outcome<List<TermDto>> = apiData { api.terms(account) }
 
     suspend fun grades(account: String?): Outcome<List<GradeDto>> = apiData { api.grades(account) }
+
+    internal suspend fun createGradeShare(
+        token: String,
+        account: String,
+        format: String,
+        filename: String,
+        scope: String,
+        content: ByteArray,
+    ): Outcome<GradeShareDto> = apiData {
+        val body = object : RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentLength() = content.size.toLong()
+
+            // A network retry must not use a second slot after an uncertain response.
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) { sink.write(content) }
+        }
+        api.createGradeShare(token, account, format, filename, scope, body)
+    }
+
+    internal suspend fun gradeShares(token: String, account: String): Outcome<List<GradeShareDto>> =
+        apiData { api.gradeShares(token, account) }
+
+    internal suspend fun deleteGradeShare(token: String, account: String, id: String): Outcome<Unit> =
+        apiUnit { api.deleteGradeShare(token, id, account) }
 
     suspend fun exams(account: String?, term: String?): Outcome<List<ExamDto>> =
         apiData { api.exams(account, term) }

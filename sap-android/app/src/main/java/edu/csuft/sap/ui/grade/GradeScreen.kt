@@ -91,7 +91,12 @@ private fun GradesContent(vm: GradeViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     var sub by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        SyncBar(state.syncedAt, state.syncing, state.error, vm::sync)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SyncBar(state.syncedAt, state.syncing, state.error, vm::sync)
+            }
+            GradeExportButton(vm, state)
+        }
         Box(Modifier.weight(1f)) {
             when {
                 state.noAccount -> EmptyHint("请先在「我的」里绑定教务账号")

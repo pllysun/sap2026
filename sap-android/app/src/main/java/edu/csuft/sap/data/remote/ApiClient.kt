@@ -64,8 +64,10 @@ object ApiClient {
     ): ApiService {
         val authInterceptor = Interceptor { chain ->
             val builder = chain.request().newBuilder().header("X-SAP-Client", "app")
-            tokenProvider()?.takeIf { it.isNotBlank() }?.let {
-                builder.addHeader("sap-token", it)
+            if (chain.request().header("sap-token") == null) {
+                tokenProvider()?.takeIf { it.isNotBlank() }?.let {
+                    builder.header("sap-token", it)
+                }
             }
             chain.proceed(builder.build())
         }
@@ -79,7 +81,14 @@ object ApiClient {
         val client = OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .addInterceptor(mfaInterceptor)
-            .addInterceptor(logging)
+            .addInterceptor { chain ->
+                // 成绩分享请求可包含教务账号和链接管理标识。
+                if (chain.request().url.encodedPath.contains("/api/jw/grade-shares")) {
+                    chain.proceed(chain.request())
+                } else {
+                    logging.intercept(chain)
+                }
+            }
             .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .build()
