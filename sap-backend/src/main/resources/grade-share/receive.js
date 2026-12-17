@@ -19,6 +19,10 @@ async function loadFileInfo() {
     }
     if (!response.ok) throw new Error('File info unavailable')
     const file = await response.json()
+    if (typeof file.filename !== 'string' || typeof file.scope !== 'string' ||
+        !Number.isFinite(file.size) || !Number.isFinite(file.expiresAt)) {
+      throw new Error('File info unavailable')
+    }
     document.getElementById('filename').textContent = file.filename
     document.getElementById('scope').textContent = file.scope
     document.getElementById('size').textContent = new Intl.NumberFormat('zh-CN').format(file.size) + ' 字节'
