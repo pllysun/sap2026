@@ -103,7 +103,12 @@ private fun GradesContent(vm: GradeViewModel = viewModel()) {
     var sub by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         // 错误独立显示，保留上一次成功的同步时间，避免把旧成绩误认为刚取回的结果。
-        SyncBar(state.syncedAt, state.syncing, error = null, onSync = vm::sync)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SyncBar(state.syncedAt, state.syncing, error = null, onSync = vm::sync)
+            }
+            GradeExportButton(vm, state)
+        }
         val error = state.error
         if (error != null && state.grades.isNotEmpty()) {
             Text(

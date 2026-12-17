@@ -31,6 +31,7 @@ class GradeViewModel internal constructor(
     private val cache: JwCacheStore,
     private val fetchGrades: suspend (String) -> Outcome<GradeSnapshot>,
     private val hasAccess: () -> Boolean,
+    private val canExport: () -> Boolean = { true },
 ) : ViewModel() {
     constructor() : this(
         active = Graph.accountManager.active,
@@ -38,6 +39,11 @@ class GradeViewModel internal constructor(
         cache = Graph.jwCacheStore,
         fetchGrades = Graph.jwRepository::grades,
         hasAccess = { MemberState.canReadGradeCache },
+        canExport = {
+            Graph.tokenStore.hasToken() && Graph.accountManager.accounts.value.any {
+                !it.isLocal && it.account == Graph.accountManager.active.value
+            }
+        },
     )
 
     data class UiState(
@@ -45,6 +51,7 @@ class GradeViewModel internal constructor(
         val error: String? = null,
         val noAccount: Boolean = false,
         val grades: List<GradeDto> = emptyList(),
+        val exportSession: GradeExportSession? = null,
         val syncedAt: Long? = null,
         val challenge: JwMfaState.Challenge? = null,
     )
@@ -69,6 +76,17 @@ class GradeViewModel internal constructor(
         }
     }
 
+    fun beginExport(): GradeExportSession? = state.value.exportSession?.takeIf(::isExportCurrent)
+
+    /** 文件选择器返回时，页面可能还未收到切号通知，必须同时检查实时身份和页面快照。 */
+    fun isExportCurrent(session: GradeExportSession): Boolean {
+        val account = active.value
+        return session.isCurrent(
+            state.value.exportSession, CurrentAccount.key, account, contextVersion.value,
+            authorized = canRead(account) && canExport(),
+        )
+    }
+
     fun close() {
         pageOpen = false
         accountObserver?.cancel()
@@ -90,9 +108,13 @@ class GradeViewModel internal constructor(
             _state.value = UiState(noAccount = true)
             return
         }
+        val owner = CurrentAccount.key
+        val version = contextVersion.value
         val c = cache.grades(checkNotNull(account))
+        val grades = c?.items.orEmpty()
         _state.value = UiState(
-            grades = c?.items ?: emptyList(),
+            grades = grades,
+            exportSession = GradeExportSession(owner, account, version, grades),
             syncedAt = c?.syncedAt?.takeIf { it > 0 },
         )
     }
@@ -159,7 +181,10 @@ class GradeViewModel internal constructor(
             is Outcome.Success -> {
                 val snapshot = result.data
                 val at = cache.saveGrades(account, snapshot.items, snapshot.refreshedAt)
-                previous.copy(syncing = false, grades = snapshot.items, syncedAt = at, error = null)
+                previous.copy(
+                    syncing = false, grades = snapshot.items, syncedAt = at, error = null,
+                    exportSession = GradeExportSession(CurrentAccount.key, account, contextVersion.value, snapshot.items),
+                )
             }
             is Outcome.Error -> {
                 val reason = result.message.ifBlank { "请稍后重试" }
