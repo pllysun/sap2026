@@ -68,7 +68,12 @@ public class JwCredentialService {
 
     /** 取解密后的学校密码（仅供登录链路内部使用）。 */
     public String getDecryptedPassword(Long userId, String account) {
-        return AesUtil.decrypt(props.getAesKey(), required(userId, account).getJwPasswordEnc());
+        return getDecryptedPassword(required(userId, account));
+    }
+
+    /** 解密同一次读取获得的绑定，避免在复核身份时使用另一条绑定的账密。 */
+    public String getDecryptedPassword(JwCredential credential) {
+        return AesUtil.decrypt(props.getAesKey(), credential.getJwPasswordEnc());
     }
 
     /**

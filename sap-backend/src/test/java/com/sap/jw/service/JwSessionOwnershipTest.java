@@ -10,7 +10,6 @@ class JwSessionOwnershipTest {
   var credentials=mock(JwCredentialService.class);var auth=mock(JwAuthClient.class);
   var sessions=new JwSessionManager(auth,credentials,new JwProperties(),new PendingLoginManager());
   sessions.cache(1L,"school-account",mock(JwHttpSession.class));
-  when(credentials.getDecryptedPassword(1L,"school-account")).thenThrow(new BusinessException("未绑定"));
   assertThrows(BusinessException.class,()->sessions.getSession(1L,"school-account"));
   verifyNoInteractions(auth);
  }

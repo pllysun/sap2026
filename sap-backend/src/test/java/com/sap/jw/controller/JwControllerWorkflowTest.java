@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.Map;
+import java.time.Instant;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -27,7 +28,7 @@ class JwControllerWorkflowTest {
     @Mock JwSessionManager sessions;
     @Mock JwQualitySessionManager quality;
     @Mock JwScheduleService schedules;
-    @Mock JwGradeService grades;
+    @Mock JwGradeRefreshService grades;
     @Mock JwExamService exams;
     @Mock JwEvaluationService evaluations;
     @Mock JwAuthClient client;
@@ -84,6 +85,8 @@ class JwControllerWorkflowTest {
             when(schedules.getSchedule(7L, "second", "spring")).thenReturn(schedule);
             assertSame(schedule.getTerms(), controller.terms(" ").getData());
             assertSame(schedule, controller.schedule(" second ", "spring").getData());
+            when(grades.refresh(7L, "second")).thenReturn(
+                    new JwGradeRefreshService.Refresh(List.of(), Instant.EPOCH));
             controller.grades("second ");
             controller.exams(null, "fall");
             controller.evalList(null, "spring");
@@ -92,13 +95,13 @@ class JwControllerWorkflowTest {
             answer.setAccount("second");
             controller.evalSubmit(answer);
             controller.evalAuto(null);
-            verify(grades).getGrades(7L, "second");
+            verify(grades).refresh(7L, "second");
             verify(exams).getExams(7L, "first", "fall");
             verify(evaluations).getOverview(7L,"first","spring");
             verify(evaluations).getForm(7L,"second",10L,15L);
             verify(evaluations).submit(7L,"second",answer);
             verify(evaluations).autoEvaluate(7L,"first",null,null,null);
-            verify(access, times(9)).requireFullAccess(7L);
+            verify(access, times(10)).requireFullAccess(7L);
         }
     }
 
