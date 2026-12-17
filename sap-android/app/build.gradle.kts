@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val localAcceptanceBuild = providers.gradleProperty("sapLocalAcceptance").map(String::toBoolean).orElse(false)
+
 android {
     namespace = "edu.csuft.sap"
     compileSdk = 34
@@ -14,7 +16,7 @@ android {
         applicationId = "edu.csuft.sap"
         minSdk = 26
         targetSdk = 34
-        versionCode = 155
+        versionCode = 156
         versionName = "2.8"
         // 后端地址：模拟器用 10.0.2.2 指向宿主机；真机改成局域网IP或部署域名
         buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:8081\"")
@@ -56,7 +58,12 @@ android {
             isShrinkResources = true         // 资源压缩（依赖 minify）
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // 正式环境后端域名（应用内升级 + 所有接口都走它，https）
-            buildConfigField("String", "BASE_URL", "\"https://csuftsap.top\"")
+            if (localAcceptanceBuild.get()) {
+                applicationIdSuffix = ".acceptance"
+                buildConfigField("String", "BASE_URL", "\"http://127.0.0.1:8081\"")
+            } else {
+                buildConfigField("String", "BASE_URL", "\"https://csuftsap.top\"")
+            }
             signingConfig = if (keystorePropsFile.exists())
                 signingConfigs.getByName("release") else null
         }
