@@ -117,7 +117,7 @@ class GradeViewModel : ViewModel() {
             is Outcome.Error -> result
             is Outcome.Success -> Outcome.Success(result.data.map { dto ->
                 gradeShareListing(dto) ?: return Outcome.Error("无法读取有效链接")
-            })
+            }.distinguishMatchingRows())
         }
     }
 

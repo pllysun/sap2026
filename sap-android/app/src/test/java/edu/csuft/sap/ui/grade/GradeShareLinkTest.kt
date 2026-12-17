@@ -2,6 +2,7 @@ package edu.csuft.sap.ui.grade
 
 import edu.csuft.sap.data.remote.dto.GradeShareDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -30,6 +31,18 @@ class GradeShareLinkTest {
         assertNull(gradeShareListing(share.copy(scope = "全部学期", format = "unknown"), origin))
         assertNull(gradeShareListing(share.copy(scope = " ", format = "md"), origin))
         assertNull(gradeShareListing(share, origin))
+    }
+
+    @Test
+    fun linksCreatedAtTheSameInstantWithMatchingScopeAndFormatHaveStableDistinctLabels() {
+        val first = checkNotNull(gradeShareListing(share.copy(scope = "全部学期", format = "md"), origin))
+        val second = first.copy(link = first.link.copy(id = "other-management-id"))
+        val anotherTerm = first.copy(scope = "2025-2026-2")
+        val displayed = listOf(first, second, anotherTerm).distinguishMatchingRows()
+
+        assertNotEquals(displayed[0].creationLabel, displayed[1].creationLabel)
+        assertEquals(displayed.reversed(), listOf(anotherTerm, second, first).distinguishMatchingRows())
+        assertNull(displayed[2].discriminator)
     }
 
     @Test

@@ -213,7 +213,7 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
                     "持有链接的人可在 10 分钟内下载这份成绩。",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                TextButton(enabled = !sharing && !full, onClick = {
+                TextButton(enabled = !sharing && !full && (listings != null || loadFailed), onClick = {
                     if (!vm.isExportCurrent(request.session)) {
                         notifyUser(EXPIRED)
                         return@TextButton

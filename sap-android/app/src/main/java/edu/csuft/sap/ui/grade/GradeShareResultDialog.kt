@@ -104,7 +104,15 @@ internal fun GradeShareResultDialog(
         AlertDialog(
             onDismissRequest = { if (!revoking) confirmingDeletion = false },
             title = { Text("删除这条链接？") },
-            text = { Text("${listing?.scope.orEmpty()} · ${listing?.format?.label.orEmpty()}。删除后链接立即失效。") },
+            text = {
+                Column {
+                    listing?.let {
+                        Text("${it.scope} · ${it.format.label}")
+                        Text(it.creationLabel)
+                    }
+                    Text("删除后链接立即失效。")
+                }
+            },
             confirmButton = {
                 TextButton(enabled = !revoking, onClick = ::deleteLink) {
                     Text(if (revoking) "正在删除…" else "确认删除")
@@ -122,7 +130,10 @@ internal fun GradeShareResultDialog(
         title = { Text(if (expired) "链接已失效" else "成绩分享链接") },
         text = {
             if (!expired) Column {
-                listing?.let { Text("${it.scope} · ${it.format.label}") }
+                listing?.let {
+                    Text("${it.scope} · ${it.format.label}")
+                    Text(it.creationLabel)
+                }
                 Text("链接有效至 $expiresText")
                 TextButton(enabled = !revoking, onClick = {
                     ifAvailable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) }

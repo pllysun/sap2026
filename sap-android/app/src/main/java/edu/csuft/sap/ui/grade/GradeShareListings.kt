@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import edu.csuft.sap.BuildConfig
 import edu.csuft.sap.data.remote.dto.GradeShareDto
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -23,7 +24,14 @@ internal data class GradeShareListing(
     val scope: String,
     val format: GradeExportFormat,
     val createdAt: Long,
-)
+    val discriminator: String? = null,
+) {
+    val creationLabel: String
+        get() {
+            val created = Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).format(createdFormatter)
+            return if (discriminator == null) "创建于 $created" else "创建于 $created · $discriminator"
+        }
+}
 
 internal fun gradeShareListing(dto: GradeShareDto, baseUrl: String = BuildConfig.BASE_URL): GradeShareListing? {
     val link = gradeShareLink(dto, baseUrl) ?: return null
@@ -35,10 +43,22 @@ internal fun gradeShareListing(dto: GradeShareDto, baseUrl: String = BuildConfig
 internal fun List<GradeShareListing>.activeAt(now: Long): List<GradeShareListing> =
     filter { it.link.expiresAt > now }
 
+internal fun List<GradeShareListing>.distinguishMatchingRows(): List<GradeShareListing> {
+    val matchingRows = groupingBy { Triple(it.scope, it.format, it.createdAt) }.eachCount()
+    return map { listing ->
+        val key = Triple(listing.scope, listing.format, listing.createdAt)
+        if (matchingRows.getValue(key) == 1) listing else {
+            val digest = MessageDigest.getInstance("SHA-256").digest(listing.link.id.toByteArray(Charsets.UTF_8))
+            val discriminator = digest.take(4).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
+            listing.copy(discriminator = discriminator)
+        }
+    }
+}
+
 internal fun gradeShareRemainingSeconds(expiresAt: Long, now: Long): Long =
     (expiresAt - now).coerceAtLeast(0).let { millis -> (millis + 999) / 1_000 }
 
-private val createdFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.ROOT)
+private val createdFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS", Locale.ROOT)
 
 @Composable
 internal fun GradeShareListings(
@@ -61,12 +81,11 @@ internal fun GradeShareListings(
     }
     if (full) Text(GRADE_SHARE_LIMIT_MESSAGE, color = MaterialTheme.colorScheme.error)
     listings.orEmpty().forEach { listing ->
-        val created = Instant.ofEpochMilli(listing.createdAt).atZone(ZoneId.systemDefault()).format(createdFormatter)
         val seconds = gradeShareRemainingSeconds(listing.link.expiresAt, now)
         OutlinedButton(enabled = enabled, onClick = { onSelect(listing) }, modifier = Modifier.fillMaxWidth()) {
             Column {
                 Text("${listing.scope} · ${listing.format.label}")
-                Text("创建于 $created · 剩余 ${seconds / 60} 分 ${seconds % 60} 秒",
+                Text("${listing.creationLabel} · 剩余 ${seconds / 60} 分 ${seconds % 60} 秒",
                     style = MaterialTheme.typography.bodySmall)
             }
         }
