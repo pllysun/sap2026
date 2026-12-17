@@ -47,6 +47,14 @@ class GradeMarkdownTest {
     }
 
     @Test
+    fun exportedBytesMarkUtf8ForDocumentViewers() {
+        val report = gradeExportReport(listOf(first), newer)!!
+        val bytes = GradeExportFormat.MARKDOWN.render(report)
+        assertTrue(bytes.take(3).toByteArray().contentEquals(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())))
+        assertEquals(gradeMarkdown(report), bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF"))
+    }
+
+    @Test
     fun allTermsKeepDistinctFlagsAndExcludeMissingPointsAndZeroCreditsFromGpa() {
         val md = renderMarkdown(grades, null)!!
         assertEquals(listOf(newer, older, "其它"), gradeExportTerms(grades))
