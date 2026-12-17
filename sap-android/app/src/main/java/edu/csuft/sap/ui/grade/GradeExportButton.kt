@@ -1,13 +1,14 @@
 package edu.csuft.sap.ui.grade
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -37,7 +39,11 @@ import kotlinx.coroutines.withContext
 private const val EXPIRED = "账号或授权已变化，请重新导出"
 private const val EMPTY = "所选范围暂无成绩"
 
-private data class ExportRequest(val session: GradeExportSession, val term: String? = null)
+private data class ExportRequest(
+    val session: GradeExportSession,
+    val term: String? = null,
+    val format: GradeExportFormat = GradeExportFormat.MARKDOWN,
+)
 
 @Composable
 internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState) {
@@ -48,7 +54,8 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
     var pending by remember { mutableStateOf<ExportRequest?>(null) }
     fun notifyUser(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data?.takeIf { result.resultCode == Activity.RESULT_OK }
         val request = pending
         if (uri == null || request == null) {
             pending = null
@@ -56,18 +63,24 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
         }
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
+                val message = withContext(Dispatchers.IO) {
                     val session = request.session
                     if (!vm.isExportCurrent(session)) return@withContext EXPIRED
-                    val content = gradeMarkdown(session.grades, request.term) ?: return@withContext EMPTY
+                    val report = gradeExportReport(session.grades, request.term) ?: return@withContext EMPTY
+                    val content = when (request.format) {
+                        GradeExportFormat.MARKDOWN -> gradeMarkdown(report).toByteArray(Charsets.UTF_8)
+                        GradeExportFormat.PDF -> gradePdf(report)
+                    }
+                    ensureActive()
+                    if (!vm.isExportCurrent(session)) return@withContext EXPIRED
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
                         ensureActive()
                         if (!vm.isExportCurrent(session)) return@withContext EXPIRED
-                        output.write(content.toByteArray(Charsets.UTF_8))
+                        output.write(content)
                     }
                     "成绩已保存"
                 }
-                notifyUser(result)
+                notifyUser(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -102,12 +115,16 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("学期范围", style = MaterialTheme.typography.labelLarge)
                 (listOf(null) + terms).forEach { term ->
-                    ExportChoice(term ?: "全部学期", request.term == term) {
+                    ExportChoice(term ?: ALL_TERMS, request.term == term) {
                         selection = request.copy(term = term)
                     }
                 }
                 Text("文件格式", style = MaterialTheme.typography.labelLarge)
-                ExportChoice("Markdown (.md)", true) {}
+                GradeExportFormat.entries.forEach { format ->
+                    ExportChoice(format.label, request.format == format) {
+                        selection = request.copy(format = format)
+                    }
+                }
             }
         },
         dismissButton = { TextButton(onClick = { selection = null }) { Text("取消") } },
@@ -119,8 +136,9 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
                 } else {
                     pending = request
                     try {
-                        picker.launch(gradeMarkdownFileName(request.term))
-                    } catch (_: android.content.ActivityNotFoundException) {
+                        val contract = ActivityResultContracts.CreateDocument(request.format.mimeType)
+                        picker.launch(contract.createIntent(context, request.format.fileName(request.term)))
+                    } catch (_: ActivityNotFoundException) {
                         pending = null
                         notifyUser("无法打开系统文件选择器")
                     }
