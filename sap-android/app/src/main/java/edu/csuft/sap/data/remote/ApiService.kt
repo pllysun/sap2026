@@ -151,8 +151,8 @@ interface ApiService {
     @DELETE("api/jw/grade-shares/{id}")
     suspend fun deleteGradeShare(
         @Header("sap-token") token: String,
-        @Query("account") account: String,
         @Path("id") id: String,
+        @Query("account") account: String,
     ): ApiResult<Unit>
 
     @GET("api/jw/exams")

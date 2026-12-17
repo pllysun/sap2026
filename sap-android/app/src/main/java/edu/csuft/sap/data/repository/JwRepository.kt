@@ -76,7 +76,7 @@ class JwRepository(private val api: ApiService) {
     }
 
     internal suspend fun deleteGradeShare(token: String, account: String, id: String): Outcome<Unit> =
-        apiUnit { api.deleteGradeShare(token, account, id) }
+        apiUnit { api.deleteGradeShare(token, id, account) }
 
     suspend fun exams(account: String?, term: String?): Outcome<List<ExamDto>> =
         apiData { api.exams(account, term) }
