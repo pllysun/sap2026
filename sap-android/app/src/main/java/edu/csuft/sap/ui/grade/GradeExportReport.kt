@@ -12,6 +12,7 @@ private val exportTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"
 internal enum class GradeExportFormat(val label: String, val extension: String, val mimeType: String) {
     MARKDOWN("Markdown (.md)", "md", "text/markdown"),
     PDF("PDF (.pdf)", "pdf", "application/pdf"),
+    EXCEL("Excel (.xlsx)", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ;
 
     fun fileName(term: String?): String {

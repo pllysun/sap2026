@@ -70,6 +70,7 @@ internal fun GradeExportButton(vm: GradeViewModel, state: GradeViewModel.UiState
                     val content = when (request.format) {
                         GradeExportFormat.MARKDOWN -> gradeMarkdown(report).toByteArray(Charsets.UTF_8)
                         GradeExportFormat.PDF -> gradePdf(report)
+                        GradeExportFormat.EXCEL -> gradeExcel(report)
                     }
                     ensureActive()
                     if (!vm.isExportCurrent(session)) return@withContext EXPIRED
