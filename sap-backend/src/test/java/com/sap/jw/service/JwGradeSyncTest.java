@@ -46,6 +46,7 @@ class JwGradeSyncTest {
         when(sessions.getSession(1L, "demo")).thenReturn(session);
         when(session.getJwglBase()).thenReturn(BASE);
         doReturn(bytes("")).when(session).getFollow(anyString(), eq(6), anyMap());
+        doReturn(bytes("")).when(session).getFollow(contains("pageSize=200"), eq(4), anyMap());
     }
 
     @SuppressWarnings("unchecked")
@@ -159,6 +160,21 @@ class JwGradeSyncTest {
         verify(credentials,times(2)).markSynced(1L,"demo");
     }
 
+    @Test void aFailureMessageMentioningMissingDataDoesNotConfirmZero() throws Exception {
+        String failed = "<table><tr><th>课程名称</th><th>成绩</th></tr>"
+                + "<tr><td colspan='2'>查询失败，未查询到数据，请稍后重试</td></tr></table>";
+        doReturn(bytes(failed)).when(session).getFollow(endsWith("cjcx_frm"), eq(6), anyMap());
+        assertIncomplete();
+    }
+
+    @Test void explicitAjaxFailureCannotFallThroughToAnEmptyLegacyPage() throws Exception {
+        ajax(1, "{\"code\":500,\"count\":0,\"data\":[]}");
+        String empty = "<table><tr><th>课程名称</th><th>成绩</th></tr>"
+                + "<tr><td colspan='2'>暂无成绩</td></tr></table>";
+        doReturn(response(empty)).when(session).postForm(anyString(), anyMap(), anyMap());
+        assertIncomplete();
+    }
+
     @Test void legacyFormRetainsDefaultsAndUsesGetOnlyForBlankTerm() throws Exception {
         doReturn(bytes(FORM)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
         doReturn(response(""), response(HTML), response("")).when(session)
@@ -172,11 +188,61 @@ class JwGradeSyncTest {
         verify(credentials).markSynced(1L, "demo");
     }
 
+    @Test void aFormDefaultingToLatestMustStillRequestEveryAssessment() throws Exception {
+        String latest = FORM.replace("selected value=\"all\"", "value=\"all\"")
+                .replace("value=\"last\"", "selected value=\"last\"");
+        doReturn(bytes(latest)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
+        var latestOnly = response(HTML);
+        var all = response(HTML.replace("</table>", "<tr><td>数学</td><td>不合格</td></tr></table>"));
+        when(session.postForm(endsWith("cjcx_list"), anyMap(), anyMap())).thenAnswer(request ->
+                "all".equals(request.<Map<String, String>>getArgument(1).get("xsfs")) ? all : latestOnly);
+        assertEquals(List.of("合格", "不合格"), sync().stream().map(GradeVO::getScore).toList());
+    }
+
     @Test void oneMissingTermBlocksLegacySync() throws Exception {
         doReturn(bytes(FORM)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
         doReturn(response(""), response(HTML), response("维护中")).when(session)
                 .postForm(anyString(), anyMap(), anyMap());
         assertIncomplete();
+    }
+
+    @Test void emptyResponseForTheWrongTermCannotConfirmAllGrades() throws Exception {
+        doReturn(bytes(FORM)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
+        String emptyAutumn = """
+                <select name="kksj"><option value="2025-2026-1" selected>秋</option></select>
+                <table><tr><th>课程名称</th><th>成绩</th></tr><tr><td colspan="2">暂无成绩</td></tr></table>
+                """;
+        // 即使第二个学期也收到 HTTP 200，返回第一个学期的空结果仍代表漏查。
+        doReturn(response(""), response(HTML), response(emptyAutumn)).when(session)
+                .postForm(anyString(), anyMap(), anyMap());
+        assertIncomplete();
+    }
+
+    @Test void selectedTermInAllTermsResponseTriggersIndividualQueries() throws Exception {
+        doReturn(bytes(FORM)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
+        String autumn = "<select name='kksj'><option value='2025-2026-1' selected>秋</option></select>" + HTML;
+        String spring = autumn.replace("2025-2026-1", "2025-2026-2").replace("秋", "春");
+        doReturn(response(autumn), response(autumn), response(spring)).when(session)
+                .postForm(anyString(), anyMap(), anyMap());
+        assertEquals(List.of("2025-2026-1", "2025-2026-2"), sync().stream().map(GradeVO::getTerm).toList());
+        verify(credentials).markSynced(1L, "demo");
+    }
+
+    @Test void oneUnreadableRecordCannotBeSkippedInAnOtherwiseValidTerm() throws Exception {
+        doReturn(bytes(FORM)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
+        var truncated = HTML.replace("</table>", "<tr><td>英语</td></tr></table>");
+        doReturn(response(""), response(HTML), response(truncated)).when(session)
+                .postForm(anyString(), anyMap(), anyMap());
+        assertIncomplete();
+    }
+
+    @Test void unselectedSemesterOptionsDoNotAssignEveryRowToTheFirstTerm() throws Exception {
+        doReturn(bytes(FORM)).when(session).getFollow(endsWith("cjcx_query"), eq(6), anyMap());
+        String choices = "<select name='kksj'><option value=''>全部</option>"
+                + "<option value='2025-2026-1'>秋</option><option value='2025-2026-2'>春</option></select>";
+        doReturn(response(""), response(choices + HTML), response(choices + HTML)).when(session)
+                .postForm(anyString(), anyMap(), anyMap());
+        assertEquals(List.of("2025-2026-1", "2025-2026-2"), sync().stream().map(GradeVO::getTerm).toList());
     }
 
     @Test void unpagedFallbackMustAlsoProveCompleteness() throws Exception {

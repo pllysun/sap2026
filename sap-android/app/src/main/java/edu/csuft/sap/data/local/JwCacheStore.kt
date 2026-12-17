@@ -1,6 +1,7 @@
 package edu.csuft.sap.data.local
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.google.gson.Gson
 import edu.csuft.sap.data.account.CurrentAccount
 import edu.csuft.sap.data.remote.dto.EvalOverviewDto
@@ -35,16 +36,27 @@ private data class JwCacheRoot(
  * 进页面只读缓存、不打教务；刷新由用户手动「同步」触发，避免大量人员频繁请求触发风控。
  * save* 写入即盖上当前时间戳并返回，VM 用它显示「上次同步」。
  */
-class JwCacheStore(context: Context) {
+class JwCacheStore internal constructor(
+    read: () -> String?,
+    private val write: (String) -> Unit,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("sap_jw_cache", Context.MODE_PRIVATE),
+    )
 
-    private val prefs = context.applicationContext.getSharedPreferences("sap_jw_cache", Context.MODE_PRIVATE)
+    private constructor(prefs: SharedPreferences) : this(
+        read = { prefs.getString(KEY, null) },
+        write = { prefs.edit().putString(KEY, it).apply() },
+    )
+
     private val gson = Gson()
-    private var root: JwCacheRoot = load()
+    private var root: JwCacheRoot = load(read)
 
     fun grades(account: String): GradeCache? = root.grades[accountKey(account)]
 
     fun saveGrades(account: String, items: List<GradeDto>): Long {
-        val at = System.currentTimeMillis()
+        val at = now()
         root = root.copy(grades = root.grades + (accountKey(account) to GradeCache(items, at)))
         persist()
         return at
@@ -53,7 +65,7 @@ class JwCacheStore(context: Context) {
     fun terms(account: String): TermCache? = root.terms[accountKey(account)]
 
     fun saveTerms(account: String, items: List<TermDto>): Long {
-        val at = System.currentTimeMillis()
+        val at = now()
         root = root.copy(terms = root.terms + (accountKey(account) to TermCache(items, at)))
         persist()
         return at
@@ -62,7 +74,7 @@ class JwCacheStore(context: Context) {
     fun exams(account: String, term: String?): ExamCache? = root.exams[termKey(account, term)]
 
     fun saveExams(account: String, term: String?, items: List<ExamDto>): Long {
-        val at = System.currentTimeMillis()
+        val at = now()
         root = root.copy(exams = root.exams + (termKey(account, term) to ExamCache(items, at)))
         persist()
         return at
@@ -87,7 +99,7 @@ class JwCacheStore(context: Context) {
      * 保存当前评教任务和完整轮次目录。请求成功但没有任何任务时，也会以 roundId=null 记录空结果。
      */
     fun saveEval(account: String, roundId: Long?, overview: EvalOverviewDto): Long {
-        val at = System.currentTimeMillis()
+        val at = now()
         val effectiveRoundId = overview.taskId ?: roundId
         root = root.copy(
             eval = root.eval + (evalKey(account, effectiveRoundId) to EvalCache(overview, at)),
@@ -108,11 +120,11 @@ class JwCacheStore(context: Context) {
         "${accountKey(jwAccount)}$SEPARATOR${roundId?.toString().orEmpty()}"
 
     private fun persist() {
-        prefs.edit().putString(KEY, gson.toJson(root)).apply()
+        write(gson.toJson(root))
     }
 
-    private fun load(): JwCacheRoot = try {
-        prefs.getString(KEY, null)?.let { gson.fromJson(it, JwCacheRoot::class.java) } ?: JwCacheRoot()
+    private fun load(read: () -> String?): JwCacheRoot = try {
+        read()?.let { gson.fromJson(it, JwCacheRoot::class.java) } ?: JwCacheRoot()
     } catch (_: Exception) {
         JwCacheRoot()
     }

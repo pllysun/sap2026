@@ -50,7 +50,14 @@ class JwRepository(private val api: ApiService) {
 
     suspend fun terms(account: String?): Outcome<List<TermDto>> = apiData { api.terms(account) }
 
-    suspend fun grades(account: String?): Outcome<List<GradeDto>> = apiData { api.grades(account) }
+    suspend fun grades(account: String?): Outcome<List<GradeDto>> {
+        val result = apiData { api.grades(account) }
+        // Gson 可能将 null 元素读入 Kotlin 非空列表。坏行要整批拒绝，不能过滤后用残缺结果覆盖旧缓存。
+        if (result is Outcome.Success && result.data.any { row: GradeDto? -> row?.courseName.isNullOrBlank() }) {
+            return Outcome.Error("成绩数据不完整，请重试")
+        }
+        return result
+    }
 
     suspend fun exams(account: String?, term: String?): Outcome<List<ExamDto>> =
         apiData { api.exams(account, term) }
