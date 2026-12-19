@@ -155,7 +155,7 @@ public class LogAnalyticsService {
         LocalDateTime from=start == null ? (archive ? LocalDateTime.of(1970,1,1,0,0) : cutoff) : start.atStartOfDay();
         if (!archive && from.isBefore(cutoff)) from=cutoff;
         LocalDateTime to=end == null ? LocalDateTime.now().plusSeconds(1) : end.plusDays(1).atStartOfDay();
-        String category="COALESCE(source, CASE WHEN path LIKE '%/admin%' THEN 'WEB' WHEN path LIKE '/api/app%' OR path LIKE '/api/jw%' OR path LIKE '/api/class-schedule%' OR path LIKE '/api/academic-calendar%' OR path LIKE '/api/auth/app%' THEN 'APP' ELSE 'WEB' END)";
+        String category="COALESCE(source, CASE WHEN path LIKE '%/admin%' OR path LIKE '/api/class-schedule/collect%' OR path LIKE '/api/class-schedule/log%' THEN 'WEB' WHEN path LIKE '/api/app%' OR path LIKE '/api/jw%' OR path LIKE '/api/class-schedule%' OR path LIKE '/api/academic-calendar%' OR path LIKE '/api/auth/app%' THEN 'APP' ELSE 'WEB' END)";
         String base=archive ? "SELECT * FROM sys_log_archive" : "SELECT id,request_time AS first_time,request_time AS last_time,"+category+" AS source,COALESCE(endpoint,path) AS endpoint,http_method,COALESCE(user_id,-1) AS user_id,user_name,ip,operation_type,description,COALESCE(result_code,0) AS result_code,1 AS call_count,COALESCE(duration,0) AS duration_sum,COALESCE(duration,0) AS duration_min,COALESCE(duration,0) AS duration_max,path FROM sys_log";
         String time=archive ? "bucket_time" : "first_time";
         StringBuilder where=new StringBuilder(" WHERE "+time+">=? AND "+time+"<?");

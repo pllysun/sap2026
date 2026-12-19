@@ -9,11 +9,11 @@ import com.sap.jw.vo.GradeVO;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
-import org.jsoup.select.Elements;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -54,102 +54,48 @@ public class JwGradeService {
     }
 
     public List<GradeVO> getGrades(Long userId, String account) {
-        List<String> pages = fetch(sessionManager.getSession(userId, account));
-        String html = pages.stream().filter(h -> h != null && !h.isBlank()).findFirst().orElse("");
+        List<GradeVO> grades = fetch(sessionManager.getSession(userId, account));
         // 只有明确返回登录页时才销毁会话；空响应/页面改版不能触发重复 CAS 登录。
-        if (!parser.supports(html) && isLoginPage(html)) {
+        if (grades == null) {
             sessionManager.invalidate(userId, account);
-            pages = fetch(sessionManager.getSession(userId, account));
-            html = pages.stream().filter(h -> h != null && !h.isBlank()).findFirst().orElse("");
-        }
-        List<String> gradePages = pages.stream()
-                .filter(h -> parser.supports(h) || parser.supportsJson(h)).toList();
-        if (gradePages.isEmpty()) {
-            if (isLoginPage(html)) {
+            grades = fetch(sessionManager.getSession(userId, account));
+            if (grades == null) {
                 throw new BusinessException("教务登录未完成，请稍后重试；若仍失败，请重新绑定教务账号");
             }
-            throw new BusinessException("学校成绩页面格式已更新，暂无法读取，请稍后重试");
         }
         credentialService.markSynced(userId, account);
-        Map<String, GradeVO> merged = new LinkedHashMap<>();
-        for (String page : gradePages) {
-            List<GradeVO> parsed = parser.supportsJson(page) ? parser.parseJson(page) : parser.parse(page);
-            for (GradeVO grade : parsed) {
-                String key = String.join("|", safe(grade.getTerm()), safe(grade.getCourseNo()),
-                        safe(grade.getCourseName()), safe(grade.getScore()));
-                merged.putIfAbsent(key, grade);
-            }
-        }
-        return new ArrayList<>(merged.values());
+        return grades;
     }
 
-    private List<String> fetch(JwHttpSession session) {
+    /** 返回完整成绩（包括明确的空结果），仅用 null 表示需要重新登录。 */
+    private List<GradeVO> fetch(JwHttpSession session) {
         try {
             Map<String, String> headers = navigationHeaders(session);
             String firstNonBlank = "";
-            String queryPage = "";
+            FormSpec query = null;
             for (String path : GRADE_PATHS) {
-                String url = session.getJwglBase() + path;
-                HttpResponse<byte[]> resp = session.getFollow(url, 6, headers);
-                String html = new String(resp.body(), StandardCharsets.UTF_8);
-                log.info("成绩页面抓取 method=GET path={} status={} bytes={} parserSupported={} shape={}",
-                        path, resp.statusCode(), html.getBytes(StandardCharsets.UTF_8).length,
-                        parser.supports(html), pageShape(html));
+                var response = session.getFollow(session.getJwglBase() + path, 6, headers);
+                if (response.statusCode() != 200) continue;
+                String html = new String(response.body(), StandardCharsets.UTF_8);
                 if (!html.isBlank() && firstNonBlank.isBlank()) firstNonBlank = html;
-                if ("/jsxsd/kscj/cjcx_query".equals(path)) queryPage = html;
-                if (parser.supports(html)) return List.of(html);
+                if (path.endsWith("/cjcx_query") || html.contains("kscjQueryForm")) {
+                    var form = queryForm(html, session.getJwglBase());
+                    if (form != null) query = form;
+                }
+                // 带学期选项的默认页可能只显示最近一学期。
+                if (query == null || query.terms().isEmpty()) {
+                    var grades = readHtml(html);
+                    if (grades != null) return grades;
+                }
             }
 
-            // 新版 cjcx_frm 只渲染查询表单，表格由 qzTable.js 以 AJAX GET 请求加载 JSON。
-            // 该请求必须带分页参数和复选框字段；对 cjcx_list 做 POST 会得到 0 字节响应。
-            List<String> ajaxPages = fetchAjaxGrades(session, headers);
-            if (ajaxPages != null) return ajaxPages;
+            // 新版 cjcx_frm 通过 AJAX GET 加载成绩，POST 同一路径只会得到 0 字节响应。
+            var ajaxGrades = fetchAjaxGrades(session, headers);
+            if (ajaxGrades != null) return ajaxGrades;
 
-            // 新版页面先展示查询表单，实际数据由表单 action /jsxsd/kscj/cjcx_list 返回。
-            // 必须原样带上隐藏域和下拉框字段（尤其 kksj/xsfs），仅提交空字段会得到空响应。
-            if (!queryPage.isBlank()) {
-                FormSpec spec = queryForm(queryPage, session.getJwglBase());
-                if (spec != null && !spec.action().isBlank()) {
-                    Map<String, String> postHeaders = new LinkedHashMap<>(headers);
-                    postHeaders.put("Referer", session.getJwglBase() + "/jsxsd/kscj/cjcx_query");
-                    postHeaders.put("Origin", session.getJwglBase());
-                    postHeaders.put("Cache-Control", "max-age=0");
-                    postHeaders.put("Sec-Fetch-Dest", "document");
-                    HttpResponse<String> resp = session.postForm(spec.action(), spec.values(), postHeaders);
-                    String html = resp == null || resp.body() == null ? "" : resp.body();
-                    log.info("成绩页面抓取 method=FORM action={} fields={} formMeta={} status={} location={} contentType={} bytes={} parserSupported={} shape={}",
-                            safePath(spec.action()), spec.values().keySet(), formMeta(queryPage), resp == null ? -1 : resp.statusCode(),
-                            resp == null ? "" : resp.headers().firstValue("location").orElse(""),
-                            resp == null ? "" : resp.headers().firstValue("content-type").orElse(""),
-                            html.getBytes(StandardCharsets.UTF_8).length, parser.supports(html), pageShape(html));
-                    if (parser.supports(html)) return List.of(html);
-                    // 新版页面要求按 kksj（开课学期）逐项提交；空值只返回空响应。
-                    List<String> gradePages = new ArrayList<>();
-                    for (String term : termValues(queryPage)) {
-                        Map<String, String> values = new LinkedHashMap<>(spec.values());
-                        values.put("kksj", term);
-                        HttpResponse<String> termResp = session.postForm(spec.action(), values, postHeaders);
-                        String termHtml = termResp == null || termResp.body() == null ? "" : termResp.body();
-                        log.info("成绩页面抓取 method=FORM_TERM term={} status={} bytes={} parserSupported={} shape={}",
-                                term, termResp == null ? -1 : termResp.statusCode(),
-                                termHtml.getBytes(StandardCharsets.UTF_8).length, parser.supports(termHtml), pageShape(termHtml));
-                        if (parser.supports(termHtml)) gradePages.add(termHtml);
-                        if (termHtml.isBlank()) {
-                            String query = "kksj=" + java.net.URLEncoder.encode(term, StandardCharsets.UTF_8)
-                                    + "&kcxz=&kcsx=&xsfs=" + java.net.URLEncoder.encode(values.getOrDefault("xsfs", "all"), StandardCharsets.UTF_8)
-                                    + "&kcmc=&mold=";
-                            HttpResponse<byte[]> getResp = session.getFollow(spec.action() + "?" + query, 4, postHeaders);
-                            String getHtml = getResp == null || getResp.body() == null ? ""
-                                    : new String(getResp.body(), StandardCharsets.UTF_8);
-                            log.info("成绩页面抓取 method=GET_TERM term={} status={} bytes={} parserSupported={} shape={}",
-                                    term, getResp == null ? -1 : getResp.statusCode(),
-                                    getHtml.getBytes(StandardCharsets.UTF_8).length, parser.supports(getHtml), pageShape(getHtml));
-                            if (parser.supports(getHtml)) gradePages.add(getHtml);
-                        }
-                    }
-                    if (!gradePages.isEmpty()) return gradePages;
-                    if (!html.isBlank() && firstNonBlank.isBlank()) firstNonBlank = html;
-                }
+            if (query != null) {
+                var formGrades = fetchFormGrades(session, headers, query);
+                if (formGrades != null) return formGrades;
             }
 
             // 当前页面的筛选表单由浏览器 POST 提交；GET 可能返回空响应或只返回页面壳。
@@ -167,26 +113,87 @@ public class JwGradeService {
             for (String path : GRADE_PATHS) {
                 String url = session.getJwglBase() + path;
                 HttpResponse<String> resp = session.postForm(url, form, postHeaders);
-                String html = resp == null || resp.body() == null ? "" : resp.body();
-                log.info("成绩页面抓取 method=POST path={} status={} location={} contentType={} bytes={} parserSupported={} shape={}",
-                        path, resp == null ? -1 : resp.statusCode(),
-                        resp == null ? "" : resp.headers().firstValue("location").orElse(""),
-                        resp == null ? "" : resp.headers().firstValue("content-type").orElse(""),
-                        html.getBytes(StandardCharsets.UTF_8).length,
-                        parser.supports(html), pageShape(html));
-                if (parser.supports(html)) return List.of(html);
+                if (resp == null || resp.statusCode() != 200 || resp.body() == null) continue;
+                String html = resp.body();
+                var grades = readHtml(html);
+                if (grades != null) return grades;
                 if (!html.isBlank() && firstNonBlank.isBlank()) firstNonBlank = html;
             }
-            return firstNonBlank.isBlank() ? List.of() : List.of(firstNonBlank);
+            // 部分节点在不带分页参数的旧路由上也会返回 JSON，不能将默认首屏误当作全部成绩。
+            var fallback = parser.gradePage(firstNonBlank);
+            if (fallback != null) {
+                if (!fallback.complete()) throw incompleteGrades();
+                return fallback.grades();
+            }
+            if (isLoginPage(firstNonBlank)) return null;
+            throw new BusinessException("学校成绩页面格式已更新，暂无法读取，请稍后重试");
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             throw new BusinessException("获取成绩失败：" + JwErrorMessages.userDetail(
                     e, "学校成绩系统暂时异常，请稍后重试"));
         }
     }
 
-    /** 调用新版成绩页实际使用的 layui AJAX GET 接口，按 count/pageSize 拉完全部记录。 */
-    private List<String> fetchAjaxGrades(JwHttpSession session, Map<String, String> headers) {
-        List<String> pages = new ArrayList<>();
+    private List<GradeVO> readHtml(String html) {
+        var page = parser.htmlPage(html);
+        if (page == null) return null;
+        if (!page.complete()) throw incompleteGrades();
+        return page.grades();
+    }
+
+    /** 旧版表单可能预选某一学期。单学期结果不得当作全部成绩，缺任一学期都要中止同步。 */
+    private List<GradeVO> fetchFormGrades(JwHttpSession session, Map<String, String> headers, FormSpec form)
+            throws Exception {
+        Map<String, String> postHeaders = new LinkedHashMap<>(headers);
+        postHeaders.put("Referer", session.getJwglBase() + "/jsxsd/kscj/cjcx_query");
+        postHeaders.put("Origin", session.getJwglBase());
+        postHeaders.put("Cache-Control", "max-age=0");
+        postHeaders.put("Sec-Fetch-Dest", "document");
+        if (form.values().getOrDefault("kksj", "").isBlank()) {
+            var response = session.postForm(form.action(), form.values(), postHeaders);
+            if (response != null && response.statusCode() == 200) {
+                var all = parser.htmlPage(response.body());
+                // 表单提交“全部”后，学校仍可能回到预选的单学期，这时改为逐学期核对。
+                if (all != null && all.selectedTerm().isBlank()) {
+                    if (!all.complete()) throw incompleteGrades();
+                    return all.grades();
+                }
+            }
+        }
+        if (form.terms().isEmpty()) return null;
+
+        List<GradeVO> grades = new ArrayList<>();
+        for (String term : form.terms()) {
+            Map<String, String> values = new LinkedHashMap<>(form.values());
+            values.put("kksj", term);
+            var response = session.postForm(form.action(), values, postHeaders);
+            if (response == null || response.statusCode() != 200) throw incompleteGrades();
+            String html = response.body();
+            if (html == null || html.isBlank()) {
+                String query = "kksj=" + URLEncoder.encode(term, StandardCharsets.UTF_8)
+                        + "&kcxz=&kcsx=&xsfs=" + URLEncoder.encode(values.getOrDefault("xsfs", "all"), StandardCharsets.UTF_8)
+                        + "&kcmc=&mold=";
+                var retry = session.getFollow(form.action() + "?" + query, 4, postHeaders);
+                if (retry == null || retry.statusCode() != 200 || retry.body() == null) throw incompleteGrades();
+                html = new String(retry.body(), StandardCharsets.UTF_8);
+            }
+            var page = parser.htmlPage(html);
+            if (page == null || !page.complete()) throw incompleteGrades();
+            // 空结果没有明细可核对，仍须确认页面的已选学期。
+            if (!page.selectedTerm().isBlank() && !term.equals(page.selectedTerm())) throw incompleteGrades();
+            for (GradeVO grade : page.grades()) {
+                if (grade.getTerm().isBlank()) grade.setTerm(term);
+                if (!term.equals(grade.getTerm())) throw incompleteGrades();
+                grades.add(grade);
+            }
+        }
+        return grades;
+    }
+
+    /** 调用新版成绩页实际使用的 layui AJAX GET 接口，按累计原始条数确认收齐全部记录。 */
+    private List<GradeVO> fetchAjaxGrades(JwHttpSession session, Map<String, String> headers) {
+        List<GradeVO> grades = new ArrayList<>();
         Map<String, String> ajaxHeaders = new LinkedHashMap<>(headers);
         ajaxHeaders.put("Referer", session.getJwglBase() + GRADE_FRAME_PATH);
         ajaxHeaders.put("Accept", "application/json, text/plain, */*");
@@ -196,6 +203,9 @@ public class JwGradeService {
         ajaxHeaders.put("Sec-Fetch-Site", "same-origin");
 
         final int pageSize = 200;
+        int expected = -1;
+        int received = 0;
+        var seen = new LinkedHashSet<List<GradeVO>>();
         for (int page = 1; page <= 50; page++) {
             String query = "kksj=&kcxz=&kcsx=&kcmc=&xsfs=all"
                     + "&sfxsbcxq=1&fxkcmc=&zxsbjg=&showRdDelCj=&mold="
@@ -203,30 +213,52 @@ public class JwGradeService {
             try {
                 HttpResponse<byte[]> response = session.getFollow(
                         session.getJwglBase() + CJCX_PATH + "?" + query, 4, ajaxHeaders);
-                String body = response == null || response.body() == null ? ""
-                        : new String(response.body(), StandardCharsets.UTF_8).trim();
-                boolean supported = parser.supportsJson(body);
-                int count = parser.jsonCount(body);
-                int itemCount = supported ? parser.parseJson(body).size() : 0;
-                log.info("成绩页面抓取 method=AJAX_GET path={} page={} pageSize={} status={} bytes={} count={} items={} parserSupported={}",
-                        CJCX_PATH, page, pageSize, response == null ? -1 : response.statusCode(),
-                        body.getBytes(StandardCharsets.UTF_8).length, count, itemCount, supported);
-                if (!supported) return pages.isEmpty() ? null : pages;
-                pages.add(body);
-                boolean reachedEnd = count >= 0 ? page * pageSize >= count : itemCount < pageSize;
-                if (itemCount == 0 || reachedEnd) {
-                    return pages;
+                if (response == null) throw incompleteGrades();
+                int status = response.statusCode();
+                String body = response.body() == null ? "" : new String(response.body(), StandardCharsets.UTF_8).trim();
+                // 仅在首次探测未发现分页接口时走旧表单。明确的错误响应不能被旧页面的空表覆盖。
+                boolean legacyPage = status == 200 && (body.isEmpty() || body.startsWith("<"));
+                if (page == 1 && (status == 404 || status == 405 || legacyPage)) return null;
+                if (status != 200) throw incompleteGrades();
+                var result = parser.gradePage(body);
+                if (result == null) throw incompleteGrades();
+                int count = result.total();
+                int size = result.rawSize();
+                if (size != result.grades().size() || (count >= 0 && expected >= 0 && count != expected)) {
+                    throw incompleteGrades();
                 }
+                if (count >= 0) expected = count;
+                if (size > 0 && !seen.add(result.grades())) throw incompleteGrades();
+                // 学校报告总数时按原始记录逐行保留，同课同分也可能对应不同考核。
+                // 老接口没有总数时，仅略过相邻两页边界完整重复的记录。
+                boolean overlap = expected < 0 && !grades.isEmpty() && size > 0
+                        && grades.getLast().equals(result.grades().getFirst());
+                grades.addAll(overlap ? result.grades().subList(1, size) : result.grades());
+                received += size;
+                if (expected >= 0) {
+                    if (received == expected && grades.size() == expected) return grades;
+                    if (received > expected || size == 0) throw incompleteGrades();
+                } else if (size == 0) {
+                    // 无总数的空页只能结束已有数据的分页，第一页空数组不足以证明成绩为零。
+                    if (received == 0) throw incompleteGrades();
+                    return grades;
+                }
+            } catch (BusinessException e) {
+                throw e;
             } catch (Exception e) {
-                log.warn("成绩 AJAX 接口请求失败 page={} detail={}", page,
-                        JwErrorMessages.userDetail(e, "请求异常"));
-                return pages.isEmpty() ? null : pages;
+                log.warn("成绩分页读取失败 page={} type={}", page, e.getClass().getSimpleName());
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                throw incompleteGrades();
             }
         }
-        return pages.isEmpty() ? null : pages;
+        throw incompleteGrades();
     }
 
-    private record FormSpec(String action, Map<String, String> values) {}
+    private static BusinessException incompleteGrades() {
+        return new BusinessException("成绩数据未完整返回，请稍后重新同步");
+    }
+
+    private record FormSpec(String action, Map<String, String> values, List<String> terms) {}
 
     private static FormSpec queryForm(String html, String base) {
         try {
@@ -246,7 +278,9 @@ public class JwGradeService {
             }
             Map<String, String> values = new LinkedHashMap<>();
             for (Element select : form.select("select[name]")) {
-                Element selected = select.selectFirst("option[selected]");
+                // “最近一次”会隐藏正考或补考。只在表单实际提供“全部”时覆盖该筛选项。
+                Element selected = "xsfs".equals(select.attr("name")) ? select.selectFirst("option[value=all]") : null;
+                if (selected == null) selected = select.selectFirst("option[selected]");
                 if (selected == null) selected = select.selectFirst("option");
                 if (selected != null) values.put(select.attr("name"), selected.attr("value"));
             }
@@ -258,82 +292,13 @@ public class JwGradeService {
                         && !input.hasAttr("checked"))) continue;
                 values.putIfAbsent(name, input.attr("value"));
             }
-            return new FormSpec(action, values);
+            var terms = form.select("select[name=kksj] option").stream()
+                    .map(option -> option.attr("value").trim())
+                    .filter(term -> term.matches("\\d{4}-\\d{4}-\\d"))
+                    .distinct().toList();
+            return new FormSpec(action, values, terms);
         } catch (Exception ignored) {
             return null;
-        }
-    }
-
-    private static String safePath(String url) {
-        try { return java.net.URI.create(url).getPath(); }
-        catch (Exception ignored) { return "<invalid>"; }
-    }
-
-    private static String safe(String value) { return value == null ? "" : value; }
-
-    private static List<String> termValues(String html) {
-        try {
-            Document doc = Jsoup.parse(html);
-            Element select = doc.selectFirst("select[name=kksj]");
-            if (select == null) return List.of();
-            return select.select("option").stream().map(e -> e.attr("value").trim())
-                    .filter(v -> v.matches("\\d{4}-\\d{4}-\\d"))
-                    .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new))
-                    .stream().toList();
-        } catch (Exception ignored) {
-            return List.of();
-        }
-    }
-
-    /** 记录成绩筛选表单的字段/选项元数据，不记录用户成绩或凭据。 */
-    private static String formMeta(String html) {
-        if (html == null || html.isBlank()) return "empty";
-        try {
-            Document doc = Jsoup.parse(html);
-            Element form = doc.selectFirst("form#kscjQueryForm");
-            if (form == null) form = doc.selectFirst("form");
-            if (form == null) return "none";
-            return form.select("select[name]").stream().map(s -> {
-                String name = s.attr("name");
-                String options = s.select("option").stream().map(o -> o.attr("value") + ":" + o.text().trim())
-                        .limit(12).collect(java.util.stream.Collectors.joining("|"));
-                return name + "=[" + options + "]";
-            }).limit(8).collect(java.util.stream.Collectors.joining(","));
-        } catch (Exception ignored) {
-            return "error";
-        }
-    }
-
-    /** 仅记录页面结构和路由线索，不记录成绩正文、账号或会话信息。 */
-    private static String pageShape(String html) {
-        if (html == null || html.isBlank()) return "empty";
-        try {
-            Document doc = Jsoup.parse(html);
-            Elements tables = doc.select("table");
-            Elements rows = doc.select("table tr");
-            String selects = doc.select("select").stream()
-                    .map(e -> e.id().isBlank() ? e.attr("name") : e.id())
-                    .filter(s -> !s.isBlank()).limit(12).collect(java.util.stream.Collectors.joining(","));
-            String forms = doc.select("form").stream().map(e -> e.attr("action"))
-                    .filter(s -> !s.isBlank()).limit(8).collect(java.util.stream.Collectors.joining(","));
-            String scripts = doc.select("script[src]").stream().map(e -> e.attr("src"))
-                    .filter(s -> !s.isBlank()).limit(8).collect(java.util.stream.Collectors.joining(","));
-            String inline = doc.select("script:not([src])").stream().map(Element::data)
-                    .filter(s -> s.contains("url") || s.contains("ajax") || s.contains("dataList"))
-                    .map(s -> s.replaceAll("\\s+", " ").replaceAll(".{0,80}(?i)(url|ajax|dataList).{0,180}", "$0"))
-                    .limit(3).collect(java.util.stream.Collectors.joining(" | "));
-            String routes = doc.select("script:not([src])").stream().map(Element::data)
-                    .flatMap(s -> java.util.regex.Pattern.compile("['\\\"]([^'\\\"]*(?:cjcx|kscj|dataList)[^'\\\"]*)['\\\"]",
-                                    java.util.regex.Pattern.CASE_INSENSITIVE).matcher(s).results().map(m -> m.group(1)))
-                    .distinct().limit(20).collect(java.util.stream.Collectors.joining(","));
-            String text = doc.text();
-            return "title=" + doc.title() + ", tables=" + tables.size() + ", rows=" + rows.size()
-                    + ", selects=[" + selects + "], forms=[" + forms + "], scripts=[" + scripts + "]"
-                    + ", markers={course=" + text.contains("课程") + ", score=" + text.contains("成绩")
-                    + ", login=" + text.contains("登录") + "}, routes=[" + routes + "], inline="
-                    + inline.substring(0, Math.min(inline.length(), 500));
-        } catch (Exception e) {
-            return "shape-error=" + e.getClass().getSimpleName();
         }
     }
 

@@ -67,4 +67,26 @@ class ClassSchedulePagingTest {
         assertThrows(IllegalStateException.class, () -> service.fetchAll(session, "/data", "/page", Map.of(), "term", progress::add));
         assertEquals(1, progress.size());
     }
+
+    @Test void missingRowsRequireAnExplicitZeroCount() throws Exception {
+        for (String invalid : List.of("{\"code\":0}", "{\"code\":0,\"count\":3}")) {
+            var steps = new ArrayList<ClassScheduleService.PageProgress>();
+            var http = session(List.of(invalid), steps);
+            assertThrows(IllegalStateException.class, () -> service.fetchAll(http, "/data", "/page", Map.of(), "T", steps::add));
+            assertTrue(steps.isEmpty());
+        }
+        var steps = new ArrayList<ClassScheduleService.PageProgress>();
+        var http = session(List.of("{\"code\":0,\"count\":0}"), steps);
+        var empty = service.fetchAll(http, "/data", "/page", Map.of(), "T", steps::add);
+        assertTrue(empty.rows().isEmpty());
+        assertEquals(0, steps.getFirst().totalPages());
+    }
+
+    @Test void repeatedPagesCannotReplaceThePreviousSnapshot() throws Exception {
+        String repeated = "{\"code\":0,\"count\":3,\"data\":[{\"kcmc\":\"same\"}]}";
+        var steps = new ArrayList<ClassScheduleService.PageProgress>();
+        var http = session(List.of(repeated, repeated), steps);
+        assertThrows(IllegalStateException.class, () -> service.fetchAll(http, "/data", "/page", Map.of(), "T", steps::add));
+        assertEquals(1, steps.getFirst().completedPages());
+    }
 }

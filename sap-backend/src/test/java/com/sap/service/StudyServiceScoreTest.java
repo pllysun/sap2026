@@ -52,6 +52,7 @@ class StudyServiceScoreTest extends BaseUnitTest {
 
     /** 构造一个通过所有前置校验的合法评分对象 */
     private StudyScore validScore() {
+        when(studyActivityMapper.lock(1L)).thenReturn(new com.sap.entity.StudyActivity());
         StudyScore s = new StudyScore();
         s.setActivityId(1L);
         s.setWeek(2);

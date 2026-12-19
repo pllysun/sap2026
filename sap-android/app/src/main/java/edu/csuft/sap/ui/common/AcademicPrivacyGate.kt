@@ -22,21 +22,30 @@ fun AcademicPrivacyGate() {
         (MemberState.mode != AppMode.JW && MemberState.pendingAcademicOwner != owner) ||
         owner == "_" || PrivacyConsents.hasAcademic(owner)) return
     val context = LocalContext.current
+    AcademicPrivacyDialog(
+        owner = owner,
+        onAccepted = { MemberState.setMode(context, AppMode.JW) },
+        onDismiss = { MemberState.cancelAcademicRequest(context, owner) },
+    )
+}
+
+@Composable
+internal fun AcademicPrivacyDialog(owner: String, onAccepted: () -> Unit, onDismiss: () -> Unit) {
     var error by remember(owner) { mutableStateOf<String?>(null) }
-    val dismiss = { MemberState.cancelAcademicRequest(context, owner) }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(horizontal = 20.dp).widthIn(max = 460.dp).fillMaxWidth().fillMaxHeight(0.88f),
             shape = RoundedCornerShape(24.dp)) {
             Column {
-                PrivacyScreen(Modifier.weight(1f), onBack = dismiss, member = true)
+                PrivacyScreen(Modifier.weight(1f), onBack = onDismiss, member = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = dismiss) { Text("暂不使用") }
+                    TextButton(onClick = onDismiss) { Text("暂不使用") }
                     Button(onClick = {
                         runCatching {
-                            if (CurrentAccount.key == owner && MemberState.hasFullAppFeatures) {
+                            if (CurrentAccount.key == owner && MemberState.accessResolved &&
+                                MemberState.hasFullAppFeatures && ConnectivityState.online) {
                                 PrivacyConsents.accept(owner, academic = true)
-                                MemberState.setMode(context, AppMode.JW)
+                                onAccepted()
                             }
                         }
                             .onFailure { error = "无法保存协议确认，请重试" }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +52,7 @@ fun CourseDetailSheet(
     onRestore: ((DisplayCourse) -> Unit)? = null,
     canRestore: (DisplayCourse) -> Boolean = { false },
     restoreLabel: String = "恢复默认",
+    isChanged: (DisplayCourse) -> Boolean = { false },
 ) {
     ScrollSheet(onDismissRequest = onDismiss) {
         Column(
@@ -75,6 +77,7 @@ fun CourseDetailSheet(
                 CourseDetailItem(
                     course = c,
                     badge = sourceBadge(c),
+                    changed = isChanged(c),
                     editable = canEdit(c),
                     onEdit = onEdit,
                     onHide = onHide?.takeIf { canHide(c) },
@@ -90,12 +93,14 @@ fun CourseDetailSheet(
 private fun CourseDetailItem(
     course: DisplayCourse,
     badge: String?,
+    changed: Boolean,
     editable: Boolean,
     onEdit: (DisplayCourse) -> Unit,
     onHide: ((DisplayCourse) -> Unit)?,
     onRestore: ((DisplayCourse) -> Unit)?,
     restoreLabel: String,
 ) {
+    val changeColor = MaterialTheme.colorScheme.error.takeIf { changed }
     val color = course.customColor?.let { customCourseColor(it) } ?: paletteColor(course.colorIndex)
     Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
         Row(
@@ -104,10 +109,11 @@ private fun CourseDetailItem(
         ) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).background(color.onContainer, CircleShape))
+                    Box(Modifier.size(9.dp).background(changeColor ?: color.onContainer, CircleShape))
                     Text(
                         course.name,
                         fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        color = changeColor ?: LocalContentColor.current,
                         modifier = Modifier.padding(start = 8.dp),
                     )
                     if (!course.isThisWeek) {

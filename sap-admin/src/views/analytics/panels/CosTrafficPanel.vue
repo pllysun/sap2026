@@ -38,7 +38,7 @@
 
 <script setup>
 import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/charts'
 import { getCosByUser, getCosTrend } from '../../../api'
 import { formatBytes } from '../../../utils/format'
 

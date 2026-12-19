@@ -90,4 +90,36 @@ class LogAnalyticsServiceTest {
         assertEquals(1001,jdbc.queryForObject("SELECT SUM(call_count) FROM sys_log_archive",Integer.class));
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM sys_log",Integer.class));
     }
+
+    @Test void scheduledArchiveCanBeRepeatedAndRollsBackOnWriteFailure() {
+        service.ensureSchema();
+        insert(old, 7, 200, 15);
+        jdbc.execute("ALTER TABLE sys_log_archive ADD CONSTRAINT reject_archive CHECK (call_count < 1)");
+        assertDoesNotThrow(service::archiveScheduled);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sys_log", Integer.class));
+        jdbc.execute("ALTER TABLE sys_log_archive DROP CONSTRAINT reject_archive");
+        service.archiveScheduled();
+        service.archiveScheduled();
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sys_log", Integer.class));
+        assertEquals(1L, service.query("detail", true, "APP", 7L, "/api/app/feedback/{id}", "GET",
+                old.toLocalDate(), old.toLocalDate(), 1, 20).get("total"));
+        assertEquals(0L, service.query("detail", true, "APP", 7L, "/api/app/feedback/{id}", "POST",
+                old.toLocalDate(), old.toLocalDate(), 1, 20).get("total"));
+    }
+
+    @Test void classificationForLegacyRowsStaysConsistentAfterArchiving() {
+        assertEquals("未知接口", LogAnalyticsService.normalizeEndpoint(null));
+        assertEquals("WEB", LogAnalyticsService.classify(null, null));
+        for (String path : List.of("/api/class-schedule/collect", "/api/class-schedule/logs")) {
+            assertEquals("WEB", LogAnalyticsService.classify(path, null));
+            jdbc.update("INSERT INTO sys_log(request_time,path,duration) VALUES (?,?,?)", now, path, 7);
+        }
+        assertEquals(2L, service.query("detail", false, "WEB", null, null, null, null, null, 0, 200).get("total"));
+        service.archiveBatch(now.plusDays(91));
+        assertEquals(2L, service.query("detail", true, "WEB", null, null, null, null, null, 1, 20).get("total"));
+        assertThrows(com.sap.common.BusinessException.class, () ->
+                service.query("unsupported", false, null, null, null, null, null, null, 1, 20));
+        assertThrows(com.sap.common.BusinessException.class, () ->
+                service.query("detail", false, "invalid", null, null, null, null, null, 1, 20));
+    }
 }

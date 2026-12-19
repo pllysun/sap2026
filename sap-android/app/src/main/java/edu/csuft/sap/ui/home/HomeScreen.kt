@@ -43,6 +43,7 @@ import edu.csuft.sap.data.account.ModeGuideState
 import edu.csuft.sap.data.schedule.AccountData
 import edu.csuft.sap.di.Graph
 import edu.csuft.sap.ui.grade.GradeScreen
+import edu.csuft.sap.ui.grade.QuickGradeScreen
 import edu.csuft.sap.ui.icons.AnimatedAppIcon
 import edu.csuft.sap.ui.icons.AppIcons
 import edu.csuft.sap.ui.profile.ProfileScreen
@@ -76,21 +77,20 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     val profileVm: ProfileViewModel = viewModel()
     val quickScheduleVm: QuickScheduleViewModel = viewModel()
 
-    // 模式门控：统一使用「课表 / 成绩(仅教务) / 我的」布局。
-    // Web 与班级模式的设置从「我的→设置」进入，避免为不同模式维护两套入口。
-    // 成绩属教务模式，是否显示由「我的→设置→显示成绩」控制（默认显示，关闭则只剩课表/我的）。
     val mode = MemberState.effectiveMode
-    val visibleTabs = if (mode == AppMode.JW)
-        buildList {
-            add(Tab.Calendar)
-            add(Tab.Schedule)
-            if (MemberState.showGrade) add(Tab.Grade)
-            add(Tab.Profile)
-        }
-    else
-        listOf(Tab.Calendar, Tab.Schedule, Tab.Profile)
+    val canShowGrades = MemberState.canShowGrades
+    val visibleTabs = buildList {
+        add(Tab.Calendar)
+        add(Tab.Schedule)
+        if (canShowGrades) add(Tab.Grade)
+        add(Tab.Profile)
+    }
     val idx = visibleTabs.indexOfFirst { it.name == current }.takeIf { it >= 0 } ?: visibleTabs.indexOf(Tab.Schedule)
-    // 切换模式后回到首个 Tab(课表)，避免停留在已消失的 Tab
+    val owner = CurrentAccount.uid.collectAsState().value
+    LaunchedEffect(mode, owner) { current = Tab.Schedule.name }
+    LaunchedEffect(canShowGrades) {
+        if (!canShowGrades && current == Tab.Grade.name) current = Tab.Schedule.name
+    }
     LaunchedEffect(
         mode,
         MemberState.appAccessLevel,
@@ -98,7 +98,6 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
         MemberState.accessResolved,
         ConnectivityState.online,
     ) {
-        current = Tab.Schedule.name
         // 云控 2→1 时先把当前教务缓存无损继承到 Web 本地空间，再切换数据源。
         // 源教务缓存与服务端绑定均保留；再次升到 2 仍可原样恢复并继续同步。
         // 冷启动会先乐观进入首页；身份尚未从服务端解析前不能执行继承，否则真实会员会被误当成游客。
@@ -137,7 +136,6 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
     // 完整 App 能力账号检查更新；真实角色不参与界面文案。
     val updateVm: UpdateViewModel = viewModel()
     val context = LocalContext.current
-    val owner = CurrentAccount.uid.collectAsState().value
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(mode, owner, lifecycle, ConnectivityState.online) {
         if (mode == AppMode.QUICK && owner != null) {
@@ -240,7 +238,13 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
                             ScheduleScreen(Modifier.fillMaxSize())
                         }
                     }
-                    Tab.Grade -> GradeScreen(Modifier.fillMaxSize())
+                    Tab.Grade -> if (canShowGrades && current == Tab.Grade.name) {
+                        if (mode == AppMode.QUICK && owner != null) {
+                            QuickGradeScreen(owner, profileVm, onCancel = { current = Tab.Schedule.name })
+                        } else if (mode == AppMode.JW) {
+                            GradeScreen(Modifier.fillMaxSize())
+                        }
+                    }
                     Tab.Profile -> ProfileScreen(Modifier.fillMaxSize(), onLoggedOut = onLoggedOut, vm = profileVm,
                         openModePicker = openModePicker, onModePickerOpened = { openModePicker = false })
                 }

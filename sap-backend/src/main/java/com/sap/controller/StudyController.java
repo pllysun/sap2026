@@ -9,6 +9,7 @@ import com.sap.entity.StudyActivity;
 import com.sap.entity.StudyLeader;
 import com.sap.entity.StudyScore;
 import com.sap.service.StudyService;
+import com.sap.service.StudyOjService;
 import com.sap.service.HomeworkImageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +25,8 @@ public class StudyController {
 
     @Autowired
     private StudyService studyService;
+    @Autowired
+    private StudyOjService studyOjService;
     @Autowired
     private HomeworkImageService homeworkImageService;
 
@@ -180,6 +183,19 @@ public class StudyController {
     }
 
     // ---- 作业 ----
+    @GetMapping("/homework/oj-sets")
+    @SaCheckRole(value = {"0", "1", "2"}, mode = SaMode.OR)
+    public Result<?> homeworkOjSets(@RequestParam(defaultValue = "") String keyword) {
+        return Result.ok(studyOjService.search(keyword));
+    }
+
+    @GetMapping("/homework/oj-progress")
+    public Result<?> homeworkOjProgress(@RequestParam Long activityId, @RequestParam Integer week) {
+        long viewer = StpUtil.getLoginIdAsLong();
+        boolean admin = StpUtil.hasRole("0") || StpUtil.hasRole("1") || StpUtil.hasRole("2");
+        return Result.ok(studyOjService.group(activityId, week, viewer, admin));
+    }
+
     @PostMapping("/homework/upload")
     @OperationLog("上传作业文件")
     @SaCheckRole(value = {"0", "1", "2"}, mode = SaMode.OR)
@@ -189,21 +205,33 @@ public class StudyController {
         String title = params.get("title") != null ? params.get("title").toString() : null;
         String fileUrl = params.get("fileUrl") != null ? params.get("fileUrl").toString() : null;
         String fileName = params.get("fileName") != null ? params.get("fileName").toString() : null;
+        Object selected = params.get("ojSetId");
+        Long ojSetId;
+        try {
+            ojSetId = selected == null || selected.toString().isBlank() ? null : Long.valueOf(selected.toString());
+        } catch (NumberFormatException e) {
+            throw new com.sap.common.BusinessException("题单编号格式不正确");
+        }
         // 发布时间：null/空 表示立即发布；未来时间表示定时发布
         Object pt = params.get("publishTime");
         java.time.LocalDateTime publishTime = (pt != null && !pt.toString().isBlank())
                 ? parseDateTime(pt.toString()) : null;
         HomeworkImageService.LocalizeResult localized = null;
         try {
-            localized = homeworkImageService.localizeAdminHomework(activityId, week, fileUrl, fileName);
+            if (fileUrl != null && !fileUrl.isBlank()) {
+                localized = homeworkImageService.localizeAdminHomework(activityId, week, fileUrl, fileName);
+            }
         } catch (Exception e) {
             // 图片转存是增强能力，不能因为外部图床/COS 瞬时异常让管理员无法布置作业。
             log.warn("[HomeworkImage] Localization skipped: activity={}, week={}, reason={}",
                     activityId, week, e.toString());
         }
-        studyService.uploadHomework(activityId, week, title,
-                localized != null && localized.fileUrl() != null ? localized.fileUrl() : fileUrl,
-                fileName, publishTime);
+        if (localized != null && localized.fileUrl() != null) fileUrl = localized.fileUrl();
+        if (ojSetId == null) {
+            studyService.uploadHomework(activityId, week, title, fileUrl, fileName, publishTime);
+        } else {
+            studyService.uploadHomework(activityId, week, title, fileUrl, fileName, publishTime, ojSetId);
+        }
         return Result.ok("上传成功");
     }
 

@@ -1074,9 +1074,11 @@ docker run -d -p 80:80 \
 
 同时确保 Docker Desktop 的 **Settings → Resources → File sharing** 中已允许访问对应磁盘。
 
-### Q6：管理端 `/admin/` 返回 404
+### Q6：管理端入口无法打开
 
-确保 URL 末尾带斜杠 `/admin/`，而不是 `/admin`。Nginx 配置使用的是 `location /admin/` 进行匹配。
+当前镜像的 Nginx 会将 `/admin` 以 301 相对跳转到 `/admin/`，保留浏览器使用的映射端口。例如将容器的 80 端口映射到本机 8080 时，访问 `http://127.0.0.1:8080/admin` 应进入 `http://127.0.0.1:8080/admin/`。如果浏览器缓存了旧跳转，可直接访问带斜杠的地址。
+
+若页面仍返回 404，检查容器中的 `/app/static/admin/index.html` 和管理端资源前缀 `/admin/`。可按[双端访问验收步骤](../docs/verification/56-docker.md)使用隔离数据库复测登录、刷新及学习小组页面。
 
 ### Q7：Linux 上无法使用 host.docker.internal
 

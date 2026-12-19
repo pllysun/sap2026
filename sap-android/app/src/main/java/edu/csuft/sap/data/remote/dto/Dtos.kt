@@ -1,5 +1,7 @@
 package edu.csuft.sap.data.remote.dto
 
+import com.google.gson.JsonElement
+
 data class AcademicCalendarDto(val term: String, val semesterStartDate: String)
 
 /** 后端统一返回：{ code, message, data } */
@@ -150,6 +152,13 @@ data class CourseDto(
     val weeks: String? = null,
     val room: String? = null,
     val nodes: List<Int>? = null,
+)
+
+data class GradeResponse(
+    val code: Int = 0,
+    val message: String? = null,
+    val data: List<GradeDto>? = null,
+    val refreshedAt: JsonElement? = null,
 )
 
 data class GradeDto(

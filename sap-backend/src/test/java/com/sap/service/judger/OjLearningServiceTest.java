@@ -114,4 +114,59 @@ class OjLearningServiceTest {
         doThrow(new BusinessException(403,"账号不可用")).when(oj).requireActiveAccount(10L);
         assertEquals(403,assertThrows(BusinessException.class,()->learning.overview(10L)).getCode());verify(oj,never()).learningCatalog();assertThrows(BusinessException.class,()->learning.update(10L,action(0,"PLAN_CLEAR")));
     }
+
+    @Test
+    void dailyPracticeBookmarksAndPlanRemovalStayScopedToOneAccount() {
+        job(31,10,null,1,"SUBMIT","AC",true,LocalDateTime.now().toString());
+        job(32,11,null,1,"SUBMIT","WA",false,LocalDateTime.now().toString());
+        var days = (List<?>)learning.overview(10L).get("days");
+        assertEquals(1,days.size());
+        assertEquals(1,((Number)((Map<?,?>)days.getFirst()).get("attempts")).intValue());
+        var bookmark = action(0,"BOOKMARK");
+        bookmark.setProblemId(1L);
+        assertThrows(BusinessException.class,() -> learning.update(10L,bookmark));
+        bookmark.setBookmarked(true);
+        learning.update(10L,bookmark);
+        var plan = action(1,"PLAN");
+        plan.setProblemIds(List.of(1L));
+        plan.setTitle("  每日任务  ");
+        plan.setDailyTarget(1);
+        learning.update(10L,plan);
+        var saved = (OjLearningState)learning.overview(10L).get("state");
+        assertEquals("每日任务",saved.getPlan().title());
+        assertTrue(saved.getBookmarks().contains(1L));
+        learning.update(10L,action(2,"PLAN_CLEAR"));
+        bookmark.setVersion(3L);
+        bookmark.setBookmarked(false);
+        learning.update(10L,bookmark);
+        var cleared = (OjLearningState)learning.overview(10L).get("state");
+        assertNull(cleared.getPlan());
+        assertTrue(cleared.getBookmarks().isEmpty());
+        assertThrows(BusinessException.class,() -> learning.update(10L,action(4,"UNKNOWN")));
+    }
+
+    @Test
+    void unreadableProfileCannotBeSilentlyReplacedByAnEmptyOne() {
+        db.update("INSERT INTO oj_learning_profile VALUES(10,4,'invalid',NOW())");
+        assertThrows(IllegalStateException.class,() -> learning.overview(10L));
+        assertThrows(IllegalStateException.class,() -> learning.update(10L,action(4,"PLAN_CLEAR")));
+        assertEquals("invalid",db.queryForObject("SELECT state_json FROM oj_learning_profile WHERE user_id=10",String.class));
+        db.update("UPDATE oj_learning_profile SET state_json='{\"trackId\":null}' WHERE user_id=10");
+        session.clearCache();
+        assertEquals("starter",((OjLearningState)learning.overview(10L).get("state")).getTrackId());
+    }
+
+    @Test
+    void unavailablePlansAndUnspecifiedReviewsNeverWritePartialState() {
+        var plan = action(0,"PLAN");
+        plan.setDailyTarget(1);
+        assertThrows(BusinessException.class,() -> learning.update(10L,plan));
+        var review = action(0,"REVIEW");
+        assertThrows(BusinessException.class,() -> learning.update(10L,review));
+        review.setProblemId(1L);
+        assertThrows(BusinessException.class,() -> learning.update(10L,review));
+        var unknown = action(0,"TRACK");
+        assertThrows(BusinessException.class,() -> learning.update(10L,unknown));
+        assertNull(profiles.selectById(10L));
+    }
 }

@@ -12,9 +12,9 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "app/src/main/res"
-ICONS = json.loads((ROOT / "design/icons.json").read_text())
+ICONS = json.loads((ROOT / "design/icons.json").read_text(encoding="utf-8"))
 STROKE = 1.75
-# Product requirement: the standard app icon and in-app logo have a pure white base.
+# The in-app logo and SVG use white. The launcher illustration has its own background.
 ICON_BACKGROUND = "#FFFFFF"
 BLUE = "#3564DC"
 SKY = "#9EBFFC"
@@ -135,12 +135,10 @@ object AppIcons {
     # Full mark used inside the app; adaptive foreground deliberately stays in the safe zone.
     tile = (ICON_BACKGROUND, "M26 0H82A26 26 0 0 1 108 26V82A26 26 0 0 1 82 108H26A26 26 0 0 1 0 82V26A26 26 0 0 1 26 0Z")
     generated[RES / "drawable/app_logo.xml"] = vector([tile] + BRAND)
-    generated[RES / "drawable/ic_launcher_foreground.xml"] = vector(BRAND, scale=0.88)
     generated[RES / "drawable/ic_launcher_monochrome.xml"] = vector([("#FFFFFF", d) for _, d in BRAND], scale=0.88)
     generated[RES / "drawable/ic_notification.xml"] = vector(
         [("#FFFFFF", d) for _, d in BRAND], size=24, viewport=72, translation=-18,
     )
-    generated[RES / "values/colors_launcher.xml"] = f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_bg">{ICON_BACKGROUND}</color>\n</resources>\n'
     for api in (26, 33):
         for name in ("ic_launcher", "ic_launcher_round"):
             generated[RES / f"mipmap-anydpi-v{api}/{name}.xml"] = ('<?xml version="1.0" encoding="utf-8"?>\n'
@@ -169,12 +167,19 @@ if __name__ == "__main__":
     stale = []
     for path, content in outputs().items():
         if args.check:
-            if not path.exists() or path.read_text() != content:
+            if not path.exists() or path.read_text(encoding="utf-8") != content:
                 stale.append(str(path.relative_to(ROOT)))
         else:
-            if not path.exists() or path.read_text() != content:
+            if not path.exists() or path.read_text(encoding="utf-8") != content:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
+                path.write_text(content, encoding="utf-8")
+    if args.check:
+        # The illustrated foreground is supplied separately from the generated vectors.
+        for density, size in zip(("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"), (108, 162, 216, 324, 432)):
+            path = RES / f"drawable-{density}/ic_launcher_foreground.png"
+            header = path.read_bytes()[:24] if path.is_file() else b""
+            if not header.startswith(b"\x89PNG\r\n\x1a\n") or header[16:24] != size.to_bytes(4, "big") * 2:
+                stale.append(str(path.relative_to(ROOT)))
     if stale:
-        raise SystemExit("Stale generated assets:\n" + "\n".join(stale))
+        raise SystemExit("Missing or outdated icon assets:\n" + "\n".join(stale))
     print(f'{len(ICONS)} icons + brand + animated SVGs: {"verified" if args.check else "generated"}')

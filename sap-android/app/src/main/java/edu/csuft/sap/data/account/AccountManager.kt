@@ -6,9 +6,11 @@ import com.google.gson.reflect.TypeToken
 import edu.csuft.sap.data.remote.Outcome
 import edu.csuft.sap.data.repository.JwRepository
 import edu.csuft.sap.widget.ScheduleWidgetProvider
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.coroutines.coroutineContext
 
 /** 已绑定教务学号 + 服务端备注名（本地镜像）+ 上次同步时间。isLocal=本地网页课表。 */
 data class BoundAccount(
@@ -92,19 +94,11 @@ class AccountManager(context: Context, private val jw: JwRepository) {
             // 不校正或覆盖当前班级选择；断网时只使用已有本地状态。
             return _accounts.value.any { !it.isLocal }
         }
-        val nick = loadNicknames()
         val owner = CurrentAccount.key
-        return when (val r = jw.accounts()) {
+        return when (val r = fetchBoundAccounts()) {
             is Outcome.Success -> {
                 if (CurrentAccount.key != owner || !MemberState.isJw) return false
-                // 服务端备注为长期真源；本地值仅兼容升级前已保存的备注。
-                val bound = r.data.map {
-                    BoundAccount(
-                        it.account,
-                        it.remark?.trim()?.takeIf(String::isNotBlank) ?: nick[it.account],
-                        it.lastSyncAt,
-                    )
-                }
+                val bound = r.data
                 val full = bound + webviewEntry
                 _accounts.value = full
                 val cur = _active.value
@@ -121,6 +115,43 @@ class AccountManager(context: Context, private val jw: JwRepository) {
                 if (_active.value == null) setActive(WEBVIEW_ACCOUNT)
                 _accounts.value.any { !it.isLocal }
             }
+        }
+    }
+
+    /** 确认快速课表成绩页的绑定，并恢复教务课表选中的同一账号。 */
+    internal suspend fun prepareQuickGradeAccount(): Outcome<String?> {
+        val owner = CurrentAccount.key
+        if (!canPrepareQuickGradeAccount(owner)) return Outcome.Error("当前无法使用教务功能")
+        return when (val result = fetchBoundAccounts()) {
+            is Outcome.Error -> result
+            is Outcome.Success -> {
+                coroutineContext.ensureActive()
+                if (!canPrepareQuickGradeAccount(owner)) return Outcome.Error("当前无法使用教务功能")
+                val bound = result.data
+                _accounts.value = bound + webviewEntry
+                val target = selectBoundAcademicAccount(lastJwAccount(), bound)
+                setActive(target)
+                if (target == null) prefs.edit().remove(keyLastJw()).apply()
+                Outcome.Success(target)
+            }
+        }
+    }
+
+    private fun canPrepareQuickGradeAccount(owner: String): Boolean =
+        CurrentAccount.key == owner && MemberState.effectiveMode == AppMode.QUICK &&
+            MemberState.canUseAcademicServices && MemberState.canShowGrades
+
+    private suspend fun fetchBoundAccounts(): Outcome<List<BoundAccount>> {
+        val nicknames = loadNicknames()
+        return when (val result = jw.accounts()) {
+            is Outcome.Error -> result
+            is Outcome.Success -> Outcome.Success(result.data.map {
+                BoundAccount(
+                    it.account,
+                    it.remark?.trim()?.takeIf(String::isNotBlank) ?: nicknames[it.account],
+                    it.lastSyncAt,
+                )
+            })
         }
     }
 
@@ -146,7 +177,7 @@ class AccountManager(context: Context, private val jw: JwRepository) {
         return true
     }
 
-    /** 上次使用过的教务账号，仅用于云控降级时从对应的本地缓存恢复课表，不触发网络请求。 */
+    /** 当前平台账号上次选中的教务账号。 */
     fun lastJwAccount(): String? = prefs.getString(keyLastJw(), null)
 
     /** 删除班级后恢复剩余选择；全部删除时回到未选择状态，清除旧选择引用。 */
@@ -166,14 +197,9 @@ class AccountManager(context: Context, private val jw: JwRepository) {
      */
     fun activateJwAccount(): Boolean {
         if (!MemberState.isJw) return false
-        val jwAccts = _accounts.value.filter { !it.isLocal }.map { it.account }
-        val last = prefs.getString(keyLastJw(), null)
-        val target = when {
-            last != null && jwAccts.contains(last) -> last
-            jwAccts.isNotEmpty() -> jwAccts.first()
-            last != null -> last // accounts 列表可能尚未拉取，回退到上次用过的教务账号
-            else -> null
-        }
+        val last = lastJwAccount()
+        // 绑定列表可能尚未拉取，允许先加载上次使用的教务账号缓存。
+        val target = selectBoundAcademicAccount(last, _accounts.value) ?: last
         setActive(target)
         return target != null
     }
@@ -235,6 +261,10 @@ class AccountManager(context: Context, private val jw: JwRepository) {
 
     private val webviewEntry = BoundAccount(WEBVIEW_ACCOUNT, "网页课表", isLocal = true)
 }
+
+internal fun selectBoundAcademicAccount(preferred: String?, accounts: List<BoundAccount>): String? =
+    accounts.firstOrNull { !it.isLocal && it.account == preferred }?.account
+        ?: accounts.firstOrNull { !it.isLocal }?.account
 
 internal data class ClassSelection(val active: String?, val last: String?)
 

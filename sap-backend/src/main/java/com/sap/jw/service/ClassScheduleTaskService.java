@@ -77,8 +77,7 @@ public class ClassScheduleTaskService {
                 task.waiting = true;
             }
         } catch (Exception error) {
-            schedules.recordTaskState(task.batchId, "FAILED", message(error));
-            complete(task);
+            fail(task, message(error));
         }
     }
 
@@ -91,8 +90,8 @@ public class ClassScheduleTaskService {
         if (!active.waiting) throw new BusinessException(409, "正在验证，请勿重复提交");
         if (code == null || code.isBlank()) throw new BusinessException("请输入短信验证码");
         Task task = active;
-        task.waiting = false;
         schedules.recordTaskState(task.batchId, "RUNNING", "正在验证短信验证码");
+        task.waiting = false;
         try { worker.execute(() -> {
             try {
                 var session = auth.continueWithMfa(entry.cas, code.trim());
@@ -106,8 +105,7 @@ public class ClassScheduleTaskService {
                         task.waiting = true;
                         schedules.recordTaskState(task.batchId, "PENDING", message(error));
                     } else {
-                        schedules.recordTaskState(task.batchId, "FAILED", message(error));
-                        complete(task);
+                        fail(task, message(error));
                     }
                 }
             }
@@ -149,8 +147,16 @@ public class ClassScheduleTaskService {
     @Scheduled(fixedDelay = 30000)
     public synchronized void expirePending() {
         if (active != null && active.waiting && pending.get(active.challengeId) == null) {
-            schedules.recordTaskState(active.batchId, "FAILED", "短信验证已超时，请重新发起采集");
-            active = null;
+            fail(active, "短信验证已超时，请重新发起采集");
+        }
+    }
+
+    private void fail(Task task, String message) {
+        try {
+            schedules.recordTaskState(task.batchId, "FAILED", message);
+        } finally {
+            // 日志数据库异常时也要释放采集槽，允许发起下一批任务。
+            complete(task);
         }
     }
 

@@ -511,13 +511,16 @@ internal fun ScheduleWeekHeader(
     settings: ScheduleSettings,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier.fillMaxWidth().height(settings.headerHeightDp.dp)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.width(settings.sidebarWidthDp.dp))
+        Box(Modifier.width(settings.sidebarWidthDp.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            leadingContent?.invoke()
+        }
         for (day in days) {
             val date = dates?.getOrNull(day - 1)
             val isToday = date != null && date == today

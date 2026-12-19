@@ -39,6 +39,12 @@ internal class ScheduleWeekState private constructor(
         if (manuallySelected) previousWeek.coerceIn(1, totalWeeks) else defaultWeek
 
     companion object {
+        fun fromTeachingWeek(startDate: LocalDate, totalWeeks: Int, currentWeek: Int) = ScheduleWeekState(
+            totalWeeks = totalWeeks,
+            startDate = startDate,
+            currentWeek = currentWeek.takeIf { it > 0 },
+        )
+
         fun from(
             semesterStartDate: String?,
             totalWeeks: Int,

@@ -2,6 +2,7 @@ package edu.csuft.sap.data.account
 
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,5 +42,11 @@ class MemberStateTest {
         assertTrue(MemberState.accessResolved)
         assertTrue(MemberState.isMember)
         assertTrue(MemberState.hasFullAppFeatures)
+    }
+
+    @Test
+    fun gradesRequireFullAccessAndASupportedScheduleMode() {
+        assertEquals(listOf(AppMode.JW, AppMode.QUICK), AppMode.entries.filter { supportsGradeTab(it, true) })
+        assertTrue(AppMode.entries.none { supportsGradeTab(it, false) })
     }
 }

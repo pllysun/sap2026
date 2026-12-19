@@ -17,6 +17,9 @@ FROM node:22-bookworm-slim AS frontend-build
 
 WORKDIR /build
 
+# 两个前端都从相邻的 shared 目录导入模块
+COPY shared/ ./shared/
+
 # 构建用户端
 COPY sap-user/package*.json ./sap-user/
 RUN cd sap-user && npm install --no-audit --no-fund

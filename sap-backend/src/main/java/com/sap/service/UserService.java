@@ -65,15 +65,16 @@ public class UserService {
         if (!leader && id.equals(StpUtil.getLoginIdAsLong()) && Integer.valueOf(0).equals(user.getStatus())) {
             throw new BusinessException(403, "不能禁用自己的账号");
         }
-        boolean recoveryChanged = !java.util.Objects.equals(existing.getQq(), user.getQq());
-        existing.setNickname(user.getNickname());
-        existing.setGender(user.getGender());
-        existing.setQq(user.getQq());
-        existing.setAvatar(user.getAvatar());
-        existing.setStatus(user.getStatus());
+        boolean recoveryChanged = user.getQq() != null && !java.util.Objects.equals(existing.getQq(), user.getQq());
+        // 与 MyBatis-Plus 的非空更新策略保持一致，避免只编辑昵称时清空缓存中的其他资料。
+        if (user.getNickname() != null) existing.setNickname(user.getNickname());
+        if (user.getGender() != null) existing.setGender(user.getGender());
+        if (user.getQq() != null) existing.setQq(user.getQq());
+        if (user.getAvatar() != null) existing.setAvatar(user.getAvatar());
+        if (user.getStatus() != null) existing.setStatus(user.getStatus());
+        existing.setUpdatedAt(java.time.LocalDateTime.now());
         userMapper.updateById(existing);
-        cacheService.updateUser(existing);
-        if (recoveryChanged || !Integer.valueOf(1).equals(existing.getStatus())) revokeAfterCommit(id);
+        refreshAfterCommit(existing, recoveryChanged || !Integer.valueOf(1).equals(existing.getStatus()));
     }
 
     @Transactional
@@ -132,17 +133,14 @@ public class UserService {
 
         user.setPassword(PasswordUtil.encode(newPassword));
         userMapper.updateById(user);
-        cacheService.updateUser(user);
-        revokeAfterCommit(user.getId());
+        refreshAfterCommit(user, true);
     }
 
-    private void revokeAfterCommit(Long id) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void afterCommit() { StpUtil.kickout(id); }
-                    });
-        } else StpUtil.kickout(id);
+    private void refreshAfterCommit(User user, boolean revoke) {
+        CacheService.afterUserCommit(() -> {
+            cacheService.updateUser(user);
+            if (revoke) StpUtil.kickout(user.getId());
+        });
     }
 
     public List<Integer> getUserRoles(Long userId) {

@@ -28,10 +28,21 @@ class ScheduleCapabilitiesTest {
         ConnectivityState.online = true
         MemberState.setAccess(listOf(4), 0)
 
-        assertEquals(listOf(AppMode.WEB, AppMode.CLASS, AppMode.QUICK), MemberState.availableModes)
+        assertEquals(listOf(AppMode.QUICK, AppMode.WEB, AppMode.CLASS), MemberState.availableModes)
         assertEquals(ModeRequestDecision.PORTAL_LOGIN,
             modeRequestDecision(AppMode.QUICK, MemberState.availableModes, academicConsent = false))
         assertEquals(AppMode.QUICK, resolveScheduleMode(false, AppMode.QUICK, member = false, level = 0))
         assertEquals(AppMode.QUICK, restoredScheduleMode("QUICK", null))
+    }
+
+    @Test fun signedInMembersSeeQuickScheduleFirstEvenWhenOffline() {
+        CurrentAccount.set("fixture-member")
+        MemberState.setAccess(listOf(3), 2)
+
+        ConnectivityState.online = true
+        assertEquals(listOf(AppMode.QUICK, AppMode.JW, AppMode.WEB, AppMode.CLASS), MemberState.availableModes)
+
+        ConnectivityState.online = false
+        assertEquals(listOf(AppMode.QUICK, AppMode.WEB, AppMode.CLASS), MemberState.availableModes)
     }
 }

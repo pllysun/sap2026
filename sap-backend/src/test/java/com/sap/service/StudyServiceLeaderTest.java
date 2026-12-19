@@ -17,7 +17,6 @@ import com.sap.mapper.TermMapper;
 import com.sap.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -143,7 +142,8 @@ class StudyServiceLeaderTest extends BaseUnitTest {
         User u = new User();
         u.setId(100L);
         when(cacheService.getUserByStudentId("S100")).thenReturn(u);
-        when(studyLeaderMapper.selectCount(any())).thenReturn(1L); // 已存在
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 1));
+        when(studyLeaderMapper.selectOne(any())).thenReturn(leader); // 已存在
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.addLeader(leader));
         assertEquals("该用户已是负责人", ex.getMessage());
@@ -158,7 +158,7 @@ class StudyServiceLeaderTest extends BaseUnitTest {
         User u = new User();
         u.setId(100L);
         when(cacheService.getUserByStudentId("S100")).thenReturn(u);
-        when(studyLeaderMapper.selectCount(any())).thenReturn(0L);
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 1));
 
         service.addLeader(leader);
 
@@ -179,22 +179,17 @@ class StudyServiceLeaderTest extends BaseUnitTest {
     void deleteLeader_reassignsOrphanedMembersToRemainingLeaders() {
         StudyLeader removed = leader(5L, 500L, "S500");
         when(studyLeaderMapper.selectById(5L)).thenReturn(removed);
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(1, 1));
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 1));
 
         // 该负责人当前周期有 1 个孤儿成员
         StudyMember orphan = member(99L, 5L);
-        when(studyMemberMapper.selectList(any()))
-                .thenReturn(List.of(orphan))   // 孤儿成员列表
-                .thenReturn(List.of());        // assignToLeastLoadedLeader 中查剩余负责人(此处返回 leader 列表用 selectList 另一桩)
-        // assignToLeastLoadedLeader 查负责人
+        when(studyMemberMapper.selectList(any())).thenReturn(List.of(orphan));
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of(leader(8L, 800L, "S800")));
-        when(studyMemberMapper.selectCount(any())).thenReturn(0L);
 
         service.deleteLeader(5L);
 
         verify(studyLeaderMapper).deleteById(5L);
-        // 孤儿成员先被置空 leaderId 再重新分配，至少 update 两次
-        verify(studyMemberMapper, atLeast(1)).updateById(orphan);
+        verify(studyMemberMapper).updateLeaders(List.of(orphan));
         // 重新分配到剩余负责人 id=8
         assertEquals(8L, orphan.getLeaderId());
     }
@@ -203,7 +198,7 @@ class StudyServiceLeaderTest extends BaseUnitTest {
     void deleteLeader_activityNull_onlyDeletesNoReassign() {
         StudyLeader removed = leader(5L, 500L, "S500");
         when(studyLeaderMapper.selectById(5L)).thenReturn(removed);
-        when(studyActivityMapper.selectById(1L)).thenReturn(null);
+        when(studyActivityMapper.lock(1L)).thenReturn(null);
 
         service.deleteLeader(5L);
 
@@ -215,12 +210,9 @@ class StudyServiceLeaderTest extends BaseUnitTest {
 
     @Test
     void restoreLeader_updatesDeletedFlagToZero() {
+        when(studyLeaderMapper.findDeleted(7L)).thenReturn(leader(7L, 500L, "S500"));
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1, 1));
         service.restoreLeader(7L);
-
-        ArgumentCaptor<StudyLeader> captor = ArgumentCaptor.forClass(StudyLeader.class);
-        verify(studyLeaderMapper).updateById(captor.capture());
-        StudyLeader updated = captor.getValue();
-        assertEquals(7L, updated.getId());
-        assertEquals(0, updated.getDeleted());
+        verify(studyLeaderMapper).restore(7L);
     }
 }

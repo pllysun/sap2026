@@ -2,7 +2,7 @@ package com.sap.jw.parser;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class CalendarParserTest {
 
@@ -34,5 +34,36 @@ class CalendarParserTest {
                 """;
 
         assertEquals("2025-09-01", new CalendarParser().parseSemesterStart(html, "2025-2026-1"));
+    }
+
+    private static final String TABLE = """
+            <table>
+              <tr><th>星期一</th><th>星期日</th></tr>
+              <tr><td>备注</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr>
+              <tr><td>第 2 週</td><td></td><td></td><td></td><td></td><td></td><td></td><td>09-20</td></tr>
+            </table>
+            """;
+
+    @Test
+    void detectsUnselectedTermAndRefusesMismatchedTerms() {
+        String page = "<select><option selected value='other'>学院</option>"
+                + "<option value='2026-2027-1'>秋季</option></select>" + TABLE;
+        var parser = new CalendarParser();
+        assertEquals("2026-09-07", parser.parseSemesterStart(page, null));
+        assertEquals("2026-09-07", parser.parseSemesterStart(page, " 2026-2027-1 "));
+        assertNull(parser.parseSemesterStart(page, "2025-2026-1"));
+    }
+
+    @Test
+    void acceptsLegacyTableAndRejectsInvalidDatesAndUnrelatedPages() {
+        var parser = new CalendarParser();
+        String fallback = TABLE.replace("星期一", "周一");
+        assertEquals("2026-09-07", parser.parseSemesterStart(fallback, "2026-2027-1"));
+        assertNull(parser.parseSemesterStart(TABLE, null));
+        assertNull(parser.parseSemesterStart(null, "2026-2027-1"));
+        assertNull(parser.parseSemesterStart(" ", "2026-2027-1"));
+        assertNull(parser.parseSemesterStart("<html>登录</html>", "2026-2027-1"));
+        assertNull(parser.parseSemesterStart(TABLE.replace("09-20", "02-31"), "2026-2027-1"));
+        assertNull(parser.parseSemesterStart(TABLE.replace("09-20", "无"), "2026-2027-1"));
     }
 }

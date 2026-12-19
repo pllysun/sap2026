@@ -65,7 +65,8 @@ public class OjInsightsService {
         page=Math.max(1,Math.min(100000,page));
         List<Map<String,Object>> queue=db.queryForList(TASK_COLUMNS+"WHERE s.status IN ('QUEUED','RUNNING') ORDER BY CASE WHEN s.status='RUNNING' THEN 0 ELSE 1 END,s.kind,s.id LIMIT 50");
         List<Map<String,Object>> logs=db.queryForList(TASK_COLUMNS+"ORDER BY s.id DESC LIMIT 20 OFFSET ?",(page-1)*20);
-        return Map.of("health",oj.health(),"queue",queue,"records",logs,"total",db.queryForObject("SELECT COUNT(*) FROM oj_submission",Long.class),"page",page,"capacity",oj.queueLimit(),"workers",oj.health().getOrDefault("capacity",0));
+        var health=oj.health();
+        return Map.of("health",health,"queue",queue,"records",logs,"total",db.queryForObject("SELECT COUNT(*) FROM oj_submission",Long.class),"page",page,"capacity",oj.queueLimit(),"workers",health.getOrDefault("capacity",0));
     }
     public Map<String,Object> monitorJob(Long id) {
         List<Map<String,Object>> rows=db.queryForList(TASK_COLUMNS+"WHERE s.id=?",id);

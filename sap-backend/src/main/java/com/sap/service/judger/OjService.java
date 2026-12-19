@@ -105,6 +105,7 @@ public class OjService {
         if (updates == null || updates.isEmpty() || updates.size()>5) fail("语言配置不能为空");
         Set<String> keys = new HashSet<>();
         for (OjLanguage update : updates) {
+            if (update == null || update.getLanguageKey() == null) fail("语言配置不完整");
             if (!keys.add(update.getLanguageKey())) fail("语言配置重复");
             OjLanguage old = languages.selectOne(new LambdaQueryWrapper<OjLanguage>().eq(OjLanguage::getLanguageKey,update.getLanguageKey()));
             if (old == null || update.getEnabled()==null || update.getTimeLimitMs()==null || update.getMemoryLimitMb()==null)
@@ -143,7 +144,6 @@ public class OjService {
         if(!admin)return catalog(keyword,difficulty,tag,source,mode,page,size);
         String signature=signature(); List<Map<String,Object>> result=new ArrayList<>();
         for (OjProblem p : orderedProblems()) {
-            if (!admin && !visible(p,signature)) continue;
             ProblemPack pack=read(p.getPackJson(),ProblemPack.class);
             if (keyword!=null && !keyword.isBlank() && !(p.getTitle()+" "+pack.getTags()+" "+pack.getSourcePlatform()).toLowerCase().contains(keyword.toLowerCase())) continue;
             if (difficulty!=null && !difficulty.isBlank() && !difficulty.equals(p.getDifficulty())) continue;
@@ -151,7 +151,8 @@ public class OjService {
             if (source!=null && !source.isBlank() && !source.equals(pack.getSourcePlatform())) continue;
             if (mode!=null && !mode.isBlank() && !pack.getModes().contains(mode)) continue;
             Map<String,Object> item=summary(p,pack);
-            if (admin) { item.put("validated",signature.equals(p.getValidationSignature())); item.put("testCount",pack.getCases().size()); }
+            item.put("validated",signature.equals(p.getValidationSignature()));
+            item.put("testCount",pack.getCases().size());
             result.add(item);
         }
         int start=(int)Math.min(result.size(),(long)(page-1)*size), end=Math.min(result.size(),start+size);

@@ -3,6 +3,7 @@ package edu.csuft.sap.data.schedule
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuickScheduleCalendarTest {
@@ -104,5 +105,34 @@ class QuickScheduleCalendarTest {
         assertFalse(missing.hasCalendar)
         assertFalse(missing.isManualStartDate)
         assertEquals(20, missing.totalWeeks)
+    }
+
+    @Test fun eachBrowsedWeekUsesItsOwnTermsStartAndTotalWeeks() {
+        val autumn = "2026-2027-1"
+        val spring = "2026-2027-2"
+        val personal = mapOf(
+            autumn to QuickTermSettings(totalWeeks = 18),
+            spring to QuickTermSettings(manualStartDate = "2027-03-01", totalWeeks = 16),
+        )
+        val today = LocalDate.parse("2026-12-02")
+        fun forMonday(monday: String) = QuickScheduleCalendar.resolve(
+            sharedCalendar, personal, null, PortalWeek(LocalDate.parse(monday)), today,
+        )
+
+        val lastAutumnWeek = forMonday("2026-12-28")
+        assertEquals(autumn, lastAutumnWeek.selectedTerm)
+        assertEquals(18, lastAutumnWeek.teachingWeek)
+        assertTrue(lastAutumnWeek.inTermRange)
+
+        val gap = forMonday("2027-02-22")
+        assertTrue(gap.hasCalendar)
+        assertFalse(gap.inTermRange)
+
+        val firstSpringWeek = forMonday("2027-03-01")
+        assertEquals(spring, firstSpringWeek.selectedTerm)
+        assertEquals(1, firstSpringWeek.teachingWeek)
+        assertEquals(16, firstSpringWeek.totalWeeks)
+        assertTrue(firstSpringWeek.inTermRange)
+        assertFalse(forMonday("2027-06-21").inTermRange)
     }
 }

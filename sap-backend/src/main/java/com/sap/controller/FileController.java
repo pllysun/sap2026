@@ -54,7 +54,8 @@ public class FileController {
     @OperationLog("批量上传文件")
     public Result<?> batchUpload(@RequestParam("files") MultipartFile[] files) {
         appAccessService.requireBasicAccess(StpUtil.getLoginIdAsLong());
-        if (files != null && files.length > 10) {
+        if (files == null) return Result.error(400, "请选择文件");
+        if (files.length > 10) {
             return Result.error("单次最多上传 10 个文件");
         }
         List<Map<String, String>> results = new ArrayList<>();
@@ -114,9 +115,9 @@ public class FileController {
             response.setStatus(403);
             return;
         }
+        java.net.HttpURLConnection conn = null;
         try {
-            java.net.URL fileUrl = uri.toURL();
-            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) fileUrl.openConnection();
+            conn = openConnection(uri);
             conn.setInstanceFollowRedirects(false); // 禁止跟随跳转，防止重定向绕过白名单
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(15000);
@@ -147,8 +148,10 @@ public class FileController {
                 }
             }
         } catch (Exception e) {
-            log.error("代理下载文件失败: url={}", url, e);
+            log.error("代理下载文件失败: host={}", host, e);
             response.setStatus(500);
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -218,18 +221,23 @@ public class FileController {
     }
 
     /** HEAD 请求取 COS 对象 Content-Length；失败返回 -1。仅在上传登记表未命中时兜底调用。 */
+    java.net.HttpURLConnection openConnection(java.net.URI uri) throws java.io.IOException {
+        return (java.net.HttpURLConnection) uri.toURL().openConnection();
+    }
+
     private long headContentLength(java.net.URI uri) {
+        java.net.HttpURLConnection conn = null;
         try {
-            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) uri.toURL().openConnection();
+            conn = openConnection(uri);
             conn.setRequestMethod("HEAD");
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
-            long len = conn.getContentLengthLong();
-            conn.disconnect();
-            return len;
+            return conn.getContentLengthLong();
         } catch (Exception e) {
             return -1;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 }

@@ -61,6 +61,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/ping",
                         // Possession of a 60-second, IP-bound, single-use authenticated ticket is checked by AppDownloadService.
                         "/api/app/download/file",
+                        "/api/jw/grade-share/receive",
+                        "/api/jw/grade-share/receive.js",
+                        "/api/jw/grade-share/info",
+                        "/api/jw/grade-share/download",
                         "/api/oj-nodes/*/heartbeat",
                         "/api/auth/login",
                         "/api/auth/admin/login",

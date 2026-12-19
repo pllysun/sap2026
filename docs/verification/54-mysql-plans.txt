@@ -1,0 +1,80 @@
+MySQL 9.7.0 | StudyMySqlIT | EXPLAIN FORMAT=TREE | 2026-12-11
+
+[SQL] personal scores 10: 5
+SELECT activity_id, COALESCE(MAX(CASE WHEN user_id = 10 THEN placing END), COUNT(*) + 1) AS placing, COUNT(*) AS participants FROM ( SELECT activity_id, member_user_id AS user_id, SUM(score) AS total_score, RANK() OVER (PARTITION BY activity_id ORDER BY SUM(score) DESC) AS placing, COUNT(*) OVER (PARTITION BY activity_id) AS participants FROM study_score WHERE activity_id IN ( 1 , 2 ) GROUP BY activity_id, member_user_id ) standings GROUP BY activity_id
+-> Table scan on <temporary>
+    -> Aggregate using temporary table
+        -> Table scan on standings  (cost=2.5..2.5 rows=0)
+            -> Materialize  (cost=0..0 rows=0)
+                -> Window aggregate with buffering: count(0) OVER (PARTITION BY study_score.activity_id )
+                    -> Sort: study_score.activity_id
+                        -> Table scan on <temporary>  (cost=2.5..2.5 rows=0)
+                            -> Temporary table  (cost=0..0 rows=0)
+                                -> Window aggregate: rank() OVER (PARTITION BY study_score.activity_id ORDER BY sum(study_score.score) desc )
+                                    -> Sort: study_score.activity_id, total_score DESC
+                                        -> Table scan on <temporary>
+                                            -> Aggregate using temporary table
+                                                -> Index range scan on study_score using uk_activity_week_member over (activity_id = 1) OR (activity_id = 2), with index condition: (study_score.activity_id in (1,2))  (cost=2.76 rows=5)
+
+[SQL] ranking: 1
+SELECT activity_id, member_user_id AS user_id, SUM(score) AS total_score, RANK() OVER (PARTITION BY activity_id ORDER BY SUM(score) DESC) AS placing, COUNT(*) OVER (PARTITION BY activity_id) AS participants FROM study_score WHERE activity_id = 2 GROUP BY activity_id, member_user_id ORDER BY total_score DESC, user_id ASC LIMIT 3 OFFSET 0
+-> Limit: 3 row(s)
+    -> Sort: total_score DESC, study_score.member_user_id
+        -> Table scan on <temporary>  (cost=2.5..2.5 rows=0)
+            -> Temporary table  (cost=0..0 rows=0)
+                -> Window aggregate with buffering: count(0) OVER (PARTITION BY study_score.activity_id )
+                    -> Sort: study_score.activity_id
+                        -> Table scan on <temporary>  (cost=2.5..2.5 rows=0)
+                            -> Temporary table  (cost=0..0 rows=0)
+                                -> Window aggregate: rank() OVER (PARTITION BY study_score.activity_id ORDER BY sum(study_score.score) desc )
+                                    -> Sort: study_score.activity_id, total_score DESC
+                                        -> Table scan on <temporary>
+                                            -> Aggregate using temporary table
+                                                -> Index lookup on study_score using uk_activity_week_member (activity_id = 2)  (cost=0.9 rows=4)
+
+[SQL] leader progress: 5
+SELECT h.oj_set_id FROM study_material h JOIN study_activity a ON a.id=h.activity_id AND a.deleted=0 WHERE h.activity_id=2 AND h.week=2 AND h.file_type=1 AND h.oj_set_id IS NOT NULL AND (h.publish_time IS NULL OR h.publish_time<='2026-12-11 19:05:20.262287') ORDER BY h.id DESC LIMIT 1
+-> Limit: 1 row(s)  (cost=0.283 rows=0.333)
+    -> Filter: ((h.file_type = 1) and (h.oj_set_id is not null) and ((h.publish_time is null) or (h.publish_time <= TIMESTAMP'2026-12-11 19:05:20.262287')))  (cost=0.283 rows=0.333)
+        -> Index lookup on h using idx_activity_week (activity_id = 2, week = 2) (reverse)  (cost=0.283 rows=1)
+
+[SQL] leader progress: 5
+SELECT j.user_id, i.id, j.mode, i.modes_json, j.status, COUNT(*) AS attempts FROM oj_submission j JOIN oj_problem_set_item i ON i.problem_set_id=j.problem_set_id AND i.id=j.problem_set_item_id AND i.active=TRUE AND i.revision=j.revision AND i.validation_signature=j.validation_signature WHERE j.problem_set_id=7 AND j.user_id IN (10, 12) AND j.kind='SUBMIT' AND j.accepted_at IS NOT NULL GROUP BY j.user_id, i.id, j.mode, i.modes_json, j.status
+-> Table scan on <temporary>
+    -> Aggregate using temporary table
+        -> Inner hash join (j.validation_signature = i.validation_signature), (j.revision = i.revision), (j.problem_set_item_id = i.id)  (cost=1.45 rows=0.107)
+            -> Filter: ((j.kind = 'SUBMIT') and (j.problem_set_id = 7) and (j.user_id in (10,12)) and (j.accepted_at is not null))  (cost=0.502 rows=1)
+                -> Table scan on j  (cost=0.502 rows=14)
+            -> Hash
+                -> Filter: (i.`active` = true)  (cost=0.65 rows=1.5)
+                    -> Index lookup on i using uk_oj_set_problem (problem_set_id = 7)  (cost=0.65 rows=3)
+
+[SQL] 100 members / 10 leaders: 4
+SELECT * FROM study_activity WHERE id = 3 AND deleted = 0 FOR UPDATE
+-> Rows fetched before execution  (cost=0..0 rows=1)
+
+[SQL] 100 members / 10 leaders: 4
+SELECT id,user_id,leader_id FROM study_member WHERE deleted=0 AND (activity_id = 3 AND week = 2) ORDER BY id ASC FOR UPDATE
+-> Filter: ((study_member.`week` = 2) and (study_member.deleted = 0))  (cost=0.852 rows=1.02)
+    -> Index lookup on study_member using idx_activity_id (activity_id = 3)  (cost=0.852 rows=102)
+
+[SQL] 100 members / 10 leaders: 4
+SELECT id,activity_id,user_id,student_id,deleted,created_at FROM study_leader WHERE deleted=0 AND (activity_id = 3) FOR UPDATE
+-> Filter: (study_leader.deleted = 0)  (cost=0.6 rows=1)
+    -> Index lookup on study_leader using idx_activity_id (activity_id = 3)  (cost=0.6 rows=10)
+
+[SQL] 100 activities: 2
+SELECT id,grade,seq_num,current_week,active_week,title,status,created_at,deleted FROM study_activity WHERE deleted=0 ORDER BY grade DESC,seq_num DESC
+-> Sort: study_activity.grade DESC, study_activity.seq_num DESC  (cost=10.2 rows=100)
+    -> Filter: (study_activity.deleted = 0)  (cost=10.2 rows=100)
+        -> Table scan on study_activity  (cost=10.2 rows=100)
+
+[SQL] 100 activities: 2
+SELECT m.activity_id, COUNT(*) AS member_count FROM study_member m JOIN study_activity a ON m.activity_id = a.id AND m.week = a.current_week WHERE m.deleted = 0 AND a.deleted = 0 GROUP BY m.activity_id
+-> Table scan on <temporary>
+    -> Aggregate using temporary table
+        -> Nested loop inner join  (cost=116 rows=4.28)
+            -> Filter: (m.deleted = 0)  (cost=85.8 rows=85.5)
+                -> Table scan on m  (cost=85.8 rows=855)
+            -> Filter: ((a.current_week = m.`week`) and (a.deleted = 0))  (cost=0.25 rows=0.05)
+                -> Single-row index lookup on a using PRIMARY (id = m.activity_id)  (cost=0.25 rows=1)

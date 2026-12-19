@@ -1,6 +1,7 @@
 package com.sap.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDateTime;
@@ -35,6 +36,12 @@ public class StudyScore {
     /** 评分负责人ID */
     @jakarta.persistence.Column(name = "leader_user_id", nullable = false, columnDefinition = "BIGINT COMMENT '评分负责人ID'")
     private Long leaderUserId;
+
+    /** 首次评分时负责人看到的提交 ID，空表示当时尚未提交。 */
+    @Transient
+    @TableField(exist = false)
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private Long expectedSubmissionId;
 
     /** 分数 1-10 */
     @jakarta.persistence.Column(name = "score", nullable = false, columnDefinition = "INT COMMENT '分数 1-10'")

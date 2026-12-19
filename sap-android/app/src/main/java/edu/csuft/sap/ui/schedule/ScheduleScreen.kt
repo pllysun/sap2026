@@ -1,5 +1,8 @@
 package edu.csuft.sap.ui.schedule
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +29,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -104,6 +109,7 @@ fun ScheduleScreen(
     ScheduleUsageEffect(state, enabled = route != Route.WebImport)
 
     val s = state.settings
+    val hasSchedule = state.activeProfileId != null
     val periodCount = remember(s.dailyPeriods, state.display) { s.displayPeriodCount(state.display) }
     val days = remember(s.showWeekend, s.weekStartSunday) { s.displayDays() }
     val totalWeeks = s.totalWeeks.coerceAtLeast(1)
@@ -119,10 +125,12 @@ fun ScheduleScreen(
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             val shareCtx = LocalContext.current
-            TopBar(
-                weekTitle = if (state.loading) "课表" else "第 $visibleWeek 周",
+            ScheduleTopBar(
+                canPickWeek = true,
+                canShare = true,
+                title = if (!hasSchedule && (state.loading || state.scanning)) "课表" else "第 $visibleWeek 周",
                 onSettings = { route = Route.Settings },
-                onWeekTitle = { showWeekPicker = true },
+                onWeekTitleClick = { showWeekPicker = true },
                 onShare = {
                     val wk = visibleWeek
                     val weekCourses = state.display.filter { it.occursInWeek(wk) }
@@ -139,11 +147,11 @@ fun ScheduleScreen(
                 },
             )
             ScheduleWeekHeader(days, WeekUtil.datesOfWeek(s.semesterStartDate, visibleWeek), s)
+            if (state.scanning && hasSchedule) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f)) {
                 when {
-                    // 扫描期间（含「重新扫描」）始终盖住旧数据显示动画，拿到新数据后才覆盖呈现
-                    state.scanning -> RescanLoading()
-                    state.loading && state.display.isEmpty() -> LoadingBox()
+                    state.scanning && !hasSchedule -> RescanLoading()
+                    state.loading && !hasSchedule && state.display.isEmpty() -> LoadingBox()
                     state.isClassSource && state.activeProfileId == null ->
                         ClassSchedulePickerHint { route = Route.ClassPicker }
                     state.isLocalSource && state.display.isEmpty() ->
@@ -369,33 +377,51 @@ private fun DisplayCourse.toCustom(): CustomCourse? =
     ) }
 
 @Composable
-private fun TopBar(
-    weekTitle: String,
-    onSettings: () -> Unit,
-    onWeekTitle: () -> Unit,
+internal fun ScheduleTopBar(
+    title: String,
+    canPickWeek: Boolean,
+    canShare: Boolean,
     onShare: () -> Unit,
+    onWeekTitleClick: (() -> Unit)?,
+    onSettings: () -> Unit,
 ) {
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 左：分享课表
-        IconButton(onClick = onShare) {
-            Icon(AppIcons.Share, "分享课表", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        IconButton(
+            onClick = onShare,
+            enabled = canShare,
+            colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
+        ) {
+            Icon(AppIcons.Share, "分享课表")
         }
-        // 中：周次（点开选周），居中
         Row(
-            Modifier.weight(1f).clickable { onWeekTitle() },
+            Modifier.weight(1f).heightIn(min = 48.dp).then(
+                if (onWeekTitleClick != null) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = if (canPickWeek) "选择教学周" else "回到本周",
+                        onClick = onWeekTitleClick,
+                    )
+                } else Modifier,
+            ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(weekTitle, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Icon(AppIcons.DropDown, "选择周", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                title,
+                modifier = Modifier.weight(1f, fill = false),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            )
+            if (canPickWeek) Icon(AppIcons.DropDown, "选择周", tint = iconColor)
         }
-        // 右：设置（切换课表 / 切换账号 / 显示设置 都在里面）
         IconButton(onClick = onSettings) {
-            Icon(AppIcons.Settings, "课表设置", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(AppIcons.Settings, "课表设置", tint = iconColor)
         }
     }
 }
@@ -410,9 +436,11 @@ private fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 @Composable
 internal fun WeekPickerDialog(
     state: ScheduleWeekState,
-    selected: Int,
+    selected: Int?,
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
+    shortcutLabel: String = state.shortcutLabel,
+    onShortcut: () -> Unit = { onPick(state.defaultWeek) },
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -488,7 +516,7 @@ internal fun WeekPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onPick(state.defaultWeek) }) { Text(state.shortcutLabel) }
+            TextButton(onClick = onShortcut) { Text(shortcutLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
@@ -510,7 +538,7 @@ private fun LegendItem(color: androidx.compose.ui.graphics.Color, label: String,
     }
 }
 
-/** 重新扫描/初次扫描时的加载动画：旋转的刷新图标 + 文案，盖住旧数据直到新课表就绪。 */
+/** 没有可显示的课表时，等待当前学期数据。 */
 @Composable
 private fun RescanLoading() {
     Column(
@@ -520,16 +548,10 @@ private fun RescanLoading() {
     ) {
         SyncIcon(running = true, modifier = Modifier.size(42.dp))
         Text(
-            "正在重新获取各学期课表…",
+            "正在获取当前学期课表…",
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 18.dp),
-        )
-        Text(
-            "完成后将自动覆盖更新，请稍候",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
         )
     }
 }

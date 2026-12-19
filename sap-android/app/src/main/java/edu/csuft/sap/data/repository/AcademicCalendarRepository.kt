@@ -20,11 +20,13 @@ class AcademicCalendarRepository(
 ) {
     private val prefs = context.getSharedPreferences("academic_calendar", Context.MODE_PRIVATE)
     private val gson = Gson()
+    // 直接提供类型参数，避免 R8 移除匿名 TypeToken 子类上的泛型签名。
+    private val dateMapType = TypeToken.getParameterized(Map::class.java, String::class.java, String::class.java).type
     private val lock = Mutex()
     private var lastCheck = 0L
 
     fun cached(): Map<String, String> = runCatching {
-        gson.fromJson<Map<String, String>>(prefs.getString("dates", "{}"), object : TypeToken<Map<String, String>>() {}.type)
+        gson.fromJson<Map<String, String>>(prefs.getString("dates", "{}"), dateMapType)
     }.getOrNull().orEmpty()
 
     suspend fun dates(): Map<String, String> = lock.withLock {

@@ -19,7 +19,7 @@ import edu.csuft.sap.data.remote.dto.FeedbackCommentCreateRequest
 import edu.csuft.sap.data.remote.dto.FeedbackIssueCreateRequest
 import edu.csuft.sap.data.remote.dto.FeedbackIssueDto
 import edu.csuft.sap.data.remote.dto.FeedbackPageDto
-import edu.csuft.sap.data.remote.dto.GradeDto
+import edu.csuft.sap.data.remote.dto.GradeResponse
 import edu.csuft.sap.data.remote.dto.JwAccountDto
 import edu.csuft.sap.data.remote.dto.JwAccountRemarkRequest
 import edu.csuft.sap.data.remote.dto.JwStatus
@@ -34,10 +34,13 @@ import edu.csuft.sap.data.remote.dto.TermDto
 import edu.csuft.sap.data.remote.dto.UpdateProfileRequest
 import edu.csuft.sap.data.remote.dto.UploadResult
 import edu.csuft.sap.data.remote.dto.UserDto
+import edu.csuft.sap.data.remote.dto.GradeShareDto
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -133,7 +136,30 @@ interface ApiService {
     suspend fun terms(@Query("account") account: String?): ApiResult<List<TermDto>>
 
     @GET("api/jw/grades")
-    suspend fun grades(@Query("account") account: String?): ApiResult<List<GradeDto>>
+    suspend fun grades(@Query("account") account: String?): GradeResponse
+
+    @POST("api/jw/grade-shares")
+    suspend fun createGradeShare(
+        @Header("sap-token") token: String,
+        @Query("account") account: String,
+        @Query("format") format: String,
+        @Query("filename") filename: String,
+        @Query("scope") scope: String,
+        @Body content: RequestBody,
+    ): ApiResult<GradeShareDto>
+
+    @GET("api/jw/grade-shares")
+    suspend fun gradeShares(
+        @Header("sap-token") token: String,
+        @Query("account") account: String,
+    ): ApiResult<List<GradeShareDto>>
+
+    @DELETE("api/jw/grade-shares/{id}")
+    suspend fun deleteGradeShare(
+        @Header("sap-token") token: String,
+        @Path("id") id: String,
+        @Query("account") account: String,
+    ): ApiResult<Unit>
 
     @GET("api/jw/exams")
     suspend fun exams(

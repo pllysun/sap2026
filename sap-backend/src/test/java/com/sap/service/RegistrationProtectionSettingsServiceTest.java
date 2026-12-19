@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** 使用真实 H2、MyBatis 和事务验证持久化、回滚、并发保存与动态生效。 */
 class RegistrationProtectionSettingsServiceTest {
@@ -80,6 +81,84 @@ class RegistrationProtectionSettingsServiceTest {
     private RegistrationProtectionSettingsService.View save(RegistrationProtectionConfig config) {
         var update = new RegistrationProtectionSettingsService.Update(service.reload().revision(), config);
         return tx.execute(status -> service.save(update));
+    }
+
+    @Test
+    void incompleteUpdateDoesNotAdvanceRevisionAndDirectSaveRefreshesCachedPolicy() {
+        var original = service.reload();
+        assertEquals(400, assertThrows(BusinessException.class, () -> service.save(null)).getCode());
+        assertEquals(400, assertThrows(BusinessException.class, () ->
+                service.save(new RegistrationProtectionSettingsService.Update(original.revision(), null))).getCode());
+        assertEquals(400, assertThrows(BusinessException.class, () ->
+                service.save(new RegistrationProtectionSettingsService.Update(null, original.config()))).getCode());
+        assertEquals(original, service.reload());
+        var updated = change("quotas", "ipHourlyLimit", 11);
+        var view = service.save(new RegistrationProtectionSettingsService.Update(original.revision(), updated));
+        assertNotEquals(original.revision(), view.revision());
+        assertEquals(updated, service.current());
+    }
+
+    @Test
+    void concurrentInitializerCanAdoptCommittedDefaultsButCannotHideFailedInserts() {
+        var duplicate = new org.springframework.dao.DuplicateKeyException("concurrent insert");
+        var concurrent = mock(SettingMapper.class);
+        var existing = new com.sap.entity.Setting();
+        when(concurrent.selectOne(any())).thenReturn(null, existing);
+        when(concurrent.insert(any(com.sap.entity.Setting.class))).thenThrow(duplicate);
+        when(concurrent.selectList(any())).thenReturn(mapper.selectList(null));
+        var winner = new RegistrationProtectionSettingsService(concurrent, json, validators.getValidator());
+        winner.initialize();
+        assertEquals(service.reload(), winner.reload());
+
+        when(concurrent.selectOne(any())).thenReturn(null);
+        var missing = new RegistrationProtectionSettingsService(concurrent, json, validators.getValidator());
+        assertSame(duplicate, assertThrows(org.springframework.dao.DuplicateKeyException.class, missing::initialize));
+    }
+
+    @Test
+    void failedSerializationCannotReplaceExistingSettings() throws Exception {
+        var original = service.reload();
+        var broken = mock(ObjectMapper.class);
+        var attempt = new RegistrationProtectionSettingsService(mapper, broken, validators.getValidator());
+        var update = new RegistrationProtectionSettingsService.Update(original.revision(), original.config());
+        when(broken.writeValueAsString(any())).thenReturn("x".repeat(501));
+        assertEquals(400, assertThrows(BusinessException.class, () -> attempt.save(update)).getCode());
+        when(broken.writeValueAsString(any()))
+                .thenThrow(new com.fasterxml.jackson.core.JsonProcessingException("cannot encode") {});
+        assertThrows(IllegalStateException.class, () -> attempt.save(update));
+        assertEquals(original, service.reload());
+    }
+
+    @Test
+    void missingSettingRollsBackEarlierItemsAndPreventsStartupWithIncompletePolicy() {
+        var original = service.reload();
+        var change = change("quotas", "ipHourlyLimit", 9);
+        String prefix = RegistrationProtectionSettingsService.PREFIX;
+        var stored = db.queryForObject("SELECT setting_value FROM sys_setting WHERE setting_key=?",
+                String.class, prefix + "quotas");
+        db.update("DELETE FROM sys_setting WHERE setting_key=?", prefix + "requests");
+        var update = new RegistrationProtectionSettingsService.Update(original.revision(), change);
+        assertEquals(409, assertThrows(BusinessException.class, () -> tx.execute(status -> service.save(update))).getCode());
+        assertEquals(stored, db.queryForObject("SELECT setting_value FROM sys_setting WHERE setting_key=?",
+                String.class, prefix + "quotas"));
+        var starting = new RegistrationProtectionSettingsService(mapper, json, validators.getValidator());
+        assertEquals(503, assertThrows(BusinessException.class, starting::current).getCode());
+        assertThrows(IllegalStateException.class, starting::reload);
+    }
+
+    @Test
+    void concurrentUpdateCannotSilentlyDiscardPolicyOrRevisionChanges() {
+        var original = service.reload();
+        var update = new RegistrationProtectionSettingsService.Update(original.revision(), original.config());
+        for (String missing : List.of("quotas", "revision")) {
+            var conflict = mock(SettingMapper.class, org.mockito.AdditionalAnswers.delegatesTo(mapper));
+            doReturn(0).when(conflict).updateById(argThat((com.sap.entity.Setting row) ->
+                    row.getSettingKey().equals(RegistrationProtectionSettingsService.PREFIX + missing)));
+            var attempt = new RegistrationProtectionSettingsService(conflict, json, validators.getValidator());
+            assertEquals(409, assertThrows(BusinessException.class, () ->
+                    tx.execute(status -> attempt.save(update))).getCode());
+            assertEquals(original, service.reload());
+        }
     }
 
     @Test

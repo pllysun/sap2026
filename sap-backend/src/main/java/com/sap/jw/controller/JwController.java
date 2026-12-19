@@ -16,11 +16,12 @@ import com.sap.jw.dto.JwRemarkDTO;
 import com.sap.jw.service.JwCredentialService;
 import com.sap.jw.service.JwEvaluationService;
 import com.sap.jw.service.JwExamService;
-import com.sap.jw.service.JwGradeService;
+import com.sap.jw.service.JwGradeRefreshService;
 import com.sap.jw.service.JwQualitySessionManager;
 import com.sap.jw.service.JwScheduleService;
 import com.sap.jw.service.JwSessionManager;
 import com.sap.jw.service.PendingLoginManager;
+import com.sap.jw.vo.GradeVO;
 import com.sap.service.AppAccessService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 教务相关接口。全部需会员登录（Sa-Token 拦截 /api/**）。
@@ -53,7 +55,7 @@ public class JwController {
     @Autowired
     private JwScheduleService scheduleService;
     @Autowired
-    private JwGradeService gradeService;
+    private JwGradeRefreshService gradeRefreshService;
     @Autowired
     private JwExamService examService;
     @Autowired
@@ -97,13 +99,22 @@ public class JwController {
         long userId = fullAccessUserId();
         PendingLoginManager.Entry e = pendingManager.get(dto.getChallengeId());
         if (e == null || e.userId == null || e.userId != userId) {
-            throw new BusinessException("二次验证会话已过期，请重新绑定");
+            throw mfaExpired();
         }
-        JwHttpSession s = authClient.continueWithMfa(e.cas, dto.getCode());
-        saveBinding(e.userId, e.account, e.rawPassword);
-        sessionManager.cache(e.userId, e.account, s);
-        qualitySessionManager.invalidate(e.userId, e.account);
-        pendingManager.remove(dto.getChallengeId());
+        synchronized (e) {
+            if (pendingManager.get(dto.getChallengeId()) != e) {
+                throw mfaExpired();
+            }
+            requireActiveReauthenticationBinding(e);
+            JwHttpSession s = authClient.continueWithMfa(e.cas, dto.getCode());
+            synchronized (bindLock(userId)) {
+                requireActiveReauthenticationBinding(e);
+                if (e.reauthenticationBindingId == null) saveBinding(e.userId, e.account, e.rawPassword);
+                sessionManager.cache(e.userId, e.account, s);
+                qualitySessionManager.invalidate(e.userId, e.account);
+                pendingManager.remove(dto.getChallengeId());
+            }
+        }
         return Result.ok(Map.of("needMfa", false));
     }
 
@@ -114,8 +125,9 @@ public class JwController {
         long userId = fullAccessUserId();
         PendingLoginManager.Entry e = pendingManager.get(dto.getChallengeId());
         if (e == null || e.userId == null || e.userId != userId) {
-            throw new BusinessException("二次验证会话已过期，请重新绑定");
+            throw mfaExpired();
         }
+        requireActiveReauthenticationBinding(e);
         authClient.sendSms(e.cas);
         return Result.ok(Map.of("needMfa", true));
     }
@@ -134,7 +146,7 @@ public class JwController {
     public Result<?> bindCaptcha(@Valid @RequestBody JwCaptchaDTO dto) {
         long userId = fullAccessUserId();
         PendingLoginManager.Entry e = pendingManager.get(dto.getChallengeId());
-        if (e == null || e.userId == null || e.userId != userId) {
+        if (e == null || e.userId == null || e.userId != userId || e.reauthenticationBindingId != null) {
             throw new BusinessException("验证码会话已过期，请重新绑定");
         }
         try {
@@ -162,9 +174,11 @@ public class JwController {
     @OperationLog("解绑教务账号")
     public Result<?> unbind(@RequestParam String account) {
         long userId = fullAccessUserId();
-        credentialService.unbind(userId, account);
-        sessionManager.invalidate(userId, account);
-        qualitySessionManager.invalidate(userId, account);
+        synchronized (bindLock(userId)) {
+            credentialService.unbind(userId, account);
+            sessionManager.invalidate(userId, account.trim());
+            qualitySessionManager.invalidate(userId, account.trim());
+        }
         return Result.ok("已解绑");
     }
 
@@ -223,7 +237,24 @@ public class JwController {
     @GetMapping("/grades")
     public Result<?> grades(@RequestParam(required = false) String account) {
         long userId = fullAccessUserId();
-        return Result.ok(gradeService.getGrades(userId, resolve(userId, account)));
+        var refresh = gradeRefreshService.refresh(userId, resolve(userId, account));
+        appAccessService.requireFullAccess(userId);
+        return new GradeResult(refresh);
+    }
+
+    private static final class GradeResult extends Result<List<GradeVO>> {
+        private final String refreshedAt;
+
+        private GradeResult(JwGradeRefreshService.Refresh refresh) {
+            setCode(200);
+            setMessage("success");
+            setData(refresh.grades());
+            refreshedAt = refresh.refreshedAt().toString();
+        }
+
+        public String getRefreshedAt() {
+            return refreshedAt;
+        }
     }
 
     /** 考试安排（term 为空取默认学期） */
@@ -286,11 +317,27 @@ public class JwController {
     }
 
     private void saveBinding(long userId, String account, String rawPassword) {
-        Object lock = bindLocks[(Long.hashCode(userId) & 0x7fffffff) % bindLocks.length];
-        synchronized (lock) {
+        synchronized (bindLock(userId)) {
             requireBindSlot(userId, account);
             credentialService.save(userId, account, rawPassword);
         }
+    }
+
+    private Object bindLock(long userId) {
+        return bindLocks[(Long.hashCode(userId) & 0x7fffffff) % bindLocks.length];
+    }
+
+    private void requireActiveReauthenticationBinding(PendingLoginManager.Entry entry) {
+        if (entry.reauthenticationBindingId == null) return;
+        var binding = credentialService.get(entry.userId, entry.account);
+        if (binding == null || !Objects.equals(binding.getStatus(), 1)
+                || !entry.reauthenticationBindingId.equals(binding.getId())) {
+            throw new BusinessException(403, "教务账号绑定已失效，请重新绑定");
+        }
+    }
+
+    private static BusinessException mfaExpired() {
+        return new BusinessException(410, "二次验证会话已过期，请重新发起操作");
     }
 
     /** account 省略时回退到默认学号；无任何绑定则抛业务异常。 */

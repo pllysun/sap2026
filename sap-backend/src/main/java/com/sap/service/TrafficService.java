@@ -2,7 +2,6 @@ package com.sap.service;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.sap.common.BusinessException;
-import com.sap.entity.CosTraffic;
 import com.sap.entity.FileObject;
 import com.sap.entity.User;
 import com.sap.mapper.ApiRequestStatMapper;
@@ -14,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /**
  * 流量/请求埋点采集服务。
@@ -43,12 +43,6 @@ public class TrafficService {
     @org.springframework.beans.factory.annotation.Value("${file.upload.daily-quota-count:200}")
     private int dailyQuotaCount;
 
-    private static long toLong(Object o) {
-        if (o instanceof Number n) return n.longValue();
-        if (o == null) return 0L;
-        try { return Long.parseLong(o.toString()); } catch (Exception e) { return 0L; }
-    }
-
     /**
      * 上传前配额校验：超过单用户当日上传字节/次数上限则抛 BusinessException 拒绝，防 COS 存储/带宽盗刷。
      * 配额表查询异常时放行（埋点表问题不应阻断正常业务）。
@@ -60,16 +54,16 @@ public class TrafficService {
         long bytes;
         long cnt;
         try {
-            java.util.Map<String, Object> used = cosTrafficMapper.userDailyUpload(LocalDate.now(), uid);
-            bytes = used != null ? toLong(used.get("bytes")) : 0L;
-            cnt = used != null ? toLong(used.get("cnt")) : 0L;
+            Map<String, Object> used = cosTrafficMapper.userDailyUpload(LocalDate.now(), uid);
+            bytes = StatRow.toLong(StatRow.ci(used, "bytes"));
+            cnt = StatRow.toLong(StatRow.ci(used, "cnt"));
         } catch (Exception ignore) {
             return; // 配额查询失败不阻断
         }
-        if (cnt + 1 > dailyQuotaCount) {
+        if (cnt >= dailyQuotaCount) {
             throw new BusinessException("今日上传次数已达上限(" + dailyQuotaCount + ")，请明日再试");
         }
-        if (bytes + Math.max(0, incomingSize) > dailyQuotaBytes) {
+        if (bytes > dailyQuotaBytes || Math.max(0, incomingSize) > dailyQuotaBytes - bytes) {
             throw new BusinessException("今日上传流量已达上限(" + (dailyQuotaBytes / 1024 / 1024) + "MB)，请明日再试");
         }
     }
@@ -141,8 +135,8 @@ public class TrafficService {
 
     /** 接口请求计数：当前用户对该接口 +1。 */
     public void recordApiRequest(String endpoint, String httpMethod) {
-        if (exclusions.excludes(endpoint,httpMethod)) return;
         try {
+            if (exclusions.excludes(endpoint, httpMethod)) return;
             Object[] cu = currentUser();
             apiRequestStatMapper.upsert(LocalDate.now(), (Long) cu[0], (String) cu[1], endpoint, httpMethod);
         } catch (Exception ignore) {}

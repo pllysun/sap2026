@@ -8,7 +8,7 @@ export default defineConfig({
     port: 3001,
     proxy: {
       '/api': {
-        target: 'http://localhost:8081',
+        target: process.env.SAP_DEV_API_TARGET || 'http://localhost:8081',
         changeOrigin: true
       },
       '/mcp': {

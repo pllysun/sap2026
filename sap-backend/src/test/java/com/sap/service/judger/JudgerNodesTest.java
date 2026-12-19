@@ -8,6 +8,7 @@ import com.sap.mapper.judger.OjNodeMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
+import java.nio.file.attribute.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,7 +47,31 @@ class JudgerNodesTest {
     @Test void configuredAndPlatformLimitsOverrideInflatedReports(){OjNode n=node(1,2);report(n,999,0,"RUNNING",config.getRuntimeId());assertEquals(2,pool.freeSlots());node(2,32);node(3,32);assertEquals(32,pool.overview().get("capacity"));assertEquals(32,pool.freeSlots());}
     @Test void stopDisablesSchedulingEvenIfAgentIsDisconnected(){OjNode n=node(1,1);when(transport.request(eq(n),eq("POST"),eq("/stop"),any(),anyInt(),isNull())).thenThrow(new NodeUnavailableException());assertThrows(BusinessException.class,()->pool.control(1L,"stop"));assertFalse(n.getEnabled());assertEquals(0,pool.freeSlots());verify(mapper).updateById(n);}
     @Test void rejectsUnsafeEndpoints(){for(String endpoint:List.of("http://127.0.0.1:5051","http://169.254.169.254","http://8.8.8.8","file:///etc/passwd","https://user:pass@10.0.0.1","http://10.0.0.1/run"))assertThrows(BusinessException.class,()->JudgerNodes.validateEndpoint(endpoint));assertDoesNotThrow(()->JudgerNodes.validateEndpoint("http://10.0.0.2:5051"));}
-    @Test void tokensSurviveServiceRestartAndAreEncrypted(@TempDir Path directory)throws Exception{JudgerProperties cfg=new JudgerProperties();cfg.setNodeKeyFile(directory.resolve("key").toString());JudgerNodeSecrets first=new JudgerNodeSecrets(cfg);String token="a".repeat(48);String cipher=first.encrypt(token);assertNotEquals(token,cipher);OjNode n=new OjNode();n.setBuiltin(false);n.setTokenCipher(cipher);assertEquals(token,new JudgerNodeSecrets(cfg).token(n));assertEquals("rw-------",java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(Path.of(cfg.getNodeKeyFile()))));}
+    @Test void tokensSurviveServiceRestartAndAreEncrypted(@TempDir Path directory) throws Exception {
+        JudgerProperties cfg = new JudgerProperties();
+        Path key = directory.resolve("key");
+        cfg.setNodeKeyFile(key.toString());
+        JudgerNodeSecrets first = new JudgerNodeSecrets(cfg);
+        String token = "a".repeat(48);
+        String cipher = first.encrypt(token);
+        assertNotEquals(token, cipher);
+        OjNode n = new OjNode();
+        n.setBuiltin(false);
+        n.setTokenCipher(cipher);
+        assertEquals(token, new JudgerNodeSecrets(cfg).token(n));
+        if (Files.getFileAttributeView(key, PosixFileAttributeView.class) != null) {
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(key)));
+        } else {
+            var permissions = Files.getFileAttributeView(key, AclFileAttributeView.class).getAcl();
+            assertEquals(1, permissions.size());
+            assertEquals(AclEntryType.ALLOW, permissions.getFirst().type());
+            assertEquals(key.getFileSystem().getUserPrincipalLookupService()
+                    .lookupPrincipalByName(System.getProperty("user.name")), permissions.getFirst().principal());
+        }
+        Files.writeString(key, "truncated");
+        assertEquals(503, assertThrows(BusinessException.class, () -> first.token(n)).getCode());
+        assertEquals("truncated", Files.readString(key), "损坏时不能生成新密钥覆盖原文件");
+    }
     @Test void resourceFieldsRemainScalarsThroughApplicationJsonConverter() throws Exception {
         OjNode n=node(1,1);var report=json.createObjectNode().put("protocol",1).put("runtimeId",config.getRuntimeId())
             .put("state","RUNNING").put("capacity",1).put("freeSlots",1).put("cpuPercent",12.5).put("memoryMb",640).put("error","");

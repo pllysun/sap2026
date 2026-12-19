@@ -58,11 +58,14 @@ internal class QuickScheduleViewModel(
     private val dateView = QuickScheduleDateView(store, weeks, viewModelScope, now, isOnline, isCurrentOwner)
 
     val state = weeks.state
+    val syncRevision = weeks.syncRevision
     val calendarState = dateView.state
 
     fun onForeground(owner: String) = weeks.onForeground(owner)
 
     fun show(owner: String, week: PortalWeek) = weeks.show(owner, week)
+
+    fun previewWeek(visible: QuickScheduleWeeks.State, week: PortalWeek) = weeks.previewWeek(visible, week)
 
     fun shiftWeek(owner: String, deltaWeeks: Long) {
         val current = state.value.takeIf { it.owner == owner }?.week ?: PortalWeek.onDate(state.value.today)
@@ -87,14 +90,27 @@ internal class QuickScheduleViewModel(
 
     fun removeIdentity(owner: String, identity: String) = weeks.removeIdentity(owner, identity)
 
-    fun editCourse(owner: String, target: PortalCourse, edit: PortalCourseEdit) =
-        weeks.editCourse(owner, target, edit)
+    fun editCourse(
+        owner: String,
+        target: PortalCourse,
+        edit: PortalCourseEdit,
+        week: PortalWeek = state.value.week,
+        identity: String? = state.value.identity,
+    ) = weeks.editCourse(owner, target, edit, week, identity)
 
-    fun hideCourse(owner: String, target: PortalCourse) =
-        weeks.hideCourse(owner, target)
+    fun hideCourse(
+        owner: String,
+        target: PortalCourse,
+        week: PortalWeek = state.value.week,
+        identity: String? = state.value.identity,
+    ) = weeks.hideCourse(owner, target, week, identity)
 
-    fun restoreCourse(owner: String, target: PortalCourse) =
-        weeks.restoreCourse(owner, target)
+    fun restoreCourse(
+        owner: String,
+        target: PortalCourse,
+        week: PortalWeek = state.value.week,
+        identity: String? = state.value.identity,
+    ) = weeks.restoreCourse(owner, target, week, identity)
 
     fun restoreWeek(owner: String) =
         weeks.restoreWeek(owner)

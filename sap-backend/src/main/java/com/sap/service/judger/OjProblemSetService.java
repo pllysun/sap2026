@@ -56,17 +56,30 @@ public class OjProblemSetService {
     private OjProblemSetItem item(Long set,Long id){var i=items.selectById(id);if(i==null||!Objects.equals(i.getProblemSetId(),set))throw new BusinessException(404,"题单题目不存在");return i;}
     private OjProblemSetParticipant participant(Long set,Long uid){return participants.selectOne(new LambdaQueryWrapper<OjProblemSetParticipant>().eq(OjProblemSetParticipant::getProblemSetId,set).eq(OjProblemSetParticipant::getUserId,uid));}
     private boolean questionsVisible(OjProblemSet s,long now){return !"CONTEST".equals(s.getMode())||s.getStartsAt()!=null&&now>=s.getStartsAt();}
+    private record Summary(long total, long participants, boolean joined, boolean disqualified, int solved) {}
+
     private Map<String,Object> view(OjProblemSet s,Long uid,boolean admin){
-        long now=System.currentTimeMillis();var list=metadata(s.getId());long total=list.stream().filter(i->Boolean.TRUE.equals(i.getActive())).count();
+        var list=metadata(s.getId());
+        var p=participant(s.getId(),uid);
+        long count=participants.selectCount(new LambdaQueryWrapper<OjProblemSetParticipant>()
+            .eq(OjProblemSetParticipant::getProblemSetId,s.getId()));
+        return view(s,admin,new Summary(list.stream().filter(i->Boolean.TRUE.equals(i.getActive())).count(),
+            count,p!=null,p!=null&&Boolean.TRUE.equals(p.getDisqualified()),score(s,list,uid).acCount()));
+    }
+
+    private Map<String,Object> view(OjProblemSet s,boolean admin,Summary summary){
+        long now=System.currentTimeMillis();
         Map<String,Object> v=new LinkedHashMap<>();v.put("id",s.getId());v.put("name",s.getName());v.put("description",s.getDescription());
         v.put("mode",s.getMode());v.put("status",s.getStatus());v.put("phase",phase(s,now));v.put("startsAt",s.getStartsAt());v.put("endsAt",s.getEndsAt());
-        v.put("canExtend",admin&&"CONTEST".equals(s.getMode())&&"PUBLISHED".equals(s.getStatus())&&s.getEndsAt()!=null&&now<s.getEndsAt());v.put("serverNow",now);v.put("total",total);v.put("revision",s.getRevision());v.put("accessType",s.getAccessType());
+        v.put("canExtend",admin&&"CONTEST".equals(s.getMode())&&"PUBLISHED".equals(s.getStatus())&&s.getEndsAt()!=null&&now<s.getEndsAt());v.put("serverNow",now);v.put("total",summary.total());v.put("revision",s.getRevision());v.put("accessType",s.getAccessType());
         v.put("languages",strings(s.getLanguagesJson()));v.put("publicCode",Boolean.TRUE.equals(s.getPublicCode()));
-        var p=participant(s.getId(),uid);v.put("joined",p!=null);v.put("disqualified",p!=null&&Boolean.TRUE.equals(p.getDisqualified()));
-        v.put("participants",participants.selectCount(new LambdaQueryWrapper<OjProblemSetParticipant>().eq(OjProblemSetParticipant::getProblemSetId,s.getId())));
-        v.put("canSubmit","PUBLISHED".equals(s.getStatus())&&(!"CONTEST".equals(s.getMode())||"RUNNING".equals(phase(s,now))&&p!=null)&&(p==null||!Boolean.TRUE.equals(p.getDisqualified())));
+        v.put("joined",summary.joined());
+        v.put("disqualified",summary.disqualified());
+        v.put("participants",summary.participants());
+        v.put("canSubmit","PUBLISHED".equals(s.getStatus()) && !summary.disqualified()
+            && (!"CONTEST".equals(s.getMode()) || "RUNNING".equals(phase(s,now)) && summary.joined()));
         v.put("canJoin","PUBLISHED".equals(s.getStatus())&&(!"CONTEST".equals(s.getMode())||"UPCOMING".equals(phase(s,now))));
-        v.put("acCount",score(s,list,uid).acCount());
+        v.put("acCount",summary.solved());
         if(admin)v.put("students",strings(s.getStudentsJson()));
         return v;
     }
@@ -77,7 +90,47 @@ public class OjProblemSetService {
             .eq(mode!=null&&!mode.isBlank(),OjProblemSet::getMode,mode).orderByDesc(OjProblemSet::getId));
         List<OjProblemSet> visible=all.stream().filter(s->admin||allowed(s,u)).filter(s->keyword==null||keyword.isBlank()||s.getName().toLowerCase().contains(keyword.toLowerCase())).toList();
         int start=(int)Math.min(visible.size(),(long)(Math.max(1,page)-1)*20),end=Math.min(visible.size(),start+20);
-        return Map.of("records",visible.subList(start,end).stream().map(s->view(s,uid,admin)).toList(),"total",visible.size(),"page",Math.max(1,page));
+        return Map.of("records",pageViews(visible.subList(start,end),uid,admin),"total",visible.size(),"page",Math.max(1,page));
+    }
+
+    /** 两次批量查询覆盖整页，无需为每个题单逐个读取题目、参与者和个人成绩。 */
+    private List<Map<String,Object>> pageViews(List<OjProblemSet> page,Long uid,boolean admin) {
+        if(page.isEmpty())return List.of();
+        var query=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db);
+        var args=Map.of("ids",page.stream().map(OjProblemSet::getId).toList(),"uid",uid);
+        Map<Long,Long> counts=new HashMap<>();
+        Map<Long,Boolean> joined=new HashMap<>();
+        query.query("""
+            SELECT problem_set_id, COUNT(*) AS participants,
+                   MAX(CASE WHEN user_id=:uid THEN CASE WHEN disqualified=TRUE THEN 1 ELSE 0 END END) AS mine
+            FROM oj_problem_set_participant WHERE problem_set_id IN (:ids) GROUP BY problem_set_id
+            """,args,row->{
+                long set=row.getLong("problem_set_id");
+                counts.put(set,row.getLong("participants"));
+                if(row.getObject("mine")!=null)joined.put(set,row.getInt("mine")==1);
+            });
+        Map<Long,Set<Long>> active=new HashMap<>(), solved=new HashMap<>();
+        query.query("""
+            SELECT DISTINCT i.problem_set_id, i.id, i.modes_json, j.mode
+            FROM oj_problem_set_item i
+            JOIN oj_problem_set s ON s.id=i.problem_set_id
+            LEFT JOIN oj_submission j ON j.problem_set_id=s.id AND j.problem_set_item_id=i.id
+                AND j.user_id=:uid AND j.kind='SUBMIT' AND j.status='AC' AND j.accepted_at IS NOT NULL
+                AND j.revision=i.revision AND j.validation_signature=i.validation_signature
+                AND (s.mode<>'CONTEST' OR (j.accepted_at>=s.starts_at AND j.accepted_at<s.ends_at))
+            WHERE i.problem_set_id IN (:ids) AND i.active=TRUE
+            """,args,row->{
+                long set=row.getLong("problem_set_id"), item=row.getLong("id");
+                active.computeIfAbsent(set,k->new HashSet<>()).add(item);
+                String mode=row.getString("mode");
+                if(mode!=null && strings(row.getString("modes_json")).contains(mode))
+                    solved.computeIfAbsent(set,k->new HashSet<>()).add(item);
+            });
+        return page.stream().map(s->{
+            Long id=s.getId();
+            return view(s,admin,new Summary(active.getOrDefault(id,Set.of()).size(),counts.getOrDefault(id,0L),
+                joined.containsKey(id),joined.getOrDefault(id,false),solved.getOrDefault(id,Set.of()).size()));
+        }).toList();
     }
     @Transactional(readOnly=true) public Map<String,Object> detail(Long id,Long uid,boolean admin){
         OjProblemSet s=readable(id,uid,admin);var v=view(s,uid,admin);
@@ -281,8 +334,9 @@ public class OjProblemSetService {
         List<Map<String,Object>> rows=db.queryForList("SELECT t.id,t.user_id AS userId,u.name,u.nickname,u.student_id AS studentId,t.problem_set_item_id AS itemId,i.title AS problemTitle,t.kind,t.language,t.mode,t.status,t.accepted_at AS acceptedAt,t.passed_cases AS passedCases,t.total_cases AS totalCases FROM oj_submission t LEFT JOIN sys_user u ON u.id=t.user_id LEFT JOIN oj_problem_set_item i ON i.id=t.problem_set_item_id"+where+" ORDER BY t.id DESC LIMIT 50 OFFSET ?",args.toArray());
         // JDBC label casing varies between H2 and MySQL; keep the HTTP field names stable.
         List<Map<String,Object>> records=new ArrayList<>();
+        boolean shared=!admin&&!mine&&!rows.isEmpty()&&codePublic(s,uid);
         for(var row:rows){var v=new LinkedHashMap<String,Object>();for(String key:List.of("id","userId","name","nickname","studentId","itemId","problemTitle","kind","language","mode","status","acceptedAt","passedCases","totalCases"))v.put(key,row.get(key));
-            long owner=((Number)row.get("userId")).longValue();v.put("canViewCode",admin||owner==uid||"SUBMIT".equals(row.get("kind"))&&codePublic(s,uid));records.add(v);}
+            long owner=((Number)row.get("userId")).longValue();v.put("canViewCode",admin||owner==uid||"SUBMIT".equals(row.get("kind"))&&shared);records.add(v);}
         return Map.of("records",records,"total",total);
     }
     private boolean codePublic(OjProblemSet s,Long uid){var p=participant(s.getId(),uid);return p!=null&&!Boolean.TRUE.equals(p.getDisqualified())&&("PRACTICE".equals(s.getMode())||Boolean.TRUE.equals(s.getPublicCode())&&s.getEndsAt()!=null&&System.currentTimeMillis()>=s.getEndsAt());}

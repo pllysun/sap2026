@@ -254,12 +254,16 @@ internal class QuickScheduleClient(
             .addQueryParameter("random_number", System.currentTimeMillis().toString())
             .build()
         val result = call(url, token = session.token).obj() ?: throw invalidSchedule()
-        when (if (result.has("code")) result.text("code") else "0") {
+        val code = result.text("code")
+        when (if (result.has("code")) code else "0") {
             "401", "403" -> throw expired()
             "0" -> Unit
             else -> throw PortalRequestException("学校校园门户暂时无法提供课表")
         }
-        val schedule = result.get("data").obj()?.get("schedule").obj() ?: throw invalidSchedule()
+        val data = result.get("data")
+        // The portal returns an explicit null data field with code 0 for a week with no events.
+        if (code == "0" && data?.isJsonNull == true) return emptyList()
+        val schedule = data.obj()?.get("schedule").obj() ?: throw invalidSchedule()
         if (schedule.keySet().any { runCatching { LocalDate.parse(it) }.isFailure }) throw invalidSchedule()
         return (0L..6L).flatMap { shift ->
             val date = week.monday.plusDays(shift).toString()
@@ -267,7 +271,7 @@ internal class QuickScheduleClient(
             val list = parseEmbedded(entry.obj()?.get("calendarList"))
                 ?.takeIf { it.isJsonArray }?.asJsonArray ?: throw invalidSchedule()
             list.map { value ->
-                val course = value.obj() ?: throw invalidSchedule()
+                val course = value.obj()?.takeUnless { it.entrySet().isEmpty() } ?: throw invalidSchedule()
                 val remark = course.text("remark")
                 PortalCourse(
                     date = date,

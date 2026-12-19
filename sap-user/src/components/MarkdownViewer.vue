@@ -7,7 +7,7 @@
 import { computed } from 'vue'
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
-import hljs from 'highlight.js'
+import hljs from '@/utils/markdownHighlight'
 import { createEmojiMarkdown } from '../../../shared/markdownEmoji.mjs'
 import 'highlight.js/styles/github.css'
 

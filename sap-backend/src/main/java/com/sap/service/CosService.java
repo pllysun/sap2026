@@ -138,17 +138,16 @@ public class CosService {
         String dateDir = LocalDate.now().toString();
         String cosKey = "uploads/" + dateDir + "/" + UUID.randomUUID().toString().replace("-", "") + ext;
 
-        COSClient cosClient = buildClient();
         String bucketName = getBucketName();
-        String region = settingService.getValue(KEY_REGION);
-        String regionName = region.startsWith("cos.") ? region.substring(4) : region;
-
-        try {
+        COSClient cosClient = buildClient();
+        try (InputStream input = file.getInputStream()) {
+            String region = settingService.getValue(KEY_REGION);
+            String regionName = region.startsWith("cos.") ? region.substring(4) : region;
             ObjectMetadata metadata = new ObjectMetadata();
             metadata.setContentLength(file.getSize());
             metadata.setContentType(file.getContentType());
 
-            PutObjectRequest putReq = new PutObjectRequest(bucketName, cosKey, file.getInputStream(), metadata);
+            PutObjectRequest putReq = new PutObjectRequest(bucketName, cosKey, input, metadata);
             cosClient.putObject(putReq);
 
             // 构造公网 URL
@@ -200,12 +199,11 @@ public class CosService {
         }
 
         String cosKey = "apk/sap-" + System.currentTimeMillis() + ".apk";
-        COSClient cosClient = buildClient();
         String bucketName = getBucketName();
-        String region = settingService.getValue(KEY_REGION);
-        String regionName = region.startsWith("cos.") ? region.substring(4) : region;
-
+        COSClient cosClient = buildClient();
         try {
+            String region = settingService.getValue(KEY_REGION);
+            String regionName = region.startsWith("cos.") ? region.substring(4) : region;
             ObjectMetadata metadata = new ObjectMetadata();
             metadata.setContentLength(bytes.length);
             metadata.setContentType("application/vnd.android.package-archive");
@@ -236,8 +234,8 @@ public class CosService {
      * 检测 COS 连通性：上传 1KB 测试文件，成功后删除
      */
     public void testConnection() {
-        COSClient cosClient = buildClient();
         String bucketName = getBucketName();
+        COSClient cosClient = buildClient();
         String testKey = "_test/connectivity-check-" + System.currentTimeMillis() + ".txt";
 
         try {

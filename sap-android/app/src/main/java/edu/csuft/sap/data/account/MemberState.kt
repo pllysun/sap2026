@@ -39,8 +39,7 @@ object MemberState {
     val hasFullAppFeatures: Boolean get() = isMember || appAccessLevel >= 2
 
     /**
-     * 教务模式下是否在底栏显示「成绩」菜单（在「我的 → 设置」里开关，默认显示）。
-     * 关闭后教务模式底栏仅「课表 / 我的」两项。成绩属教务模式，故仅教务模式生效。
+     * 有完整教务权限时，教务课表与快速课表是否在底栏显示「成绩」（默认显示）。
      */
     var showGrade by mutableStateOf(true)
         private set
@@ -99,13 +98,24 @@ object MemberState {
     val isJw: Boolean get() = effectiveMode == AppMode.JW
     val isClass: Boolean get() = effectiveMode == AppMode.CLASS
 
+    internal val canShowGrades: Boolean
+        get() = showGrade && supportsGradeTab(effectiveMode, accessResolved && hasFullAppFeatures)
+
+    internal val canReadGradeCache: Boolean
+        get() = showGrade && accessResolved && hasFullAppFeatures &&
+            supportsGradeTab(mode, fullAccess = true) && PrivacyConsents.hasAcademic()
+
+    internal val canUseAcademicServices: Boolean
+        get() = ConnectivityState.online && accessResolved && hasFullAppFeatures &&
+            supportsGradeTab(effectiveMode, fullAccess = true) && PrivacyConsents.hasAcademic()
+
     /** 当前账号在模式选择器可见的模式；角色文案不在客户端展示。 */
     val availableModes: List<AppMode>
         get() = buildList {
+            if (CurrentAccount.key != "_") add(AppMode.QUICK)
             if (ConnectivityState.online && hasFullAppFeatures) add(AppMode.JW)
             add(AppMode.WEB)
             add(AppMode.CLASS)
-            if (CurrentAccount.key != "_") add(AppMode.QUICK)
         }
 
     fun load(context: Context) {
@@ -199,13 +209,16 @@ object MemberState {
         }
     }
 
-    /** 设置教务模式底栏是否显示「成绩」（持久化）。 */
+    /** 设置支持成绩的模式是否在底栏显示「成绩」（持久化）。 */
     fun setShowGrade(context: Context, v: Boolean) {
         showGrade = v
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_SHOW_GRADE, v).apply()
     }
 }
+
+internal fun supportsGradeTab(mode: AppMode, fullAccess: Boolean): Boolean =
+    fullAccess && (mode == AppMode.JW || mode == AppMode.QUICK)
 
 internal enum class ModeRequestDecision { DENIED, CONSENT, PORTAL_LOGIN, APPLY }
 internal fun modeRequestDecision(selected: AppMode, available: List<AppMode>, academicConsent: Boolean) = when {

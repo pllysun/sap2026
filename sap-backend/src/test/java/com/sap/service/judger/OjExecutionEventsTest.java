@@ -51,4 +51,33 @@ class OjExecutionEventsTest {
         var snapshot=events.snapshot(j);assertTrue(snapshot.terminal());assertEquals("AC",snapshot.status());assertFalse(snapshot.timings().containsKey("COMPILING"));assertTrue(snapshot.cases().isEmpty());
         events.reset(7L);j.setStatus("QUEUED");j.setPassedCases(0);assertEquals("QUEUED",events.snapshot(j).stage());
     }
+
+    @Test
+    void recentProgressSurvivesCleanupAndOlderResultsAreRebuiltFromDatabase() {
+        var first = job();
+        var initial = events.snapshot(first);
+        var latest = job();
+        for (long id=8;id<=264;id++) {
+            latest.setId(id);
+            events.snapshot(latest);
+        }
+        var rebuilt = events.snapshot(first);
+        assertTrue(rebuilt.sequence()>initial.sequence());
+        latest.setStatus("AC");
+        var completed = events.snapshot(latest);
+        events.prune();
+        assertSame(completed,events.snapshot(latest));
+        assertSame(rebuilt,events.snapshot(first));
+        latest.setStatus("WA");
+        assertEquals("WA",events.snapshot(latest).status());
+    }
+
+    @Test
+    void shutdownRejectsNewStreamsWithoutConsumingSubscriberSlots() {
+        when(mapper.selectOne(any())).thenReturn(job());
+        events.shutdown();
+        for (int i=0;i<4;i++) {
+            assertEquals(503,assertThrows(BusinessException.class,() -> events.subscribe(7L,1L)).getCode());
+        }
+    }
 }

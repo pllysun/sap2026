@@ -448,4 +448,31 @@ class StudyControllerTest extends BaseUnitTest {
             verify(studyService).getMyScores(50L);
         }
     }
+
+    @Test
+    void localizationParsesOptionalWeekAndRejectsMissingActivity() {
+        when(homeworkImageService.localizeExisting(7L, 3)).thenReturn(Map.of("imagesCopied", 4));
+        assertEquals(Map.of("imagesCopied", 4), controller.localizeHomeworkImages(Map.of("activityId", "7", "week", 3)).getData());
+        controller.localizeHomeworkImages(Map.of("activityId", 7));
+        verify(homeworkImageService).localizeExisting(7L, null);
+        assertThrows(com.sap.common.BusinessException.class, () -> controller.localizeHomeworkImages(Map.of()));
+    }
+
+    @Test
+    void lateSubmissionAndRescoreUseAuthenticatedUser() {
+        try (var login = mockStatic(StpUtil.class)) {
+            login.when(StpUtil::getLoginIdAsLong).thenReturn(41L);
+            var result = controller.lateSubmit(Map.of("activityId", "8", "week", 2, "userId", 42, "title", "作业",
+                    "fileName", "work.pdf", "fileUrl", "https://files.example.test/work.pdf"));
+            assertEquals(200, result.getCode());
+            verify(studyService).lateSubmitStudentHomework(8L, 2, 41L, "作业", "https://files.example.test/work.pdf", "work.pdf");
+            StudyScore score = new StudyScore();
+            score.setLeaderUserId(99L);
+            score.setMemberUserId(50L);
+            assertEquals(200, controller.rescore(score).getCode());
+            assertEquals(41L, score.getLeaderUserId());
+            assertEquals(50L, score.getMemberUserId());
+            verify(studyService).rescore(score);
+        }
+    }
 }

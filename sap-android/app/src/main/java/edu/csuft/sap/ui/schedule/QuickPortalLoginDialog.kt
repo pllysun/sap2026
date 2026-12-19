@@ -46,11 +46,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class QuickPortalLoginMethod { Password, Sms }
+
 @Composable
-internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuthenticated: (PortalSession) -> Unit) {
+internal fun QuickPortalLoginDialog(
+    owner: String,
+    onDismiss: () -> Unit,
+    initialMethod: QuickPortalLoginMethod = QuickPortalLoginMethod.Password,
+    onAuthenticated: (PortalSession) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val client = Graph.quickScheduleClient
-    var sms by remember(owner) { mutableStateOf(false) }
+    var sms by remember(owner, initialMethod) { mutableStateOf(initialMethod == QuickPortalLoginMethod.Sms) }
     var username by remember(owner) { mutableStateOf("") }
     var password by remember(owner) { mutableStateOf("") }
     var mobile by remember(owner) { mutableStateOf("") }
@@ -220,9 +227,11 @@ internal fun QuickPortalLoginDialog(owner: String, onDismiss: () -> Unit, onAuth
                         ) { Text(if (challenge == null) "获取验证码" else "重新获取验证码") }
                         if (challenge != null) {
                             Text("验证码已发送。", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (challenge != null || initialMethod == QuickPortalLoginMethod.Sms) {
                             OutlinedTextField(
                                 value = code, onValueChange = { if (it.all { ch -> ch in '0'..'9' }) code = it },
-                                label = { Text("短信验证码") }, singleLine = true, enabled = !busy,
+                                label = { Text("短信验证码") }, singleLine = true, enabled = challenge != null && !busy,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth(),

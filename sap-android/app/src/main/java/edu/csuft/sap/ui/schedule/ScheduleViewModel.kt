@@ -264,6 +264,7 @@ class ScheduleViewModel : ViewModel() {
      */
     private suspend fun scanTerms(account: String) {
         val owner = CurrentAccount.key
+        val initialProfile = activeProfile(account)
         _state.value = _state.value.copy(scanning = true, loading = true, error = null, account = account)
         val first = fetchSchedule(account, null, owner)
         if (first is Outcome.Error) {
@@ -304,11 +305,16 @@ class ScheduleViewModel : ViewModel() {
             return
         }
         cacheSuccess(currentTerm, data0)
+        val currentProfile = profileOf(currentTerm)
+        if (store.accountData(account).profiles.none { it.id == currentProfile.id }) {
+            store.addProfile(account, currentProfile, makeActive = initialProfile == null)
+            termStarts[currentTerm]?.let { applyAutoStart(account, currentTerm, it) }
+        }
+        store.finishScheduleSync(account, setOf(currentTerm))
+        render()
 
-        // 新版父查询页能够一次给出全部可查询学期。逐项请求并缓存，按学期建立
-        // TERM profile；请求失败的学期仍保留 profile，界面显示“暂无内容”，不影响
-        // 其它学期，也不会把已有缓存覆盖为空。
-        if (listedTerms.isNotEmpty()) {
+        // 学校提供学期列表时逐个同步；否则从当前学期向前后探查。
+        val termsForDefault = if (listedTerms.isNotEmpty()) {
             val allTerms = (listedTerms + currentTerm).distinct().sortedDescending()
             for (listed in allTerms) {
                 if (listed == currentTerm) continue
@@ -321,39 +327,30 @@ class ScheduleViewModel : ViewModel() {
                     is Outcome.Error -> Unit // 保留旧缓存/空 profile，继续扫描其它学期
                 }
             }
-            store.replaceTermProfiles(account, allTerms.map { profileOf(it) })
-            val month = java.time.LocalDate.now().monthValue
-            val def = TermScan.defaultTerm(currentTerm, allTerms, month) ?: allTerms.firstOrNull()
-            def?.let { store.setActiveProfile(account, "term:$it") }
-            applyAutoStarts(account)
-            store.finishScheduleSync(account, syncedTerms)
-            _state.value = _state.value.copy(scanning = false, loading = false)
-            render()
-            return
-        }
-
-        // 以当前学期为锚扫描；hasData 抓取并缓存某学期、返回是否有课
-        val withData = TermScan.scanAround(currentTerm) { term ->
-            val courses: List<CourseDto> = if (term == currentTerm) data0.courses else {
-                when (val r = fetchSchedule(account, term, owner)) {
-                    // 仅当返回的就是所请求学期且非空才算有课；强智把无效学期回显当前学期的情况按“无课”处理
-                    is Outcome.Success ->
-                        if (r.data.term?.trim() == term && r.data.courses.isNotEmpty()) {
-                            cacheSuccess(term, r.data); r.data.courses
-                        } else emptyList()
-                    is Outcome.Error -> emptyList()
+            allTerms
+        } else {
+            TermScan.scanAround(currentTerm) { term ->
+                if (term == currentTerm) return@scanAround data0.courses.isNotEmpty()
+                when (val result = fetchSchedule(account, term, owner)) {
+                    is Outcome.Success -> {
+                        // 强智可能对无效查询回显当前学期，只缓存与请求匹配的课表。
+                        val matches = result.data.term?.trim() == term && result.data.courses.isNotEmpty()
+                        if (matches) cacheSuccess(term, result.data)
+                        matches
+                    }
+                    is Outcome.Error -> false
                 }
             }
-            courses.isNotEmpty()
         }
 
-        // 当前学期即使空也展示（如大四下），保持学期完整；其余仅列有课学期
-        val terms = (withData + currentTerm).distinct().sortedDescending()
-        store.replaceTermProfiles(account, terms.map { profileOf(it) }) // 持久化 + scanned=true → 触发 render
-        // 默认选中：按日期选当前/下一学期；当前无课则选最近有课学期
-        val month = java.time.LocalDate.now().monthValue
-        val def = TermScan.defaultTerm(currentTerm, withData, month) ?: terms.firstOrNull()
-        def?.let { store.setActiveProfile(account, "term:$it") }
+        val terms = (termsForDefault + currentTerm).distinct().sortedDescending()
+        val selectDefault = initialProfile == null && activeProfile(account)?.id == currentProfile.id
+        store.replaceTermProfiles(account, terms.map(::profileOf))
+        if (selectDefault) {
+            val month = java.time.LocalDate.now().monthValue
+            val defaultTerm = TermScan.defaultTerm(currentTerm, termsForDefault, month) ?: currentTerm
+            if (defaultTerm != currentTerm) store.setActiveProfile(account, "term:$defaultTerm")
+        }
         applyAutoStarts(account) // profiles 创建后补刷自动开学日期
         store.finishScheduleSync(account, syncedTerms)
         _state.value = _state.value.copy(scanning = false, loading = false)

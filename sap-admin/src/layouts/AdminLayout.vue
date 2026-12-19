@@ -90,7 +90,7 @@
           <span class="user-name">{{ userName }}</span>
           <el-dropdown trigger="click">
             <div class="avatar-wrap">
-              <el-avatar :size="32" :src="userAvatar" />
+              <el-avatar :size="32" :src="userAvatar">{{ userName?.slice(0, 1) }}</el-avatar>
             </div>
             <template #dropdown>
               <el-dropdown-menu>
@@ -141,7 +141,8 @@ onMounted(async () => {
   try {
     const res = await getUserInfo()
     userName.value = res.data.user.nickname || res.data.user.name
-    userAvatar.value = res.data.user.avatar
+    const avatar = res.data.user.avatar
+    userAvatar.value = avatar === '/default-avatar.png' ? '' : avatar
     userRoles.value = (res.data.roles || []).map(Number)
   } catch (e) {
     // ignore

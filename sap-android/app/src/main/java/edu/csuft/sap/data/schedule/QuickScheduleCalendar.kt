@@ -50,18 +50,25 @@ internal object QuickScheduleCalendar {
         week: PortalWeek,
         today: LocalDate,
     ): QuickCalendarDisplay {
-        val termKeys = availableTerms(sharedCalendar, personalSettings)
-        val currentTerm = detectCurrentTerm(termKeys, sharedCalendar, personalSettings, today)
-        val activeTerm = selectedTerm?.takeIf { it in termKeys } ?: currentTerm
-        val personal = activeTerm?.let { personalSettings[it] }
-            ?: if (activeTerm == null || activeTerm == currentTerm) personalSettings[MANUAL_TERM_KEY] else null
+        val termStarts = (sharedCalendar.keys + personalSettings.keys)
+            .filter(TermUtil::isTerm)
+            .mapNotNull { term -> effectiveStartDate(term, sharedCalendar, personalSettings)?.let { term to it } }
+            .toMap()
+        val currentTerm = termForWeek(termStarts, weekContaining(today))
+        val legacySettings = personalSettings[MANUAL_TERM_KEY]
+        val termSettings = if (currentTerm != null && currentTerm !in personalSettings && legacySettings != null) {
+            personalSettings + (currentTerm to legacySettings)
+        } else personalSettings
+        val starts = termStarts.mapValues { (term, start) ->
+            WeekUtil.parseDate(termSettings[term]?.manualStartDate) ?: start
+        }
+        val activeTerm = selectedTerm?.takeIf { it in starts } ?: termForWeek(starts, week)
+        val personal = if (activeTerm == null) legacySettings else termSettings[activeTerm]
         val manualStart = WeekUtil.parseDate(personal?.manualStartDate)
-        val sharedStart = activeTerm?.let { WeekUtil.parseDate(sharedCalendar[it]) }
-        val startDate = manualStart ?: sharedStart
+        val startDate = activeTerm?.let(starts::get) ?: manualStart
         val totalWeeks = effectiveTotalWeeks(personal)
         val nextTermStart = startDate?.let { start ->
-            termKeys.asSequence().filter { it != activeTerm }
-                .mapNotNull { effectiveStartDate(it, sharedCalendar, personalSettings) }
+            starts.values.asSequence()
                 .map(::mondayOf)
                 .filter { it.isAfter(mondayOf(start)) }
                 .minOrNull()
@@ -69,7 +76,7 @@ internal object QuickScheduleCalendar {
 
         val teachingWeek = startDate?.let { teachingWeekOf(it, week) }
         val currentTeachingWeek = startDate?.let { teachingWeekOf(it, weekContaining(today)) }
-        val options = termKeys.map { term ->
+        val options = starts.keys.sortedDescending().map { term ->
             QuickTermOption(
                 value = term,
                 label = TermUtil.label(term),
@@ -95,10 +102,11 @@ internal object QuickScheduleCalendar {
         term: String,
         today: LocalDate,
     ): PortalWeek? {
-        val startDate = effectiveStartDate(term, sharedCalendar, personalSettings) ?: return null
-        val totalWeeks = effectiveTotalWeeks(personalSettings[term])
+        val calendar = resolve(sharedCalendar, personalSettings, term, weekContaining(today), today)
+        if (calendar.selectedTerm != term) return null
+        val startDate = calendar.startDate ?: return null
         val currentWeek = teachingWeekOf(startDate, weekContaining(today))
-        val targetTeachingWeek = currentWeek.coerceIn(1, totalWeeks)
+        val targetTeachingWeek = currentWeek.coerceIn(1, calendar.totalWeeks)
         return weekForTeachingWeek(startDate, targetTeachingWeek)
     }
 
@@ -109,14 +117,6 @@ internal object QuickScheduleCalendar {
 
     fun settingsKeyFor(selectedTerm: String?): String = selectedTerm ?: MANUAL_TERM_KEY
 
-    private fun availableTerms(
-        sharedCalendar: Map<String, String>,
-        personalSettings: Map<String, QuickTermSettings>,
-    ): List<String> = (sharedCalendar.keys + personalSettings.keys)
-        .filter { TermUtil.isTerm(it) && effectiveStartDate(it, sharedCalendar, personalSettings) != null }
-        .distinct()
-        .sortedDescending()
-
     private fun effectiveStartDate(
         term: String,
         sharedCalendar: Map<String, String>,
@@ -124,25 +124,13 @@ internal object QuickScheduleCalendar {
     ): LocalDate? = WeekUtil.parseDate(personalSettings[term]?.manualStartDate)
         ?: WeekUtil.parseDate(sharedCalendar[term])
 
-    private fun detectCurrentTerm(
-        termKeys: List<String>,
-        sharedCalendar: Map<String, String>,
-        personalSettings: Map<String, QuickTermSettings>,
-        today: LocalDate,
+    private fun termForWeek(
+        starts: Map<String, LocalDate>,
+        week: PortalWeek,
     ): String? {
-        if (termKeys.isEmpty()) return null
-        val todayWeek = weekContaining(today)
-        val ongoing = termKeys.firstOrNull { term ->
-            val start = effectiveStartDate(term, sharedCalendar, personalSettings) ?: return@firstOrNull false
-            val total = effectiveTotalWeeks(personalSettings[term])
-            teachingWeekOf(start, todayWeek) in 1..total
-        }
-        if (ongoing != null) return ongoing
-        val started = termKeys.firstOrNull { term ->
-            val start = effectiveStartDate(term, sharedCalendar, personalSettings) ?: return@firstOrNull false
-            !mondayOf(start).isAfter(todayWeek.monday)
-        }
-        return started ?: termKeys.last()
+        val byStart = compareBy<Map.Entry<String, LocalDate>> { mondayOf(it.value) }.thenBy { it.key }
+        return starts.entries.filter { mondayOf(it.value) <= week.monday }.maxWithOrNull(byStart)?.key
+            ?: starts.entries.minWithOrNull(byStart)?.key
     }
 
     private fun effectiveTotalWeeks(personal: QuickTermSettings?): Int =

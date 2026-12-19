@@ -94,7 +94,8 @@ async function load(key) {
   } finally { if (controllers.get(key) === controller) controllers.delete(key) }
 }
 function loadAll() { return Promise.allSettled(Object.keys(paths).map(load)) }
-watch(() => [user.user?.id, user.token], () => {
+// 登录后会重新拉取同一账号的资料。只在身份变化时取消并重载题库请求。
+watch([() => user.user?.id, () => user.token], () => {
   generation++; controllers.forEach(controller => controller.abort()); controllers.clear()
   Object.values(states).forEach(state => { state.status = 'idle'; state.data = null })
   if (activated.value && authenticated.value) loadAll()

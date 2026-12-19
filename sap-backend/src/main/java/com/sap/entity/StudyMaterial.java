@@ -1,6 +1,7 @@
 package com.sap.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDateTime;
@@ -46,6 +47,12 @@ public class StudyMaterial {
     /** 文件地址 */
     @jakarta.persistence.Column(name = "file_url", length = 500, columnDefinition = "VARCHAR(500) COMMENT '文件地址'")
     private String fileUrl;
+
+    /** 仅作业题目可关联练习题单。对外只返回按权限和发布状态过滤的题单信息。 */
+    @JsonIgnore
+    @com.alibaba.fastjson2.annotation.JSONField(serialize = false)
+    @jakarta.persistence.Column(name = "oj_set_id")
+    private Long ojSetId;
 
     /**
      * 发布时间（仅作业题目 fileType=1 使用）。

@@ -21,8 +21,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 课表服务：用会员的教务会话抓取并解析课表。
@@ -47,9 +45,6 @@ public class JwScheduleService {
             "/jsxsd/xskb/xskb_list.htmlx",
             "/jsxsd/xskb/xskb_list.html"
     );
-    private static final Pattern SELECTED_TERM = Pattern.compile(
-            "(?is)<select[^>]+name=[\\\"']xnxq01id[\\\"'][^>]*>.*?<option[^>]+value=[\\\"']([^\\\"']+)[\\\"'][^>]*selected");
-
     /** 新版课表由“父查询页 + 异步数据页”组成，不能让异步响应覆盖父页学期元数据。 */
     private record FetchResult(String html, List<TermVO> terms, String selectedTerm) {}
 
@@ -74,7 +69,7 @@ public class JwScheduleService {
      */
     public ScheduleVO getSchedule(Long userId, String account, String term) {
         FetchResult fetched = fetch(sessionManager.getSession(userId, account), term);
-        if (!parser.supports(fetched.html())) {
+        if (!hasUsableSchedule(fetched.html())) {
             // 只有明确拿到登录页时才重登；页面结构更新、网关错误等情况不要
             // 销毁仍然有效的会话，避免每次点击“重试”都再走一遍 CAS。
             if (isLoginPage(fetched.html())) {
@@ -82,13 +77,12 @@ public class JwScheduleService {
                 fetched = fetch(sessionManager.getSession(userId, account), term);
             }
         }
-        if (!parser.supports(fetched.html())) {
+        if (!hasUsableSchedule(fetched.html())) {
             if (isLoginPage(fetched.html())) {
                 throw new BusinessException("教务登录未完成，请稍后重试；若仍失败，请重新绑定教务账号");
             }
             throw new BusinessException("学校课表页面格式已更新，暂无法读取，请稍后重试");
         }
-        credentialService.markSynced(userId, account);
         ScheduleVO vo = parser.parse(fetched.html());
         mergeTermMetadata(vo, fetched.terms(), fetched.selectedTerm(), term);
 
@@ -97,6 +91,7 @@ public class JwScheduleService {
         if (vo.getTerm() != null) {
             vo.setSemesterStartDate(calendarService.getSemesterStart(userId, account, vo.getTerm()));
         }
+        credentialService.markSynced(userId, account);
         return vo;
     }
 
@@ -212,7 +207,8 @@ public class JwScheduleService {
                     // 提交学期筛选；GET 会得到 404 或空壳。复用同一会话补发最小
                     // 学期参数，成功后交给同一解析器判断，避免猜测页面内容。
                     if (alias.endsWith("_ifr")) {
-                        String requestedTerm = selectedTermOrFirst(aliasHtml, discoveredTerms, selected);
+                        String requestedTerm = term != null && !term.isBlank() ? term.trim()
+                                : selectedTermOrFirst(aliasHtml, discoveredTerms, selected);
                         if (requestedTerm != null && !requestedTerm.isBlank()) {
                             HttpResponse<String> post = session.postForm(aliasUrl,
                                     Map.of("xnxq01id", requestedTerm));
@@ -254,9 +250,9 @@ public class JwScheduleService {
     }
 
     private static String selectedTerm(String html) {
-        if (html == null) return null;
-        Matcher matcher = SELECTED_TERM.matcher(html);
-        return matcher.find() ? matcher.group(1) : null;
+        if (html == null || html.isBlank()) return null;
+        var selected = Jsoup.parse(html).selectFirst("select[name=xnxq01id] option[value][selected]");
+        return selected == null ? null : selected.attr("value").trim();
     }
 
     /** 从新版课表查询父页提取完整学期列表；异步接口响应本身不包含这些选项。 */
@@ -302,7 +298,8 @@ public class JwScheduleService {
         if (isExplicitEmptySchedule(html)) return true;
         try {
             ScheduleVO parsed = parser.parse(html);
-            return parsed != null && parsed.getCourses() != null && !parsed.getCourses().isEmpty();
+            return parsed != null && ((parsed.getCourses() != null && !parsed.getCourses().isEmpty())
+                    || (parsed.getRemarks() != null && !parsed.getRemarks().isEmpty()));
         } catch (RuntimeException ignored) {
             return false;
         }

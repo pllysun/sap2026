@@ -60,6 +60,29 @@ class NoteServiceTest extends BaseUnitTest {
         return u;
     }
 
+    @Test
+    void listNotesLoadsAllAuthorsOnceAndKeepsOriginalOrderWhenAnAuthorWasRemoved() {
+        var first = note(1, "甲", "正文");
+        var second = note(2, "乙", "正文");
+        second.setAuthorId(8L);
+        var third = note(3, "丙", "正文");
+        var fourth = note(4, "丁", "正文");
+        fourth.setAuthorId(9L);
+        when(noteMapper.selectPage(any(), any())).thenAnswer(inv -> {
+            Page<Note> page = inv.getArgument(0);
+            page.setRecords(List.of(first, second, third, fourth));
+            page.setTotal(4);
+            return page;
+        });
+        var ids = java.util.Set.of(7L, 8L, 9L);
+        when(userMapper.selectBatchIds(ids)).thenReturn(List.of(user(9, "作者丙"), user(7, "作者甲")));
+        var result = service.listNotes(1, 20, null);
+        assertEquals(List.of("作者甲", "未知", "作者甲", "作者丙"),
+                result.getRecords().stream().map(row -> row.get("authorName")).toList());
+        verify(userMapper).selectBatchIds(ids);
+        verify(userMapper, never()).selectById(any());
+    }
+
     // ============ listNotes ============
 
     @Test
@@ -71,7 +94,7 @@ class NoteServiceTest extends BaseUnitTest {
             p.setTotal(1);
             return p;
         });
-        when(userMapper.selectById(7L)).thenReturn(user(7, "作者甲"));
+        when(userMapper.selectBatchIds(java.util.Set.of(7L))).thenReturn(List.of(user(7, "作者甲")));
 
         Page<Map<String, Object>> result = service.listNotes(1, 20, "标");
 
@@ -123,7 +146,7 @@ class NoteServiceTest extends BaseUnitTest {
             p.setTotal(1);
             return p;
         });
-        when(userMapper.selectById(7L)).thenReturn(null);
+        when(userMapper.selectBatchIds(java.util.Set.of(7L))).thenReturn(List.of());
 
         Page<Map<String, Object>> result = service.listNotes(1, 20, null);
         assertEquals("未知", result.getRecords().get(0).get("authorName"));
@@ -420,11 +443,12 @@ class NoteServiceTest extends BaseUnitTest {
         d.setLastDownloadAt(LocalDateTime.now());
         when(noteDownloadMapper.selectList(any())).thenReturn(List.of(d));
 
-        when(userMapper.selectById(11L)).thenReturn(user(11, "浏览者"));
-        when(userMapper.selectById(12L)).thenReturn(null); // unknown downloader
+        when(userMapper.selectBatchIds(java.util.Set.of(11L, 12L))).thenReturn(List.of(user(11, "浏览者"))); // 下载者已不存在
 
         Map<String, Object> result = service.getStats(1L);
 
+        verify(userMapper).selectBatchIds(java.util.Set.of(11L, 12L));
+        verify(userMapper, never()).selectById(any());
         assertEquals("标题", result.get("title"));
         assertEquals(3, result.get("viewCount"));
         assertEquals(2, result.get("downloadCount"));
@@ -436,6 +460,26 @@ class NoteServiceTest extends BaseUnitTest {
         List<Map<String, Object>> downloads = (List<Map<String, Object>>) result.get("downloads");
         assertEquals("未知", downloads.get(0).get("userName"));
         assertEquals("", downloads.get(0).get("studentId"));
+    }
+
+    @Test
+    void statisticsReuseOneIdentityForTheSameViewerAndDownloader() {
+        when(noteMapper.selectById(6L)).thenReturn(note(6L, "标题", "正文"));
+        var view = new NoteView();
+        view.setUserId(40L);
+        var download = new NoteDownload();
+        download.setUserId(40L);
+        download.setDownloadCount(3);
+        when(noteViewMapper.selectList(any())).thenReturn(List.of(view));
+        when(noteDownloadMapper.selectList(any())).thenReturn(List.of(download));
+        when(userMapper.selectBatchIds(java.util.Set.of(40L))).thenReturn(List.of(user(40L, "下载者")));
+        var stats = service.getStats(6L);
+        var record = (Map<?, ?>) ((List<?>) stats.get("downloads")).getFirst();
+        assertEquals("下载者", record.get("userName"));
+        assertEquals("S40", record.get("studentId"));
+        assertEquals(3, record.get("downloadCount"));
+        verify(userMapper).selectBatchIds(java.util.Set.of(40L));
+        verify(userMapper, never()).selectById(any());
     }
 
     @Test

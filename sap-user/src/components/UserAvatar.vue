@@ -1,4 +1,9 @@
-<template><span class="user-avatar" :style="{ width: `${size}px`, height: `${size}px` }"><img v-if="src && !failed" :src="src" alt="" @error="failed = true"><span v-else aria-hidden="true">{{ (name?.trim() || '协')[0] }}</span></span></template>
+<template>
+  <span class="user-avatar" :style="{ width: `${size}px`, height: `${size}px` }">
+    <img v-if="src && src !== '/default-avatar.png' && !failed" :src="src" alt="" @error="failed = true">
+    <span v-else aria-hidden="true">{{ (name?.trim() || '协')[0] }}</span>
+  </span>
+</template>
 <script setup>
 import { ref, watch } from 'vue'
 const props = defineProps({ src: String, name: String, size: { type: Number, default: 32 } })

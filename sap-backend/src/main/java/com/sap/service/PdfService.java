@@ -1,6 +1,7 @@
 package com.sap.service;
 
 import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder;
+import com.openhtmltopdf.pdfboxout.PDFontSupplier;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.commonmark.Extension;
@@ -8,15 +9,16 @@ import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.node.Node;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
+import org.apache.fontbox.ttf.OTFParser;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 
 /**
@@ -31,107 +33,92 @@ public class PdfService {
     private final Parser parser;
     private final HtmlRenderer renderer;
 
-    /** 中文字体临时文件（从 classpath 解压） */
-    private File fontFile;
-
     private static final String FONT_FAMILY = "Noto Sans SC";
     private static final String CLASSPATH_FONT = "fonts/NotoSansSC-Regular.otf";
+    private final File systemFont;
 
     public PdfService() {
+        this(List.of(
+                "C:/Windows/Fonts/NotoSansSC-VF.ttf",
+                "C:/Windows/Fonts/NotoSansSC-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansSC-VF.ttf",
+                "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+                "/usr/local/share/fonts/NotoSansSC-Regular.ttf"
+        ).stream().map(File::new).filter(File::isFile).filter(File::canRead).findFirst().orElse(null));
+    }
+
+    PdfService(File systemFont) {
         List<Extension> extensions = List.of(TablesExtension.create());
         this.parser = Parser.builder().extensions(extensions).build();
         this.renderer = HtmlRenderer.builder().extensions(extensions).build();
-
-        // 从 classpath 提取字体到临时文件（openhtmltopdf 需要 File 对象）
-        initFont();
+        this.systemFont = systemFont;
     }
 
-    private void initFont() {
-        try {
-            ClassPathResource resource = new ClassPathResource(CLASSPATH_FONT);
-            if (resource.exists()) {
-                Path tempFile = Files.createTempFile("noto-sans-sc-", ".otf");
-                try (InputStream is = resource.getInputStream()) {
-                    Files.copy(is, tempFile, StandardCopyOption.REPLACE_EXISTING);
-                }
-                fontFile = tempFile.toFile();
-                fontFile.deleteOnExit();
-                log.info("[PdfService] 已加载内嵌中文字体: {}", CLASSPATH_FONT);
-            } else {
-                log.warn("[PdfService] 未找到内嵌字体 {}，尝试系统字体回退", CLASSPATH_FONT);
-                trySystemFonts();
-            }
-        } catch (Exception e) {
-            log.warn("[PdfService] 加载内嵌字体失败: {}，尝试系统字体回退", e.getMessage());
-            trySystemFonts();
-        }
-    }
-
-    /**
-     * 回退：尝试加载系统中文字体
-     */
-    private void trySystemFonts() {
-        String[] candidates = {
-                "C:/Windows/Fonts/msyh.ttc",
-                "C:/Windows/Fonts/simsun.ttc",
-                "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-                "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-                "/System/Library/Fonts/PingFang.ttc",
-        };
-        for (String path : candidates) {
-            File f = new File(path);
-            if (f.exists() && f.canRead()) {
-                fontFile = f;
-                log.info("[PdfService] 使用系统字体: {}", path);
-                return;
-            }
-        }
-        log.error("[PdfService] 未找到任何中文字体，PDF 将无法正确显示中文！");
-    }
-
-    /**
-     * 将 Markdown 文本转换为 PDF 字节流
-     */
     public byte[] markdownToPdf(String title, String markdown) throws Exception {
-        // 1. Markdown → HTML
         Node document = parser.parse(markdown);
-        String bodyHtml = renderer.render(document);
-
-        // 2. HTML5 → XHTML（修复自闭合标签）
-        bodyHtml = sanitizeToXhtml(bodyHtml);
-
-        // 3. 包装为完整 XHTML
-        String xhtml = buildXhtml(title, bodyHtml);
-
-        // 4. HTML → PDF。优先嵌入中文字体；若字体无法被底层加载（如 CFF/OTF 与
-        // pdfbox 不兼容），降级为不嵌字体渲染，保证始终产出有效 PDF 而非抛异常导致下载 500
-        if (fontFile != null) {
+        String bodyHtml = sanitizeToXhtml(renderer.render(document));
+        boolean cjk = containsCjk(title) || containsCjk(bodyHtml);
+        String xhtml = buildXhtml(title, bodyHtml, cjk);
+        if (cjk) {
+            // TrueType 可按需嵌入字形，优先使用系统中已有的开源中文字体。
+            if (systemFont != null) {
+                try {
+                    return render(xhtml, systemFont);
+                } catch (Exception e) {
+                    log.warn("[PdfService] 系统字体不可用，改用内嵌中文字体: {}", e.getMessage());
+                }
+            }
             try {
-                return render(xhtml, fontFile);
+                var resource = new ClassPathResource(CLASSPATH_FONT);
+                if (resource.exists()) return renderWithBundledFont(xhtml, resource);
+                log.warn("[PdfService] 缺少内嵌中文字体 {}", CLASSPATH_FONT);
             } catch (Exception e) {
-                log.warn("[PdfService] 嵌入字体渲染失败，降级为无嵌入字体（中文可能显示异常）: {}", e.getMessage());
+                log.warn("[PdfService] 内嵌中文字体不可用: {}", e.getMessage());
             }
         }
         return render(xhtml, null);
     }
 
-    /**
-     * 渲染 XHTML 为 PDF 字节流。
-     * @param font 可选嵌入字体；为 null 时使用渲染器内置字体
-     */
+    private static boolean containsCjk(String text) {
+        return text != null && text.codePoints().anyMatch(c ->
+                Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN
+                        || (c >= 0x3000 && c <= 0x30ff) || (c >= 0xff00 && c <= 0xffef));
+    }
+
     private byte[] render(String xhtml, File font) throws Exception {
-        try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
-            PdfRendererBuilder builder = new PdfRendererBuilder();
-            builder.useFastMode();
+        try (var pdf = new PDDocument(); var os = new ByteArrayOutputStream()) {
+            var builder = new PdfRendererBuilder().usePDDocument(pdf);
             if (font != null) {
-                builder.useFont(font, FONT_FAMILY, 400,
-                        BaseRendererBuilder.FontStyle.NORMAL, true);
+                builder.useFont(font, FONT_FAMILY, 400, BaseRendererBuilder.FontStyle.NORMAL, true);
             }
-            builder.withHtmlContent(xhtml, null);
-            builder.toStream(os);
-            builder.run();
+            builder.useFastMode().withHtmlContent(xhtml, null).toStream(os).run();
+            return os.toByteArray();
+        }
+    }
+
+    /**
+     * 仓库的 Noto Sans SC 是 CFF OpenType，无法由 PDFBox 2 的 TrueType 子集器处理。
+     * 用 FontBox 原样嵌入，在 PDF 1.6 字典中按 OpenType / CIDFontType0 声明。
+     * 此字体随仓库发布，字体授权字段为 SIL OFL 1.1。完整字体较大，限制同时处理一份。
+     */
+    private synchronized byte[] renderWithBundledFont(String xhtml, ClassPathResource resource) throws Exception {
+        try (InputStream input = resource.getInputStream();
+             var otf = new OTFParser().parse(input);
+             var pdf = new PDDocument();
+             var os = new ByteArrayOutputStream()) {
+            var font = PDType0Font.load(pdf, otf, false);
+            var descriptor = font.getFontDescriptor();
+            var stream = descriptor.getFontFile2();
+            stream.getCOSObject().setName(COSName.SUBTYPE, "OpenType");
+            descriptor.setFontFile3(stream);
+            descriptor.setFontFile2(null);
+            var cid = font.getDescendantFont().getCOSObject();
+            cid.setName(COSName.SUBTYPE, "CIDFontType0");
+            cid.removeItem(COSName.CID_TO_GID_MAP);
+            new PdfRendererBuilder().useFastMode().usePDDocument(pdf).usePdfVersion(1.6f)
+                    .useFont(new PDFontSupplier(font), FONT_FAMILY, 400, BaseRendererBuilder.FontStyle.NORMAL, false)
+                    .withHtmlContent(xhtml, null).toStream(os).run();
             return os.toByteArray();
         }
     }
@@ -139,8 +126,8 @@ public class PdfService {
     /**
      * 构建完整的 XHTML 文档
      */
-    private String buildXhtml(String title, String bodyHtml) {
-        String safeTitle = escapeXml(title != null ? title : "笔记");
+    private String buildXhtml(String title, String bodyHtml, boolean cjk) {
+        String safeTitle = escapeXml(title != null ? title : (cjk ? "笔记" : "Note"));
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
@@ -151,7 +138,7 @@ public class PdfService {
                   <title>%s</title>
                   <style>
                     body {
-                      font-family: 'Noto Sans SC', 'Microsoft YaHei', 'SimSun', sans-serif;
+                      font-family: 'Noto Sans SC', sans-serif;
                       font-size: 12pt;
                       line-height: 1.8;
                       color: #333;
@@ -173,7 +160,6 @@ public class PdfService {
                       color: #24292e;
                       padding: 12px;
                       border-radius: 6px;
-                      overflow-x: auto;
                       font-size: 9pt;
                       line-height: 1.5;
                       border: 1px solid #e1e4e8;
@@ -216,10 +202,10 @@ public class PdfService {
                 <body>
                   <div class="pdf-title">%s</div>
                   %s
-                  <div class="pdf-footer">软件协会 · 知识库</div>
+                  <div class="pdf-footer">%s</div>
                 </body>
                 </html>
-                """.formatted(safeTitle, safeTitle, bodyHtml);
+                """.formatted(safeTitle, safeTitle, bodyHtml, cjk ? "软件协会 · 知识库" : "Software Association · Knowledge Base");
     }
 
     private String escapeXml(String s) {

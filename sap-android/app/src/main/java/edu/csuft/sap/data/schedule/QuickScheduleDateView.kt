@@ -44,10 +44,17 @@ internal class QuickScheduleDateView(
         val snapshot: PortalWeekSnapshot? = null,
         val identity: String? = null,
         val dayCourses: List<DisplayCourse> = emptyList(),
+        val editablePortalCourses: Map<String, ResolvedPortalCourse> = emptyMap(),
+        val settings: ScheduleSettings = defaultQuickScheduleSettings,
         val loading: Boolean = false,
         val needsLogin: Boolean = false,
         val offline: Boolean = false,
         val error: String? = null,
+    )
+
+    private data class CalendarWeek(
+        val courses: List<DisplayCourse> = emptyList(),
+        val editablePortalCourses: Map<String, ResolvedPortalCourse> = emptyMap(),
     )
 
     private val initialDate = today()
@@ -108,9 +115,10 @@ internal class QuickScheduleDateView(
         val week = PortalWeek.onDate(date)
         val cache = store.cachedSchedule(owner)
         val identity = cache?.identity
-        val byWeek = mutableMapOf<PortalWeek, List<DisplayCourse>>()
+        val byWeek = mutableMapOf<PortalWeek, CalendarWeek>()
         fun coursesIn(target: PortalWeek) = byWeek.getOrPut(target) { coursesIn(owner, cache, target) }
         fun snapshot(target: PortalWeek) = cache?.weeks?.get(target.monday.toString())
+        val selectedWeek = coursesIn(week)
 
         return State(
             owner = owner,
@@ -123,13 +131,15 @@ internal class QuickScheduleDateView(
                 if (snapshot(target) == null) {
                     QuickCalendarDay(monthDate, QuickCalendarDayStatus.UNSYNCED)
                 } else {
-                    val count = coursesIn(target).count { it.day == monthDate.dayOfWeek.value }
+                    val count = coursesIn(target).courses.count { it.day == monthDate.dayOfWeek.value }
                     val status = if (count == 0) QuickCalendarDayStatus.FREE else QuickCalendarDayStatus.HAS_COURSES
                     QuickCalendarDay(monthDate, status, count)
                 }
             },
             snapshot = snapshot(week),
-            dayCourses = coursesIn(week).filter { it.day == date.dayOfWeek.value },
+            dayCourses = selectedWeek.courses.filter { it.day == date.dayOfWeek.value },
+            editablePortalCourses = selectedWeek.editablePortalCourses,
+            settings = identity?.let { store.settings(owner, it) } ?: defaultQuickScheduleSettings,
             loading = identity != null && weeks.isSyncing(owner, identity, week),
             needsLogin = store.session(owner, identity) == null,
             offline = !isOnline(),
@@ -137,16 +147,20 @@ internal class QuickScheduleDateView(
         )
     }
 
-    private fun coursesIn(owner: String, cache: QuickScheduleCache?, week: PortalWeek): List<DisplayCourse> {
-        if (cache == null) return emptyList()
+    private fun coursesIn(owner: String, cache: QuickScheduleCache?, week: PortalWeek): CalendarWeek {
+        if (cache == null) return CalendarWeek()
         val key = week.monday.toString()
         val periods = cache.periodTimes ?: Periods.current
         val calendar = weeks.calendarFor(owner, week, cache.termSettings)
+        val editable = mutableMapOf<String, ResolvedPortalCourse>()
         val portal = resolvePortalWeek(cache.weeks[key]?.courses.orEmpty(), cache.overrides[key].orEmpty())
-            .visible.mapNotNull { item ->
-                val date = item.dateIn(week) ?: return@mapNotNull null
+            .visible.mapIndexedNotNull { index, item ->
+                val date = item.dateIn(week) ?: return@mapIndexedNotNull null
                 val edit = item.override?.edit
                 val nodes = item.base.resolveTiming(periods).nodes
+                // Courses without a portal slot are managed here because they have no regular grid entry.
+                val sourceId = if (nodes == null) "portal:$index" else null
+                if (sourceId != null) editable[sourceId] = item
                 DisplayCourse(
                     name = edit?.name ?: item.base.name,
                     teacher = edit?.teacher ?: item.base.teacher,
@@ -159,6 +173,7 @@ internal class QuickScheduleDateView(
                     isCustom = false,
                     weeksLabel = date.toString(),
                     customColor = edit?.customColor,
+                    sourceId = sourceId,
                     timing = item.courseTime(periods),
                 )
             }
@@ -171,6 +186,9 @@ internal class QuickScheduleDateView(
                 timing = item.effectiveTiming(periods),
             )
         }
-        return (portal + custom).sortedWith(compareBy({ it.effectiveTiming().start ?: LocalTime.MAX }, { it.name }))
+        return CalendarWeek(
+            (portal + custom).sortedWith(compareBy({ it.effectiveTiming().start ?: LocalTime.MAX }, { it.name })),
+            editable,
+        )
     }
 }

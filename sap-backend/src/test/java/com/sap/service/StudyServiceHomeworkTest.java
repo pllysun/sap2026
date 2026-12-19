@@ -85,7 +85,7 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void uploadHomework_deletesOldThenInserts_usesTitle_immediatePublish() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(2));
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(2));
         try (MockedStatic<StpUtil> st = mockStatic(StpUtil.class)) {
             st.when(StpUtil::getLoginId).thenReturn(7L);
 
@@ -109,7 +109,7 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void uploadHomework_nullTitle_fallsBackToFileName() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(1));
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1));
         try (MockedStatic<StpUtil> st = mockStatic(StpUtil.class)) {
             st.when(StpUtil::getLoginId).thenReturn(7L);
 
@@ -123,7 +123,7 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void uploadHomework_futureWeekWithPublishTime_scheduled_doesNotAdvanceWeek() {
-        when(studyActivityMapper.selectById(1L)).thenReturn(activity(1));
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(1));
         LocalDateTime publish = LocalDateTime.now().plusDays(3);
         try (MockedStatic<StpUtil> st = mockStatic(StpUtil.class)) {
             st.when(StpUtil::getLoginId).thenReturn(7L);
@@ -149,24 +149,33 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void uploadHomework_activityNotFound_throws() {
-        when(studyActivityMapper.selectById(9L)).thenReturn(null);
+        when(studyActivityMapper.lock(9L)).thenReturn(null);
         assertThrows(BusinessException.class,
                 () -> service.uploadHomework(9L, 1, "t", "https://files.example.test/u", "f", null));
     }
 
     // ===================== 到点自动推进 =====================
 
+    private StudyMaterial due(int week) {
+        StudyMaterial hw = new StudyMaterial();
+        hw.setActivityId(1L);
+        hw.setWeek(week);
+        hw.setFileType(1);
+        return hw;
+    }
+
     @Test
     void processScheduledPublish_advancesWhenHomeworkDue_andRematches() {
         StudyActivity a = activity(1);
-        when(studyActivityMapper.selectList(any())).thenReturn(List.of(a));
-        // 第2周作业已到发布时间(1L) → 推进；第3周未到(0L) → 停止
-        when(studyMaterialMapper.selectCount(any())).thenReturn(1L, 0L);
+        when(studyActivityMapper.lockDueActivities(any())).thenReturn(List.of(a));
+        when(studyMaterialMapper.selectList(any())).thenReturn(List.of(due(2)));
         // 上一周成员 + 负责人，用于重新匹配
         StudyMember m = new StudyMember();
+        m.setActivityId(1L);
         m.setUserId(100L);
-        when(studyMemberMapper.selectList(any())).thenReturn(List.of(m));
+        when(studyMemberMapper.currentRosters(List.of(1L))).thenReturn(List.of(m));
         StudyLeader l = new StudyLeader();
+        l.setActivityId(1L);
         l.setId(10L);
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of(l));
 
@@ -182,8 +191,8 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
     @Test
     void processScheduledPublish_noDueHomework_doesNothing() {
         StudyActivity a = activity(1);
-        when(studyActivityMapper.selectList(any())).thenReturn(List.of(a));
-        when(studyMaterialMapper.selectCount(any())).thenReturn(0L);
+        when(studyActivityMapper.lockDueActivities(any())).thenReturn(List.of(a));
+        when(studyMaterialMapper.selectList(any())).thenReturn(List.of(due(3)));
 
         int advanced = service.processScheduledPublish();
 
@@ -195,10 +204,9 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
     @Test
     void processScheduledPublish_multipleWeeksDue_advancesSequentially() {
         StudyActivity a = activity(1);
-        when(studyActivityMapper.selectList(any())).thenReturn(List.of(a));
-        // 第2、3周都到点(1L,1L)，第4周未到(0L)
-        when(studyMaterialMapper.selectCount(any())).thenReturn(1L, 1L, 0L);
-        when(studyMemberMapper.selectList(any())).thenReturn(List.of());
+        when(studyActivityMapper.lockDueActivities(any())).thenReturn(List.of(a));
+        when(studyMaterialMapper.selectList(any())).thenReturn(List.of(due(2), due(3), due(5)));
+        when(studyMemberMapper.currentRosters(List.of(1L))).thenReturn(List.of());
         when(studyLeaderMapper.selectList(any())).thenReturn(List.of());
 
         int advanced = service.processScheduledPublish();
@@ -209,7 +217,7 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void processScheduledPublish_noRunningActivities_returnsZero() {
-        when(studyActivityMapper.selectList(any())).thenReturn(List.of());
+        when(studyActivityMapper.lockDueActivities(any())).thenReturn(List.of());
         assertEquals(0, service.processScheduledPublish());
     }
 
@@ -245,19 +253,28 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void deleteHomework_deletesFileType1() {
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(3));
         service.deleteHomework(1L, 3);
         verify(studyMaterialMapper).delete(any());
         verify(homeworkPreviewService).evict(1L, 3);
     }
 
+    private void allowSubmission(int week) {
+        when(studyActivityMapper.lock(1L)).thenReturn(activity(week));
+        when(studyMemberMapper.selectCount(any())).thenReturn(1L);
+        when(studyMaterialMapper.selectOne(any())).thenReturn(due(week));
+    }
+
     @Test
     void deleteMySubmission_deletesFileType2ForUser() {
+        allowSubmission(3);
         service.deleteMySubmission(1L, 3, 50L);
         verify(studyMaterialMapper).delete(any());
     }
 
     @Test
     void submitStudentHomework_deletesOldThenInserts_usesTitle() {
+        allowSubmission(2);
         service.submitStudentHomework(1L, 2, 50L, "我的作业", "https://files.example.test/url", "my.pdf");
 
         verify(studyMaterialMapper).delete(any());
@@ -272,6 +289,7 @@ class StudyServiceHomeworkTest extends BaseUnitTest {
 
     @Test
     void submitStudentHomework_nullTitle_fallsBackToFileName() {
+        allowSubmission(2);
         service.submitStudentHomework(1L, 2, 50L, null, "https://files.example.test/url", "auto.pdf");
 
         ArgumentCaptor<StudyMaterial> captor = ArgumentCaptor.forClass(StudyMaterial.class);

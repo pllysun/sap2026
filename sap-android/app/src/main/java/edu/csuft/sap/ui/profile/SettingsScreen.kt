@@ -52,6 +52,7 @@ import edu.csuft.sap.BuildConfig
 import edu.csuft.sap.R
 import edu.csuft.sap.data.account.AppMode
 import edu.csuft.sap.data.account.MemberState
+import edu.csuft.sap.data.account.supportsGradeTab
 import edu.csuft.sap.ui.common.ModeOptionRow
 import edu.csuft.sap.ui.common.ModePickerHeader
 import edu.csuft.sap.ui.common.pressFade
@@ -119,8 +120,7 @@ fun AppSettingsScreen(
                     RowDivider()
                     ThemeRow(onTheme)
             }
-            // 显示成绩：教务模式专属；关闭后教务模式底栏仅「课表 / 我的」
-            if (mode == AppMode.JW) {
+            if (supportsGradeTab(mode, MemberState.accessResolved && MemberState.hasFullAppFeatures)) {
                 Spacer(Modifier.height(12.dp))
                 Card {
                     Row(
@@ -130,7 +130,7 @@ fun AppSettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text("显示成绩", fontSize = 16.sp)
                             Text(
-                                "底栏显示「成绩」菜单；关闭后仅保留课表与我的",
+                                "在教务课表和快速课表的底栏显示「成绩」",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 2.dp),
                             )

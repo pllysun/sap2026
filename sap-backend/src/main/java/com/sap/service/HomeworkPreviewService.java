@@ -20,6 +20,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -32,6 +33,9 @@ import java.util.Map;
 @Slf4j
 @Service
 public class HomeworkPreviewService {
+    @Autowired(required = false)
+    private Clock clock = Clock.systemDefaultZone();
+
 
     /** 作业正文上限：超过这个大小就降级为下载，避免把大文件塞进 DB / JSON。 */
     public static final int MAX_PREVIEW_BYTES = 512 * 1024;
@@ -65,7 +69,8 @@ public class HomeworkPreviewService {
             Long joined = studyMemberMapper.selectCount(
                     new LambdaQueryWrapper<StudyMember>()
                             .eq(StudyMember::getActivityId, activityId)
-                            .eq(StudyMember::getUserId, userId));
+                            .eq(StudyMember::getUserId, userId)
+                        .eq(StudyMember::getWeek, week));
             if (joined == null || joined == 0) {
                 throw new BusinessException(403, "请先加入学习小组");
             }
@@ -84,12 +89,17 @@ public class HomeworkPreviewService {
             if (currentWeek != null && week > currentWeek) {
                 throw new BusinessException(403, "第" + week + "周作业尚未开放，当前进行到第" + currentWeek + "周");
             }
-            if (homework.getPublishTime() != null && homework.getPublishTime().isAfter(LocalDateTime.now())) {
+            if (homework.getPublishTime() != null && homework.getPublishTime().isAfter(LocalDateTime.now(clock))) {
                 throw new BusinessException(403, "作业尚未发布");
             }
         }
 
         Map<String, Object> result = baseInfo(homework, activityId, week);
+        if (homework.getOjSetId() != null && (homework.getFileUrl() == null || homework.getFileUrl().isBlank())) {
+            result.put("previewable", false);
+            result.put("reason", "本周作业仅含 OJ 练习，请从学习小组进入题单");
+            return result;
+        }
         String format = detectFormat(homework.getFileName(), homework.getFileUrl());
         if (format == null) {
             result.put("previewable", false);
@@ -178,7 +188,7 @@ public class HomeworkPreviewService {
         doc.setContentFormat(format);
         doc.setContent(content);
         doc.setSourceBytes(sourceBytes);
-        doc.setFetchedAt(LocalDateTime.now());
+        doc.setFetchedAt(LocalDateTime.now(clock));
         try {
             studyHomeworkDocMapper.insert(doc);
             return doc;

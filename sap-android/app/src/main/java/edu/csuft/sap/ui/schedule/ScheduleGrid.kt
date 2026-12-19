@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +52,8 @@ import edu.csuft.sap.data.schedule.Periods
 import edu.csuft.sap.data.schedule.ScheduleSettings
 import edu.csuft.sap.data.schedule.groupCourseArrangements
 import edu.csuft.sap.data.schedule.parseCourseClockTime
+import edu.csuft.sap.ui.theme.CourseColor
+import edu.csuft.sap.ui.theme.adjustedCourseColor
 import edu.csuft.sap.ui.theme.scheduleCourseColor
 import java.time.LocalDate
 import java.time.LocalTime
@@ -91,6 +95,7 @@ fun ScheduleGrid(
     modifier: Modifier = Modifier,
     timeZone: ZoneId = ZoneId.systemDefault(),
     periods: List<Period> = Periods.current,
+    highlightedCourseIds: Set<String> = emptySet(),
 ) {
     val count = periodCount.coerceIn(8, 16)
     val rowHeight = settings.rowHeightDp.dp
@@ -157,7 +162,10 @@ fun ScheduleGrid(
             for (day in days) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     val date = weekDates?.getOrNull(day - 1)
-                    DayCards(courses.filter { it.day == day }, date, today, now, tops, rowHeight, settings, periods, onCourseClick)
+                    DayCards(
+                        courses.filter { it.day == day }, date, today, now, tops, rowHeight,
+                        settings, periods, highlightedCourseIds, onCourseClick,
+                    )
                 }
             }
         }
@@ -251,29 +259,57 @@ private fun DayCards(
     rowHeight: Dp,
     settings: ScheduleSettings,
     periods: List<Period>,
+    highlightedCourseIds: Set<String>,
     onCourseClick: (DisplayCourse) -> Unit,
 ) {
-    // 本周课优先占格；与已占课重叠的课不再单独画，但给主卡记一个折角
+    fun isHighlighted(course: DisplayCourse) =
+        !course.isCustom && course.sourceId in highlightedCourseIds
+
+    // Keep the normal placement order. A fold marks changes to courses behind the visible card.
     val summaries = groupCourseArrangements(dayCourses).map { group ->
-        if (group.arrangements.size == 1) group.first else group.first.copy(
+        val representative = if (group.arrangements.size == 1) group.first else group.first.copy(
             teacher = "${group.arrangements.size} 组安排 · 点按查看",
             location = group.locationSummary,
         )
+        PlacedCourseCard(representative, highlighted = group.courses.any(::isHighlighted))
     }
     val ordered = summaries.sortedWith(
-        compareByDescending<DisplayCourse> { it.isThisWeek }.thenBy { it.startNode },
+        compareByDescending<PlacedCourseCard> { it.course.isThisWeek }.thenBy { it.course.startNode },
     )
-    val placed = ArrayList<Pair<DisplayCourse, Int>>()
-    for (c in ordered) {
-        val idx = placed.indexOfFirst { overlaps(it.first, c) }
-        if (idx < 0) placed.add(c to 0) else placed[idx] = placed[idx].first to (placed[idx].second + 1)
+    val placed = ArrayList<PlacedCourseCard>()
+    for (summary in ordered) {
+        val idx = placed.indexOfFirst { overlaps(it.course, summary.course) }
+        if (idx < 0) {
+            placed.add(summary)
+        } else {
+            val card = placed[idx]
+            placed[idx] = card.copy(hasOverlap = true, changedOverlap = card.changedOverlap || summary.highlighted)
+        }
     }
-    for ((c, conflicts) in placed) {
+    for (card in placed) {
+        val c = card.course
         val top = tops[(c.startNode - 1).coerceIn(0, tops.size - 1)]
         val bottom = tops[(c.endNode - 1).coerceIn(0, tops.size - 1)] + rowHeight
-        CourseCard(c, top, bottom - top, conflicts > 0, isOngoing(c, date, today, now, periods), settings) { onCourseClick(c) }
+        CourseCard(
+            course = c,
+            top = top,
+            height = bottom - top,
+            conflict = card.hasOverlap,
+            changedOverlap = card.changedOverlap,
+            ongoing = isOngoing(c, date, today, now, periods),
+            highlighted = card.highlighted,
+            settings = settings,
+            onClick = { onCourseClick(c) },
+        )
     }
 }
+
+private data class PlacedCourseCard(
+    val course: DisplayCourse,
+    val highlighted: Boolean,
+    val hasOverlap: Boolean = false,
+    val changedOverlap: Boolean = false,
+)
 
 private fun overlaps(a: DisplayCourse, b: DisplayCourse): Boolean =
     a.startNode <= b.endNode && b.startNode <= a.endNode
@@ -284,12 +320,17 @@ private fun CourseCard(
     top: Dp,
     height: Dp,
     conflict: Boolean,
+    changedOverlap: Boolean,
     ongoing: Boolean,
+    highlighted: Boolean,
     settings: ScheduleSettings,
     onClick: () -> Unit,
 ) {
-    val color = scheduleCourseColor(course, settings)
-    val bg = if (course.isThisWeek) color.container else nonWeekBg
+    val colors = MaterialTheme.colorScheme
+    val color = if (highlighted) {
+        adjustedCourseColor(CourseColor(colors.errorContainer, colors.onErrorContainer), settings)
+    } else scheduleCourseColor(course, settings)
+    val bg = (if (course.isThisWeek) color.container else nonWeekBg).copy(alpha = settings.opacityFraction)
     val fg = if (course.isThisWeek) color.onContainer else nonWeekFg
     val radius = settings.cornerRadiusDp.dp
     val shape = RoundedCornerShape(radius)
@@ -304,9 +345,23 @@ private fun CourseCard(
             .offset(y = top)
             .height(height)
             .padding(settings.outerSpacingDp.dp)
-            .background(bg.copy(alpha = settings.opacityFraction), shape)
+            .background(bg, shape)
             .courseBorder(settings.borderStyle, fg, radius, shape)
-            .then(if (ongoing) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .then(
+                when {
+                    highlighted -> Modifier.border(2.dp, colors.error, shape)
+                    ongoing -> Modifier.border(2.dp, colors.primary, shape)
+                    else -> Modifier
+                },
+            )
+            .then(
+                when {
+                    highlighted && changedOverlap -> Modifier.semantics { stateDescription = "本课程及同格其他课程有变更" }
+                    highlighted -> Modifier.semantics { stateDescription = "课程有变更" }
+                    changedOverlap -> Modifier.semantics { stateDescription = "同格其他课程有变更" }
+                    else -> Modifier
+                },
+            )
             .clickable(onClick = onClick),
     ) {
         Column(
@@ -365,7 +420,7 @@ private fun CourseCard(
                             lineTo(w, 0f)
                             close()
                         }
-                        drawPath(path, fg.copy(alpha = 0.9f))
+                        drawPath(path, if (changedOverlap) colors.error else fg.copy(alpha = 0.9f))
                     },
             )
         }

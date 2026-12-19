@@ -80,6 +80,12 @@ public class AppFeedbackService {
 
     public PageResult<FeedbackIssueVO> list(long viewerId, boolean admin, int current, int size,
                                             String status, String category, String keyword, boolean mine) {
+        return listWithReporter(viewerId, admin, current, size, status, category, keyword, mine, (row, reporter) -> row);
+    }
+
+    private <T> PageResult<T> listWithReporter(long viewerId, boolean admin, int current, int size,
+            String status, String category, String keyword, boolean mine,
+            java.util.function.BiFunction<FeedbackIssueVO, User, T> view) {
         int safeCurrent = Math.max(1, current);
         int safeSize = Math.min(100, Math.max(1, size));
         LambdaQueryWrapper<AppFeedbackIssue> query = new LambdaQueryWrapper<>();
@@ -99,21 +105,16 @@ public class AppFeedbackService {
         Map<Long, User> users = usersForIssues(page.getRecords());
         Map<Long, Integer> commentCounts = commentCounts(page.getRecords().stream()
                 .map(AppFeedbackIssue::getId).toList());
-        List<FeedbackIssueVO> records = page.getRecords().stream()
-                .map(issue -> toIssueVO(issue, users, viewerId, admin,
-                        commentCounts.getOrDefault(issue.getId(), 0), List.of()))
+        List<T> records = page.getRecords().stream()
+                .map(issue -> view.apply(toIssueVO(issue, users, viewerId, admin,
+                        commentCounts.getOrDefault(issue.getId(), 0), List.of()), users.get(issue.getReporterId())))
                 .toList();
         return PageResult.of(records, page.getTotal(), safeCurrent, safeSize);
     }
 
     public PageResult<com.sap.vo.AdminFeedbackIssueVO> adminList(long viewerId, int current, int size,
             String status, String category, String keyword, boolean mine) {
-        PageResult<FeedbackIssueVO> page = list(viewerId, true, current, size, status, category, keyword, mine);
-        Map<Long, User> reporters = users(page.getRecords().stream().map(FeedbackIssueVO::getReporterId)
-                .filter(Objects::nonNull).collect(Collectors.toSet()));
-        return PageResult.of(page.getRecords().stream()
-                .map(row -> adminView(row, reporters.get(row.getReporterId()))).toList(),
-                page.getTotal(), page.getCurrent(), page.getSize());
+        return listWithReporter(viewerId, true, current, size, status, category, keyword, mine, this::adminView);
     }
 
     public com.sap.vo.AdminFeedbackIssueVO adminDetail(long viewerId, Long issueId) {
@@ -239,13 +240,14 @@ public class AppFeedbackService {
         comment.setAuthorId(viewerId);
         comment.setParentId(normalizeParentId(issueId, dto.getParentId()));
         comment.setContent(content);
-        comment.setAdminReply(isMaintainer(userMapper.selectById(viewerId)));
+        User author = userMapper.selectById(viewerId);
+        comment.setAdminReply(isMaintainer(author));
         comment.setCreatedAt(LocalDateTime.now());
         comment.setDeleted(0);
         commentMapper.insert(comment);
         issue.setUpdatedAt(LocalDateTime.now());
         issueMapper.updateById(issue);
-        emailHooks.issueReplied(issue, comment, userMapper.selectById(viewerId));
+        emailHooks.issueReplied(issue, comment, author);
         return detail(viewerId, admin, issueId);
     }
 

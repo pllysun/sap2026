@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="软协课表临时成绩文件下载">
+  <title>软协课表 · 成绩文件</title>
+  <script src="receive.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>成绩文件</h1>
+    <p id="status" role="status">正在读取文件信息…</p>
+    <dl id="info" hidden>
+      <dt>文件名</dt>
+      <dd id="filename"></dd>
+      <dt>学期范围</dt>
+      <dd id="scope"></dd>
+      <dt>文件大小</dt>
+      <dd id="size"></dd>
+      <dt>到期时间</dt>
+      <dd id="expires"></dd>
+    </dl>
+    <form action="download" method="post" hidden id="download">
+      <input type="hidden" name="token" id="token">
+      <button type="submit">下载</button>
+    </form>
+    <noscript>请启用 JavaScript 后重新打开链接。</noscript>
+  </main>
+</body>
+</html>

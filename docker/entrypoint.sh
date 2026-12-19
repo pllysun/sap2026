@@ -161,6 +161,7 @@ generate_https_config() {
 
         # /admin 精确匹配 → 301 重定向到 /admin/
         location = /admin {
+            absolute_redirect off;
             return 301 /admin/;
         }
 
@@ -219,6 +220,13 @@ generate_https_config() {
         # API 反向代理
         location /api/ {
             limit_req zone=sap_api burst=80 nodelay;
+            # 成绩分享文件直接转发，避免 nginx 将请求体写入临时文件。
+            location = /api/jw/grade-shares {
+                client_max_body_size 5m;
+                proxy_http_version 1.1;
+                proxy_request_buffering off;
+                proxy_pass http://127.0.0.1:8081;
+            }
             location ~ ^/api/(auth/(login|admin/login|app/login|register|app/register|password-recovery)|oj-nodes/[^/]+/heartbeat) {
                 client_max_body_size 16k;
                 proxy_pass http://127.0.0.1:8081;
@@ -321,6 +329,7 @@ http {
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
 
         location = /admin {
+            absolute_redirect off;
             return 301 /admin/;
         }
 
@@ -363,6 +372,13 @@ http {
 
         location /api/ {
             limit_req zone=sap_api burst=80 nodelay;
+            # 成绩分享文件直接转发，避免 nginx 将请求体写入临时文件。
+            location = /api/jw/grade-shares {
+                client_max_body_size 5m;
+                proxy_http_version 1.1;
+                proxy_request_buffering off;
+                proxy_pass http://127.0.0.1:8081;
+            }
             location ~ ^/api/(auth/(login|admin/login|app/login|register|app/register|password-recovery)|oj-nodes/[^/]+/heartbeat) {
                 client_max_body_size 16k;
                 proxy_pass http://127.0.0.1:8081;

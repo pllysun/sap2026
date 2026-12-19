@@ -216,8 +216,8 @@ public class AuthService {
         userRole.setRoleCode(4);
         userRoleMapper.insert(userRole);
 
-        cacheService.addUser(user);
         emailHooks.registered(user);
+        CacheService.afterUserCommit(() -> cacheService.addUser(user));
     }
 
     /** 发送注册邮件、校验验证码及占用注册额度之前检查；写入时仍复查并由唯一索引兜底。 */
@@ -296,15 +296,19 @@ public class AuthService {
         User user = userMapper.selectById(userId);
         if (user == null) throw new BusinessException("用户不存在");
 
-        if (params.containsKey("avatar")) {
-            user.setAvatar((String) params.get("avatar"));
-        }
-        if (params.containsKey("nickname")) {
-            user.setNickname((String) params.get("nickname"));
+        if (params == null || params.get("avatar") != null && !(params.get("avatar") instanceof String)
+                || params.get("nickname") != null && !(params.get("nickname") instanceof String)) {
+            throw new BusinessException(400, "个人资料格式无效");
         }
         if (params.containsKey("gender")) {
-            user.setGender(Integer.valueOf(params.get("gender").toString()));
+            try {
+                user.setGender(Integer.valueOf(String.valueOf(params.get("gender"))));
+            } catch (NumberFormatException invalid) {
+                throw new BusinessException(400, "性别字段格式无效");
+            }
         }
+        if (params.containsKey("avatar")) user.setAvatar((String) params.get("avatar"));
+        if (params.containsKey("nickname")) user.setNickname((String) params.get("nickname"));
         // 显式刷新 updated_at：user 由 selectById 读出后 updatedAt 非空，MyBatis-Plus 的
         // strictUpdateFill 仅在字段为 null 时填充 → 不显式置则会把旧值写回，App 端据 updatedAt
         // 判断是否重拉头像的省流量逻辑就永远认为“没变过”，导致换头像后 App 不刷新。

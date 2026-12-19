@@ -53,7 +53,7 @@ import { User,UserFilled,TrendCharts,Document,Message,DataAnalysis,Calendar,Refr
 import request from '../utils/request'
 import { getDashboardStats,getGradeStats } from '../api'
 import MemberProfileDialog from '../components/MemberProfileDialog.vue'
-import * as echarts from 'echarts'
+import * as echarts from '@/utils/charts'
 const root=ref(null),data=ref({}),scope=ref({}),isAll=ref(false),currentGrade=ref(''),loading=ref(false),scopeLoading=ref(false),error=ref(''),updatedAt=ref('')
 const profileOpen=ref(false),profileId=ref(null),registrationChart=ref(null),genderChart=ref(null),gradeChart=ref(null)
 let charts=[],observer,alive=true,scopeRevision=0

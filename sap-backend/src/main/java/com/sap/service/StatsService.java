@@ -12,12 +12,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.sap.service.StatRow.ci;
+import static com.sap.service.StatRow.toLong;
+
 /**
  * 流量/接口统计聚合服务。窗口 = 最近 N 天（含今天）。趋势按日补零，便于前端折线连续。
  *
  * <p><b>注意</b>：不同数据库/驱动返回的结果集列标签大小写不一致（H2 返回小写
  * statdate/httpmethod/uploadbytes，MySQL 通常保留别名驼峰）。因此本类读取结果 Map 一律
- * 用 {@link #ci} 做<b>大小写无关</b>取值，并把对外返回的 Map 统一<b>规范化为驼峰 key</b>，
+ * 用 {@link StatRow#ci} 做<b>大小写无关</b>取值，并把对外返回的 Map 统一<b>规范化为驼峰 key</b>，
  * 保证趋势日期匹配、前端字段访问在任何数据库下都正确。</p>
  */
 @Service
@@ -37,23 +40,6 @@ public class StatsService {
         return LocalDate.now().minusDays(days - 1L);
     }
 
-    private static long toLong(Object o) {
-        if (o instanceof Number n) return n.longValue();
-        if (o == null) return 0L;
-        try { return Long.parseLong(o.toString()); } catch (Exception e) { return 0L; }
-    }
-
-    /** 大小写无关地从结果 Map 取值，兼容不同数据库的列标签大小写。 */
-    private static Object ci(Map<String, Object> row, String key) {
-        if (row == null) return null;
-        Object v = row.get(key);
-        if (v != null || row.containsKey(key)) return v;
-        for (Map.Entry<String, Object> e : row.entrySet()) {
-            if (e.getKey() != null && e.getKey().equalsIgnoreCase(key)) return e.getValue();
-        }
-        return null;
-    }
-
     /** 日期值统一转为 "yyyy-MM-dd"，兼容 java.sql.Date / LocalDate / 字符串。 */
     private static String dateKey(Object o) {
         if (o == null) return "";
@@ -68,12 +54,12 @@ public class StatsService {
         Map<String, Object> r = new HashMap<>();
         r.put("uploadBytes", toLong(ci(cos, "uploadBytes")));
         r.put("downloadBytes", toLong(ci(cos, "downloadBytes")));
-        Long total = apiRequestStatMapper.totalRequests(start,filter());
-        Long active = apiRequestStatMapper.activeUsers(start,filter());
-        Long scheduleUsers = scheduleUsers(days);
+        ApiLogExclusionService.Sql filter = filter();
+        Long total = apiRequestStatMapper.totalRequests(start, filter);
+        Long active = apiRequestStatMapper.activeUsers(start, filter);
         r.put("totalRequests", total != null ? total : 0L);
         r.put("activeUsers", active != null ? active : 0L);
-        r.put("scheduleUsers", scheduleUsers != null ? scheduleUsers : 0L);
+        r.put("scheduleUsers", scheduleUsers(days));
         r.put("days", days <= 0 ? 7 : days);
         return r;
     }
